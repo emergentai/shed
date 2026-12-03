@@ -7,6 +7,7 @@ const HELP = `shed: a cloud for small software
 
 Hosting
   shed serve [--port 8080] [--data ./shed-data] [--base-url URL] [--org-domain example.com] [--dev]
+             [--allow "ann@x.com,@acme.com"] [--max-deploy-mb 50]
 
 Using a Shed
   shed login [--server URL] [--email you@company.com]
@@ -45,6 +46,8 @@ export async function main(argv) {
         port, dataDir: args.data || process.env.SHED_DATA, dev: !!args.dev || process.env.SHED_DEV === '1',
         baseUrl: args['base-url'] || process.env.SHED_BASE_URL || `http://localhost:${port}`,
         orgDomain: args['org-domain'] || process.env.SHED_ORG_DOMAIN,
+        allowedEmails: allowList(args.allow || process.env.SHED_ALLOWED_EMAILS),
+        maxDeployBytes: Number(args['max-deploy-mb'] || process.env.SHED_MAX_DEPLOY_MB || 50) * 1024 * 1024,
       });
       await shed.listen(port, args.host || process.env.HOST);
       console.log(`Shed is running at ${shed.platformUrl()}  (apps at ${shed.appUrl('<app>')})${shed.cfg.dev ? '  [dev mode]' : ''}`);
@@ -124,6 +127,13 @@ export async function main(argv) {
     case undefined: case 'help': case '--help': console.log(HELP); return;
     default: throw new Error(`Unknown command "${cmd}".\n\n${HELP}`);
   }
+}
+
+// "ann@x.com,@acme.com" -> invite-only: those emails and anyone at those domains may sign in.
+export function allowList(spec) {
+  const items = String(spec || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (!items.length) return null;
+  return (email) => items.some((x) => (x.startsWith('@') ? email.endsWith(x) : email === x));
 }
 
 function need(v, what) { if (!v) throw new Error(`Missing <${what}>.`); return v; }

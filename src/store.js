@@ -140,6 +140,7 @@ export function openStore(file) {
     },
     setCurrentVersion(slug, v) { q('UPDATE apps SET current_version = ?, updated_at = ? WHERE slug = ?').run(v, now(), slug); },
     versions(slug) { return q('SELECT * FROM versions WHERE app_slug = ? ORDER BY version DESC').all(slug); },
+    isMemberAnywhere(email) { return !!q('SELECT 1 FROM members WHERE email = ? LIMIT 1').get(email); },
     members(slug) { return q('SELECT email, role FROM members WHERE app_slug = ? ORDER BY email').all(slug); },
     setMember(slug, email, role) {
       if (role === 'none') q('DELETE FROM members WHERE app_slug = ? AND email = ?').run(slug, email);

@@ -199,6 +199,33 @@ test('versions and rollback', async () => {
   assert.equal((await req('GET', `standup.${base}`, '/')).text, '<h1>v1</h1>');
 });
 
+test('invite-only allow list', async () => {
+  const { allowList } = await import('../src/cli.js');
+  const ok = allowList('ann@x.com, @Acme.com');
+  assert.ok(ok('ann@x.com') && ok('bob@acme.com'));
+  assert.ok(!ok('eve@x.com') && !ok('eve@notacme.com') && !ok('eve@acme.com.evil.io'));
+  assert.equal(allowList(''), null);
+
+  // On an invite-only server, shared-with people can sign in to view but not publish.
+  const p2 = await freePort();
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-inv-'));
+  const s2 = createShed({ port: p2, dataDir: dir2, baseUrl: `http://127.0.0.1:${p2}`, allowedEmails: allowList('@acme.com'), sendEmail: () => {}, log: () => {} });
+  await s2.listen(p2, '127.0.0.1');
+  const post = (body) => fetch(`http://127.0.0.1:${p2}/api/cli/login`, { method: 'POST', body: JSON.stringify(body) });
+  try {
+    assert.equal((await post({ email: 'ann@acme.com' })).status, 200);
+    assert.equal((await post({ email: 'guest@other.io' })).status, 403);
+    const ann = s2.store.ensureUser('ann@acme.com');
+    s2.store.createApp('board', 'board', ann.id);
+    s2.store.setMember('board', 'guest@other.io', 'viewer');
+    assert.equal((await post({ email: 'guest@other.io' })).status, 200, 'shared-with guest may sign in');
+    const guest = s2.store.ensureUser('guest@other.io');
+    const t = s2.store.createSession(guest.id, 'cli');
+    const dep = await fetch(`http://127.0.0.1:${p2}/api/apps/mine/deploy`, { method: 'POST', headers: { authorization: `Bearer ${t}` }, body: JSON.stringify({ files: files({ 'index.html': 'x' }) }) });
+    assert.equal(dep.status, 403, 'guest cannot publish');
+  } finally { await s2.close(); fs.rmSync(dir2, { recursive: true, force: true }); }
+});
+
 test('redirect targets cannot leave the host', () => {
   for (const bad of ['//evil.com', 'https://evil.com', '/\\evil.com', 'javascript:alert(1)', '/a\r\nSet-Cookie: x']) assert.equal(safeNext(bad), '/');
   assert.equal(safeNext('/a?b=1'), '/a?b=1');

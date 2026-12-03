@@ -130,7 +130,8 @@ export function createShed(opts = {}) {
 
   async function startLogin(email, deviceCode, next = '/') {
     if (!email) throw new HttpError(400, 'A valid email is required.');
-    if (cfg.allowedEmails && !cfg.allowedEmails(email)) throw new HttpError(403, 'This server is invite-only.');
+    // Invite-only servers: allowed people may publish; anyone an app was shared with may still sign in to open it.
+    if (cfg.allowedEmails && !cfg.allowedEmails(email) && !store.isMemberAnywhere(email)) throw new HttpError(403, 'This server is invite-only.');
     const recent = (loginAttempts.get(email) || []).filter((t) => t > Date.now() - 10 * 60e3);
     if (recent.length >= 5) throw new HttpError(429, 'Too many sign-in emails. Try again in a few minutes.');
     loginAttempts.set(email, [...recent, Date.now()]);
@@ -233,6 +234,7 @@ export function createShed(opts = {}) {
       throw new HttpError(400, 'App names are 1-40 lowercase letters, digits or dashes, and not a reserved word.');
     }
     let app = store.app(slug);
+    if (!app && cfg.allowedEmails && !cfg.allowedEmails(user.email)) throw new HttpError(403, 'Publishing on this server is invite-only.');
     if (app && store.roleFor(app, user, cfg.orgDomain) !== 'owner') {
       throw new HttpError(403, `"${slug}" is taken. Pick another name with --name.`);
     }

@@ -84,7 +84,7 @@ docker run -p 8080:8080 -v shed-data:/data \
   $(docker build -q .)
 ```
 
-Point `shed.example.com` and `*.shed.example.com` at it and terminate TLS with a wildcard certificate. `deploy/docker-compose.yml` does this with Caddy.
+Point `shed.example.com` and `*.shed.example.com` at it and terminate TLS with a wildcard certificate. `deploy/docker-compose.yml` does this with Caddy; [deploy/FLY.md](deploy/FLY.md) runs it on Fly.io for about $3–4 a month.
 
 | Setting | Flag | Env |
 |---|---|---|
@@ -93,6 +93,8 @@ Point `shed.example.com` and `*.shed.example.com` at it and terminate TLS with a
 | Data folder | `--data` | `SHED_DATA` |
 | Print sign-in links instead of emailing | `--dev` | `SHED_DEV=1` |
 | Email via Resend | | `RESEND_API_KEY`, `SHED_EMAIL_FROM` |
+| Invite-only publishing (emails or `@domains`) | `--allow` | `SHED_ALLOWED_EMAILS` |
+| Largest deploy | `--max-deploy-mb` | `SHED_MAX_DEPLOY_MB` |
 
 ## Shed Cloud
 

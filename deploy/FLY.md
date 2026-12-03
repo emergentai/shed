@@ -1,0 +1,44 @@
+# Running Shed on Fly.io
+
+The cheapest setup that does everything Shed needs: wildcard TLS, a persistent disk for SQLite, long-lived connections for live updates. One `shared-cpu-1x` 256 MB machine, a 1 GB volume and a wildcard certificate cost roughly $3–4 a month, less when the machine auto-stops overnight. Check [fly.io/pricing](https://fly.io/pricing) for current rates.
+
+`fly.toml` at the repo root is set up for `shed.emergentai.ca`; change `app`, `SHED_BASE_URL`, `SHED_ORG_DOMAIN` and `SHED_EMAIL_FROM` for your own domain.
+
+## 1. Create the app, volume and secrets
+
+```sh
+fly apps create shed-emergentai
+fly volumes create shed_data --region yyz --size 1 -y
+fly secrets set SHED_ALLOWED_EMAILS="@yourcompany.com,friend@example.com" RESEND_API_KEY=re_...
+fly deploy
+```
+
+`SHED_ALLOWED_EMAILS` makes the server invite-only: those people (or whole `@domains`) can publish. Anyone an app is shared with can still sign in to open it.
+
+## 2. Certificates
+
+```sh
+fly certs add shed.example.com
+fly certs add "*.shed.example.com"
+fly certs show "*.shed.example.com"     # prints the _acme-challenge CNAME to create
+```
+
+## 3. DNS (at your registrar)
+
+| Type | Name | Value |
+|---|---|---|
+| CNAME | `shed` | `shed-emergentai.fly.dev` |
+| CNAME | `*.shed` | `shed-emergentai.fly.dev` |
+| CNAME | `_acme-challenge.shed` | the target `fly certs show` printed |
+
+Wildcard certificates are validated through that `_acme-challenge` CNAME, so no DNS API access is needed.
+
+## 4. Email
+
+Sign-in links go out through [Resend](https://resend.com). Add `shed.example.com` as a sending domain there, create the DNS records it lists, and put the API key in `RESEND_API_KEY`. Without a key the links only appear in `fly logs`, which is enough to sign yourself in on day one.
+
+## Operating it
+
+- Logs: `fly logs`
+- Backup: `fly ssh console -C "sqlite3 /data/shed.db '.backup /data/backup.db'"` then `fly ssh sftp get /data/backup.db`, or snapshot the volume (`fly volumes snapshots list`).
+- Deploy a new version of Shed: `fly deploy`

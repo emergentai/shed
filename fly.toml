@@ -1,0 +1,36 @@
+# Shed beta on Fly.io: one small machine in Toronto, SQLite on a 1 GB volume.
+# Fly terminates TLS (including the wildcard cert) and forwards the Host header.
+app = "shed-emergentai"
+primary_region = "yyz"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  SHED_BASE_URL = "https://shed.emergentai.ca"
+  SHED_ORG_DOMAIN = "emergentai.ca"
+  SHED_EMAIL_FROM = "Shed <login@shed.emergentai.ca>"
+  SHED_MAX_DEPLOY_MB = "20"
+  # SHED_ALLOWED_EMAILS and RESEND_API_KEY are set as secrets.
+
+[mounts]
+  source = "shed_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 200
+    hard_limit = 250
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+swap_size_mb = 512
