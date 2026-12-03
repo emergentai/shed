@@ -79,6 +79,7 @@ html { scroll-behavior: smooth } @media (prefers-reduced-motion: reduce) { html 
 .safe > div { padding: 28px 32px 30px 0; border-bottom: 1px solid var(--hair) }
 .safe > div:nth-child(even) { padding-left: 32px; padding-right: 0; border-left: 1px solid var(--hair) }
 .safe > div:nth-last-child(-n+2) { border-bottom: 0 }
+.limits { margin-top: 22px; max-width: 72ch; font-size: 16px }
 .safe h3 { font-size: 20px; font-stretch: 112%; margin-bottom: 8px } .safe p { color: var(--ink-2); margin: 0 }
 @media (max-width: 760px) { .safe { grid-template-columns: 1fr } .safe > div, .safe > div:nth-child(even) { padding: 22px 0; border-left: 0; border-bottom: 1px solid var(--hair) } }
 
@@ -214,6 +215,7 @@ export function home(cfg) {
     <div><h3>You decide who publishes</h3><p>Limit publishing to your people. Anyone an app is shared with can still open it.</p></div>
     <div><h3>Open source</h3><p>Read every line, or run it inside your own cloud. AGPL-3.0, with an MIT-licensed SDK.</p></div>
   </div>
+  <p class="body limits"><b>What it doesn't do.</b> An app's code runs in the visitor's browser like any web page, so it can call other sites, and anyone who can edit an app's data can change all of it. Treat an app like a shared doc from its author: open the ones you trust, and give edit access to people, not links.</p>
 </section>
 
 <section id="self-host">
