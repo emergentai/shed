@@ -22,7 +22,8 @@ Using a Shed
   shed whoami | logout
   shed mcp                              run as an MCP server for agents
 
-Start here: shed login, then shed init my-app, then shed deploy my-app.
+Run any command as "npx shedcloud <command>", or as "shed <command>" after npm i -g shedcloud.
+Start here: npx shedcloud login, then npx shedcloud init my-app, then npx shedcloud deploy my-app.
 SDK reference (sign-in, roles, data, live updates): https://github.com/emergentai/shed/blob/main/docs/sdk.md
 `;
 
@@ -80,18 +81,18 @@ export async function main(argv) {
       const file = path.join(dir, 'index.html');
       if (fs.existsSync(file)) throw new Error(`${file} already exists.`);
       fs.writeFileSync(file, STARTER);
-      console.log(`Wrote ${file}. Deploy it with: shed deploy ${rest[0] || '.'}`);
+      console.log(`Wrote ${file}. Deploy it with: npx shedcloud deploy ${rest[0] || '.'}`);
       return;
     }
     case 'deploy': {
       const r = await deployDir(rest[0] || '.', { name: args.name });
       console.log(`Deployed ${r.slug} v${r.version} (${r.files} files)\n  ${r.url}\n  Access: ${access(r)}`);
-      if (r.version === 1) console.log(`  Share it: shed share ${r.slug} --add teammate@company.com`);
+      if (r.version === 1) console.log(`  Share it: npx shedcloud share ${r.slug} --add teammate@company.com`);
       return;
     }
     case 'ls': {
       const { apps } = await request('GET', '/api/apps');
-      if (!apps.length) return console.log('No apps yet. Try: shed init my-app && shed deploy my-app');
+      if (!apps.length) return console.log('No apps yet. Try: npx shedcloud init my-app && npx shedcloud deploy my-app');
       for (const a of apps) console.log(`${a.slug.padEnd(24)} v${String(a.version).padEnd(4)} ${a.role.padEnd(7)} ${a.url}`);
       return;
     }
