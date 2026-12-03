@@ -3,8 +3,8 @@
 import readline from 'node:readline';
 import fs from 'node:fs';
 import path from 'node:path';
-import { request, deployDir, shareNote, shareWarnings, STARTER } from './client.js';
-import { access } from './cli.js';
+import { request, deployDir, shareNote, shareWarnings, STARTER, login, loadConfig, DEFAULT_SERVER } from './client.js';
+import { access, planUsage } from './cli.js';
 
 const INSTRUCTIONS = `Shed hosts small web apps and shares them like a Google Doc.
 An app is a folder with an index.html (plus any static files). Inside the page, load <script src="/_shed/sdk.js"></script> to get:
@@ -13,7 +13,9 @@ An app is a folder with an index.html (plus any static files). Inside the page, 
   c.subscribe((records) => render(records)) live updates when anyone changes the collection
 Records are JSON objects shared by everyone with access; each has id and _meta {created_by, updated_by, created_at, updated_at}.
 Viewers can read; editors can write. No backend code is needed or supported.\nOptional look: <link rel="stylesheet" href="/_shed/kit.css"> gives paper/ink styling, square controls, and classes .sh-label, .sh-tape, .sh-cmd, .sh-note, table.sh-ledger.
-Deploy with shed_deploy, then shed_share to give people access. Deploys of the same folder update the same app.`;
+Deploy with shed_deploy, then shed_share to give people access. Deploys of the same folder update the same app.
+Not signed in? Ask the user for their email, call shed_login, and tell them to click the link in the email "Sign in to Shed" and approve the code. Then carry on: the next tool call finishes the sign-in. Cloud Free is $0 and needs no card.
+Full agent guide: ${DEFAULT_SERVER}/start.md`;
 
 const TOOLS = [
   { name: 'shed_deploy', description: 'Deploy a local folder containing index.html to Shed. Returns the app URL.',
@@ -26,6 +28,9 @@ const TOOLS = [
       org_role: { type: 'string', enum: ['none', 'viewer', 'editor'] },
       public_role: { type: 'string', enum: ['none', 'viewer', 'editor'] },
     }, required: ['app'] } },
+  { name: 'shed_login', description: 'Sign this computer in to Shed (Cloud Free is $0). Emails the user a link; once they approve it, every other shed_ tool works. Ask the user for their email first; never guess it.',
+    inputSchema: { type: 'object', properties: { email: { type: 'string', description: "The user's email address" }, server: { type: 'string', description: `Only for a self-hosted Shed. Defaults to ${DEFAULT_SERVER}` } }, required: ['email'] } },
+  { name: 'shed_whoami', description: 'Who is signed in, on which Shed, their plan and how much of it is used.', inputSchema: { type: 'object', properties: {} } },
   { name: 'shed_list', description: 'List the apps the signed-in user can open.', inputSchema: { type: 'object', properties: {} } },
   { name: 'shed_info', description: 'Show an app: URL, sharing, versions, record count.', inputSchema: { type: 'object', properties: { app: { type: 'string' } }, required: ['app'] } },
   { name: 'shed_init', description: 'Write a starter app (a shared notes list using the SDK) into a folder.', inputSchema: { type: 'object', properties: { folder: { type: 'string' } }, required: ['folder'] } },
@@ -35,7 +40,7 @@ async function callTool(name, a) {
   switch (name) {
     case 'shed_deploy': {
       const r = await deployDir(a.folder, { name: a.name });
-      return `Deployed ${r.slug} v${r.version}: ${r.url}\nAccess: ${access(r)}. Use shed_share to add people.`;
+      return `Deployed ${r.slug} v${r.version}: ${r.url}\nAccess: ${access(r)}.${r.version === 1 ? ' Only the user can open it so far. Give them the link, and offer to share it: shed_share with people (viewer, or editor to change data), or public_role "viewer" for anyone with the link.' : ' Same address, new version; data is unchanged.'}`;
     }
     case 'shed_share': {
       const members = [...(a.add || []).map((m) => ({ email: m.email, role: m.role || 'viewer' })), ...(a.remove || []).map((email) => ({ email, role: 'none' }))];
@@ -44,6 +49,16 @@ async function callTool(name, a) {
       const owners = (a.add || []).filter((m) => m.role === 'owner').map((m) => String(m.email).trim().toLowerCase());
       const warn = shareWarnings(r, { publicRole: a.public_role, owners, orgDomain: owners.length ? (await request('GET', '/api/me')).org_domain : null });
       return `${r.url}\nAccess: ${access(r)}\n${r.members.map((m) => `${m.email} (${m.role})`).join('\n')}${note ? '\n\n' + note + '\nTell the user this, or pass the message on if you can.' : ''}${warn ? '\n\n' + warn + '\nTell the user about this.' : ''}`;
+    }
+    case 'shed_login': {
+      const server = String(a.server || loadConfig().server || DEFAULT_SERVER).replace(/\/$/, '');
+      let code, dev, resumed;
+      await login(server, a.email, { wait: false, onLink: (d, c, r) => { dev = d; code = c; resumed = r; } });
+      return `${resumed ? 'A sign-in email was already sent' : 'Sent a sign-in email'} to ${a.email}.\nTell the user: open the email "Sign in to Shed", click the link, and choose Approve terminal if the page shows the code ${code}.${dev ? `\n(Dev server: the link is ${dev})` : ''}\nThen continue: the next shed_ tool call finishes the sign-in. If it says sign-in is still waiting, ask the user whether they've clicked it.`;
+    }
+    case 'shed_whoami': {
+      const me = await request('GET', '/api/me');
+      return `${me.email} on ${me.server}${me.plan && me.plan.name !== 'self-hosted' ? `\nPlan: ${me.plan.label}, ${planUsage(me.plan)}${me.plan.upgrade_url ? `\nUpgrade: ${me.plan.upgrade_url}` : ''}` : ''}`;
     }
     case 'shed_list': {
       const { apps } = await request('GET', '/api/apps');
@@ -67,7 +82,7 @@ export async function handleMessage(msg) {
   const ok = (result) => ({ jsonrpc: '2.0', id, result });
   switch (method) {
     case 'initialize':
-      return ok({ protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'shed', version: '0.2.2' }, instructions: INSTRUCTIONS });
+      return ok({ protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'shed', version: '0.3.0' }, instructions: INSTRUCTIONS });
     case 'ping': return ok({});
     case 'tools/list': return ok({ tools: TOOLS });
     case 'tools/call':

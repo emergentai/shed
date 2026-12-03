@@ -334,7 +334,7 @@ export function docsMarkdown(slug) {
 
 /** /docs/llms.txt: a map of the docs for language models (https://llmstxt.org). */
 export function llmsTxt(origin) {
-  return `# Shed\n\n> Shed hosts small web apps for teams: deploy a folder, get an address with sign-in, a shared database and live updates, and share it like a doc.\n\n` +
+  return `# Shed\n\n> Shed hosts small web apps for teams: deploy a folder, get an address with sign-in, a shared database and live updates, and share it like a doc.\n\nAgents deploying for a user for the first time: follow ${origin}/start.md (sign-in, deploy, share, step by step). Cloud Free is $0.\n\n` +
     SECTIONS.map(([section, slugs]) => `## ${section}\n\n` + slugs.filter((s) => pages.has(s)).map((s) => {
       const d = pages.get(s);
       return `- [${d.title}](${origin}/docs/${s}.md): ${d.description}`;

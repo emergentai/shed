@@ -89,7 +89,7 @@ ${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${
 </div></header>
 <main id="main" class="sh-frame page${opts.wide ? ' is-wide' : ''}">${body}</main>${opts.after || ''}
 <footer class="sh-foot"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
-<span class="sh-label">Shed 0.2 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
+<span class="sh-label">Shed 0.3 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
 <script>
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
   navigator.clipboard.writeText(b.parentElement.dataset.text).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1400); });
@@ -108,6 +108,9 @@ export function cmd(lines) {
 export const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 
 export { home } from './home.js';
+export { start, pricing } from './onboard.js';
+import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
+import { DEFAULT_SERVER } from './client.js';
 
 export function login(next, { email = '', error = '', appName = '' } = {}) {
   return layout(appName ? `Sign in to open ${appName}` : 'Sign in', `
@@ -168,14 +171,39 @@ export function noAccess(email, app, ownerEmail, home) {
 </div>`, null, { home });
 }
 
+const OB_CSS = `
+#onboard { margin: 40px 0 56px }
+.ob-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 12px; border-bottom: 2px solid var(--ink) }
+.ob { list-style: none; margin: 0; padding: 0; counter-reset: ob }
+.ob > li { counter-increment: ob; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px 16px; padding: 20px 0; border-bottom: 1px solid var(--hair) }
+.ob > li::before { content: counter(ob, decimal-leading-zero); grid-row: span 4; font: 500 14px/1.4 var(--mono); color: var(--mute) }
+.ob > li > * { grid-column: 2 } .ob > li > b { font-size: 18px; font-stretch: 110% }
+.ob > li > span { color: var(--ink-2); max-width: 70ch }
+.ob .prompt { margin: 10px 0 6px; max-width: 760px }
+.ob > li.is-done::before { content: "✓"; color: var(--go); font-size: 18px }
+.ob > li.is-done > b { text-decoration: line-through; text-decoration-color: var(--mute) }
+.ob > li.is-done > :not(b) { display: none }
+.ob > li.is-done[data-step=signin] > span { display: block }
+`;
+
 export function dashboard(user, cfg) {
-  return layout('Your apps', `
+  return layout('Your apps', `<style>${PROMPT_CSS}${OB_CSS}</style>
 <div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div></div>
+<div id="onboard" hidden>
+  <div class="ob-head"><h2>Get your first app live</h2><span class="sh-label" id="ob-count"></span></div>
+  <ol class="ob">
+    <li class="is-done" data-step="signin"><b>Sign in</b><span>Done. You're ${esc(user.email)}.</span></li>
+    <li data-step="deployed"><b>Deploy something</b><span>Paste this into your coding agent, in the project you want online:</span>
+      ${promptBox(agentPrompt(cfg))}
+      <span class="sh-mute">Or in a terminal: <code>npx shedcloud deploy ./folder</code> (any folder with an <code>index.html</code>), or <code>npx shedcloud init my-app</code> for a working starter.</span></li>
+    <li data-step="shared"><b>Share it</b><span>Click <b>Share</b> next to the app below, or tell your agent who should have it. People you add sign in with their email; viewers are free.</span></li>
+  </ol>
+</div>
 <div id="apps"><p class="sh-mute">Loading…</p></div>
 
 <section class="section split">
   <div><h2>Deploy a folder</h2><p class="sh-mute" style="margin-top:10px">Any folder with an <code>index.html</code>. Run it again to publish a new version.</p></div>
-  ${cmd(['npx shedcloud login \\', '    --server ' + server(cfg), 'npx shedcloud deploy ./my-tool', '# or let your agent do it:', 'claude mcp add shed -- npx shedcloud mcp'])}
+  ${cmd([...(server(cfg) === DEFAULT_SERVER ? [] : ['npx shedcloud login --server ' + server(cfg)]), 'npx shedcloud deploy ./my-tool', '# give your agent deploy and share tools:', 'claude mcp add shed -- npx -y shedcloud@latest mcp'])}
 </section>
 
 <script>
@@ -195,11 +223,23 @@ function access(a) {
   return bits.join(', ');
 }
 let open = null;
+let plan = null;
+async function onboarding() {
+  const o = await api('/api/onboarding');
+  plan = o.plan;
+  const box = document.getElementById('onboard');
+  const done = { signin: true, deployed: o.deployed, shared: o.shared };
+  box.hidden = o.deployed && o.shared;
+  box.querySelectorAll('[data-step]').forEach((li) => li.classList.toggle('is-done', !!done[li.dataset.step]));
+  const n = Object.values(done).filter(Boolean).length;
+  document.getElementById('ob-count').textContent = n + ' of 3 done';
+}
 async function load() {
   const { apps } = await api('/api/apps');
-  document.getElementById('count').textContent = apps.length + (apps.length === 1 ? ' app' : ' apps') + ' on ' + location.host;
+  const lim = plan && plan.name === 'free' ? ' · ' + plan.label + ': ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : '';
+  document.getElementById('count').textContent = apps.length + (apps.length === 1 ? ' app' : ' apps') + ' on ' + location.host + lim;
   const el = document.getElementById('apps');
-  if (!apps.length) { el.innerHTML = '<div class="empty"><h2>The shelf is empty.</h2><p class="sh-mute" style="margin-top:10px">Deploy a folder with the commands below and it shows up here.</p></div>'; return; }
+  if (!apps.length) { el.innerHTML = ''; return; }
   el.innerHTML = '<table class="sh-ledger apps"><colgroup><col class="c-app"><col class="c-access"><col class="c-ver"><col class="c-you"><col class="c-act"></colgroup><thead><tr><th>App</th><th>Who can open it</th><th>Version</th><th>You</th><th></th></tr></thead><tbody>' +
     apps.map((a) => '<tr data-slug="' + esc(a.slug) + '"' + (open === a.slug ? ' class="is-open"' : '') + '><td><span class="name">' + esc(a.name) + '</span><a class="addr" href="' + esc(a.url) + '">' + esc(a.url.replace(/^https?:\\/\\//, '').replace(/\\/$/, '')) + '</a></td>' +
       '<td class="access">' + esc(access(a)) + '</td>' +
@@ -227,7 +267,7 @@ async function fillDrawer(slug) {
     (a.versions.length > 6 ? '<p class="sh-mute" style="font-size:14px;margin-top:8px">' + (a.versions.length - 6) + ' older versions: <code>npx shedcloud info ' + esc(slug) + '</code></p>' : '') +
     '<p class="sh-mute" style="font-size:14px;margin-top:8px">Restoring changes the code people see. Data stays as it is.</p></div></div>';
 }
-const share = async (slug, body) => { try { await api('/api/apps/' + slug + '/share', body); } catch (err) { alert(err.message); } await load(); };
+const share = async (slug, body) => { try { await api('/api/apps/' + slug + '/share', body); } catch (err) { alert(err.message); } await onboarding().catch(() => {}); await load(); };
 document.addEventListener('click', async (e) => {
   const c = e.target.closest('[data-copy-link]');
   if (c) { await navigator.clipboard.writeText(c.dataset.copyLink); c.textContent = 'Copied'; setTimeout(() => (c.textContent = 'Copy link'), 1400); return; }
@@ -254,6 +294,6 @@ document.addEventListener('change', (e) => {
   if (s.dataset.k) share(open, { [s.dataset.k]: s.value });
   else if (s.dataset.member) share(open, { members: [{ email: s.dataset.member, role: s.value }] });
 });
-load().catch((e) => { document.getElementById('apps').innerHTML = '<div class="sh-note is-bad">' + esc(e.message) + '</div>'; });
+onboarding().catch(() => {}).then(load).catch((e) => { document.getElementById('apps').innerHTML = '<div class="sh-note is-bad">' + esc(e.message) + '</div>'; });
 </script>`, user);
 }

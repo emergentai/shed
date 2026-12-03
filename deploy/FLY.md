@@ -13,7 +13,7 @@ fly secrets set SHED_ALLOWED_EMAILS="@yourcompany.com,friend@example.com" RESEND
 fly deploy --ha=false        # one machine; add --depot=false if the image push fails with 401
 ```
 
-`SHED_ALLOWED_EMAILS` makes the server invite-only: those people (or whole `@domains`) can publish. Anyone an app is shared with can still sign in to open it.
+With `SHED_FREE_PLAN` set (as in `fly.toml`), the server is an open cloud: anyone can sign up and publish within the free limits, the allow list gets your full limits, and `SHED_ADMIN_EMAILS` (a secret) names who may delete any app to take down abuse. Without it, `SHED_ALLOWED_EMAILS` makes the server invite-only: those people (or whole `@domains`) can publish. Anyone an app is shared with can still sign in to open it.
 
 ## 2. Certificates
 

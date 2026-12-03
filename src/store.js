@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS records (
 export function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  // Added in 0.3: a user's plan. NULL means "whatever the server's default is".
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'plan'").get()) db.exec('ALTER TABLE users ADD COLUMN plan TEXT');
   const q = (sql) => db.prepare(sql);
   const now = () => Date.now();
 
@@ -78,6 +80,8 @@ export function openStore(file) {
       const t = now();
       for (const table of ['sessions', 'login_tokens', 'devices', 'app_codes']) q(`DELETE FROM ${table} WHERE expires_at < ?`).run(t);
     },
+    setPlan(userId, plan) { q('UPDATE users SET plan = ? WHERE id = ?').run(plan, userId); },
+    hasSession(userId, kind) { return !!q('SELECT 1 FROM sessions WHERE user_id = ? AND kind = ? LIMIT 1').get(userId, kind); },
     deleteSessionsFor(userId, kind) { q('DELETE FROM sessions WHERE user_id = ? AND kind = ?').run(userId, kind); },
 
     // ---- magic links, CLI device codes, app handoff codes (all single-use)
@@ -138,6 +142,7 @@ export function openStore(file) {
       return q(`SELECT DISTINCT a.* FROM apps a LEFT JOIN members m ON m.app_slug = a.slug
         WHERE a.owner_id = ? OR m.email = ?${orgClause} ORDER BY a.updated_at DESC`).all(user.id, user.email);
     },
+    appsOwnedBy(userId) { return q('SELECT COUNT(*) AS n FROM apps WHERE owner_id = ?').get(userId).n; },
     addVersion(slug, userEmail, files, bytes) {
       const v = (q('SELECT MAX(version) AS v FROM versions WHERE app_slug = ?').get(slug).v || 0) + 1;
       q('INSERT INTO versions VALUES (?, ?, ?, ?, ?, ?)').run(slug, v, userEmail, now(), files, bytes);
@@ -146,6 +151,10 @@ export function openStore(file) {
     setCurrentVersion(slug, v) { q('UPDATE apps SET current_version = ?, updated_at = ? WHERE slug = ?').run(v, now(), slug); },
     deleteVersion(slug, v) { q('DELETE FROM versions WHERE app_slug = ? AND version = ?').run(slug, v); },
     versions(slug) { return q('SELECT * FROM versions WHERE app_slug = ? ORDER BY version DESC').all(slug); },
+    sharedCount(userId) {
+      return q(`SELECT COUNT(*) AS n FROM apps a WHERE a.owner_id = ? AND (a.org_role != 'none' OR a.public_role != 'none'
+        OR EXISTS (SELECT 1 FROM members m WHERE m.app_slug = a.slug))`).get(userId).n;
+    },
     isMemberAnywhere(email) { return !!q('SELECT 1 FROM members WHERE email = ? LIMIT 1').get(email); },
     members(slug) { return q('SELECT email, role FROM members WHERE app_slug = ? ORDER BY email').all(slug); },
     setMember(slug, email, role) {

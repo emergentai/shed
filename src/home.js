@@ -1,5 +1,6 @@
 // The landing page. Same kit as the rest of Shed; this file adds the page's own sections.
 import { esc, layout, cmd, server, REPO } from './pages.js';
+import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
 
 const CSS = `
 .home section { margin-top: 128px; scroll-margin-top: 56px }
@@ -213,8 +214,8 @@ export function home(cfg) {
   <div class="hero-grid">
     <div>
       <p class="lead">Your team builds tools with agents every week. Shed is where they live: one command gives a folder an address, sign-in, a database and a share button.</p>
-      <div class="ctas"><a class="sh-btn" href="#start">Deploy your first app</a><a href="#demos">See the demos</a><a href="${REPO}">View on GitHub</a></div>
-      <p class="note">Open source · Self-host with Docker · Works with any agent</p>
+      <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a href="#demos">See the demos</a><a href="${REPO}">View on GitHub</a></div>
+      <p class="note">Free plan, no card · Works with any agent · Open source</p>
     </div>
     ${demo(cfg)}
   </div>
@@ -248,8 +249,12 @@ export function home(cfg) {
     <div><div class="n">03</div><h3>Share</h3><p>Add people, your whole company, or anyone with the link. They sign in with their email.</p>
       <div class="art"><span class="sh-tape is-signal">sam@example.com · can edit</span></div></div>
   </div>
-  <div style="margin-top:36px;max-width:720px">${cmd(['npx shedcloud login --server ' + server(cfg), 'npx shedcloud init my-app       # a starter app to edit', 'npx shedcloud deploy my-app', 'npx shedcloud share my-app --add sam@example.com'])}
-    <p class="sh-mute" style="margin-top:14px">Building it yourself? The <a href="/docs/sdk">SDK reference</a> covers sign-in, roles, data and live updates.</p></div>
+  <div class="split is-even" style="margin-top:44px">
+    <div><span class="kicker">With an agent</span>${promptBox(agentPrompt(cfg))}
+      <p class="sh-mute" style="margin-top:14px">Paste it into Claude Code, Cursor, Codex or any agent. It asks for your email, you click one link, it hands back a URL.</p></div>
+    <div><span class="kicker">By hand</span>${cmd(['npx shedcloud deploy ./my-folder     # signs you in the first time', 'npx shedcloud share my-folder --add sam@example.com'])}
+      <p class="sh-mute" style="margin-top:14px">Building it yourself? The <a href="/docs/sdk">SDK reference</a> covers sign-in, roles, data and live updates.</p></div>
+  </div>
 </section>
 
 ${shelf()}
@@ -276,7 +281,8 @@ ${shelf()}
     <span class="kicker">For agents</span>
     <h2 class="big">Your agent can ship it, too.</h2>
     <p class="body" style="margin-top:18px">Add Shed as an MCP server and your agent gets deploy and share tools, plus the SDK in its instructions. Ask for a tool; get back a link.</p>
-    <div style="margin-top:24px">${cmd(['claude mcp add shed -- npx shedcloud mcp'])}</div>
+    <div style="margin-top:24px">${cmd(['claude mcp add shed -- npx -y shedcloud@latest mcp'])}</div>
+    <p class="sh-mute" style="margin-top:12px">No setup at all? <a href="/start.md">start.md</a> walks any agent through sign-in, deploy and sharing.</p>
   </div>
   <div class="log" aria-label="Example agent session">
     <div><span class="who"><span class="sh-tape is-ghost">You</span></span><span class="say">Build a retro board for the design team and share it with them.</span></div>
@@ -305,21 +311,21 @@ ${shelf()}
   <div class="run">
     <div><h3>Self-host</h3><p>One Node process and one SQLite file. Runs anywhere Docker does, for a few dollars a month. The <a href="/docs/self-host">self-host guide</a> covers DNS, TLS, email, who can publish, backups and upgrades.</p>
       ${cmd(['git clone https://github.com/emergentai/shed && cd shed', 'docker build -t shed .', 'docker run -p 8080:8080 -v shed:/data \\', '    -e SHED_BASE_URL=https://shed.example.com shed'])}</div>
-    <div><h3>Shed Cloud</h3><p>We host it, update it and keep it backed up, so your team only ever deploys. Now in private beta.</p>
-      <a class="sh-btn is-quiet" href="https://emergentai.ca">Talk to EmergentAI</a></div>
+    <div><h3>Shed Cloud</h3><p>We host it, update it and keep it backed up, so you only ever deploy. Cloud Free is $0 with no card: ${(cfg.freePlan || { apps: 5 }).apps} apps and unlimited viewers. Team and Business are in private beta.</p>
+      <div class="row"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/pricing">Pricing</a></div></div>
   </div>
 </section>
 </div>`;
 
   const band = `<div class="band"><div class="sh-frame">
   <h2>Small software deserves a home.</h2>
-  <div class="ctas"><a class="sh-btn" href="#start">Deploy your first app</a><a class="sh-btn is-quiet" href="${REPO}">View on GitHub</a></div>
+  <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="${REPO}">View on GitHub</a></div>
 </div></div>`;
 
   return layout('A cloud for small software', body, null, {
     after: band,
     description: 'Shed hosts the small tools your team builds with agents: one command gives a folder an address, sign-in, a database and a share button.',
-    head: `<style>${CSS}</style>`,
-    nav: [['#start', 'How it works'], ['#demos', 'Demos'], ['#agents', 'Agents'], ['#security', 'Security'], ['#self-host', 'Self-host'], ['/docs', 'Docs'], [REPO, 'GitHub']],
+    head: `<style>${CSS}${PROMPT_CSS}</style>`,
+    nav: [['#start', 'How it works'], ['#demos', 'Demos'], ['#agents', 'Agents'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']],
   });
 }

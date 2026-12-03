@@ -22,28 +22,34 @@ $ shed deploy my-app
 
 ### `shed login`
 
-Signs you in to a Shed and saves the sign-in on this computer. Shed emails you a link; open it, check the page shows the same code as your terminal, and approve. The terminal finishes on its own within 15 minutes.
+Signs you in and saves the sign-in on this computer. Shed emails you a link; open it, check the page shows the same code as your terminal, and approve. The terminal finishes on its own. You rarely need this command: your first `shed deploy` signs you in.
 
 | Option | |
 |---|---|
-| `--server URL` | Your Shed's address. Remembered after the first time. |
-| `--email address` | Your email. Asked for if you leave it out. |
+| `--email address` | Your email. Asked for if you leave it out, with the address from `git config` offered as the default. |
+| `--no-wait` | Send the email and return straight away. The next `shed` command finishes the sign-in once it's approved. Use it from agents, whose commands time out. |
+| `--resend` | Send a new email instead of resuming one already waiting. |
+| `--server URL` | A self-hosted Shed's address. Leave it out for Shed Cloud (`https://shed.emergentai.ca`). Remembered after the first time. |
 
 ```sh
-$ shed login --server https://shed.example.com --email you@example.com
-Check you@example.com for a sign-in link.
-The page will show this code. Approve only if it matches:  WQKL-U9UN
-Waiting…
-Signed in to https://shed.example.com as you@example.com.
+$ shed login --email you@example.com
+Sent a sign-in link to you@example.com. Open the email "Sign in to Shed" and click the link.
+Approve the terminal only if the page shows this code:  WQKL-U9UN
+Waiting… (if this stops, any later shed command finishes the sign-in)
+Signed in to https://shed.emergentai.ca as you@example.com.
 ```
+
+If the terminal is stopped while it waits, nothing is lost: the request is saved, and running `shed login` again with the same address resumes it instead of sending another email.
 
 ### `shed whoami`
 
-Who you're signed in as, and to which Shed.
+Who you're signed in as, to which Shed, and on Shed Cloud your plan and how much of it you've used.
 
 ```sh
 $ shed whoami
-you@example.com on https://shed.example.com
+you@example.com on https://shed.emergentai.ca
+  plan: Cloud Free, 2 of 5 apps · 5 MB per deploy · 10 MB data per app
+  more: https://shed.emergentai.ca/pricing
 ```
 
 ### `shed logout`

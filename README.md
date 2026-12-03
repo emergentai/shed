@@ -26,9 +26,14 @@
 Agents now write useful tools in minutes: the sprint tracker, the on-call dashboard, the prototype you want feedback on. Getting that tool to your teammates still means picking a cloud, wiring up auth and standing up a database. Shed removes all of it.
 
 ```sh
-npx shedcloud login --server https://shed.yourcompany.com
-npx shedcloud deploy ./standup
-npx shedcloud share standup --org editor --add contractor@agency.io:viewer
+npx shedcloud deploy ./standup        # first run signs you in; Cloud Free is $0
+npx shedcloud share standup --add sam@example.com:editor --public viewer
+```
+
+Using a coding agent? Paste this into it:
+
+```text
+Put this on Shed so I can share it. Follow https://shed.emergentai.ca/start.md
 ```
 
 <p align="center">
@@ -52,9 +57,10 @@ Every app gets, with no backend code:
 
 | | |
 |---|---|
+| **Use Shed Cloud, free** | `npx shedcloud deploy ./folder`, or paste one sentence into your agent. [Start](https://shed.emergentai.ca/start). |
 | **Try it on your laptop** | One command, no accounts, no DNS. [Below](#try-it-locally-60-seconds). |
 | **Run it for your company** | One Node process and one SQLite file, free under AGPL-3.0. [Self-host guide](https://shed.emergentai.ca/docs/self-host). |
-| **Let us run it** | A hosted workspace with SSO, in private beta. [Shed Cloud](#shed-cloud). |
+| **Let us run it for your team** | A hosted workspace with SSO, in private beta. [Shed Cloud](#shed-cloud). |
 
 ## Try it locally (60 seconds)
 
@@ -63,7 +69,7 @@ Needs Node 22.13 or newer, and nothing else.
 ```sh
 git clone https://github.com/emergentai/shed && cd shed
 npm run dev                                  # Shed on http://localhost:8080; dev mode prints sign-in links
-npx . login --email you@example.com          # open the printed link, click Approve
+npx . login --server http://localhost:8080 --email you@example.com   # open the printed link, click Approve
 npx . deploy examples/standup                # → http://standup.localhost:8080
 ```
 
@@ -115,9 +121,10 @@ Each app runs on its own subdomain, so no app can read another's cookies, sessio
 
 ## Shed Cloud
 
-Don't want to run it? **Shed Cloud** is the hosted distribution: a workspace for your company with Google and Microsoft SSO, SCIM, an audit log, custom domains and backups. Same code, same CLI.
+Don't want to run it? **Shed Cloud** is the hosted distribution at [shed.emergentai.ca](https://shed.emergentai.ca). Same code, same CLI, and the CLI uses it by default.
 
-It's in private beta. [Talk to EmergentAI](https://emergentai.ca) to get a workspace.
+- **Cloud Free**, $0 and open to everyone: 5 apps, unlimited viewers and editors, 5 MB deploys, 10 MB of data per app. [Get started](https://shed.emergentai.ca/start).
+- **Cloud Team** ($15 per publisher) and **Cloud Business** ($35) add unlimited apps, company-wide sharing, SSO, SCIM, an audit log and custom domains. In private beta: [talk to EmergentAI](https://emergentai.ca). See [pricing](https://shed.emergentai.ca/pricing).
 
 ## What's next
 
