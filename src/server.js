@@ -254,8 +254,11 @@ export function createShed(opts = {}) {
     if (p === '/auth/app' && req.method === 'GET') {
       const slug = url.searchParams.get('app') || '';
       const next = safeNext(url.searchParams.get('next'));
-      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(url.pathname + url.search));
       const app = store.app(slug);
+      // The quiet check a public app makes on its first page load: not signed in to Shed means
+      // straight back to the app, as a visitor, rather than a sign-in page they didn't ask for.
+      if (!webUser && app && url.searchParams.get('quiet') === '1' && app.public_role !== 'none') return redirect(res, appUrl(slug, next));
+      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(url.pathname + url.search));
       if (!app) return html(res, 404, pages.message('No such app.'));
       const code = store.createAppCode(webUser.id, slug);
       return redirect(res, appUrl(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
@@ -549,6 +552,15 @@ export function createShed(opts = {}) {
       store.deleteSession(c.shed_app);
       res.setHeader('Set-Cookie', cookie('shed_app', '', 0));
       return redirect(res, '/');
+    }
+
+    // Someone signed in to Shed who opens a public app should be themselves there, not a stranger.
+    // App sessions are per subdomain, so the first page load hops to Shed once to pick one up
+    // (or comes straight back). Only real page loads in a browser: crawlers and fetches are served as is.
+    if (!user && rank(role) >= rank('viewer') && req.method === 'GET' && !p.startsWith('/_shed/') && !c.shed_seen &&
+        req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document') {
+      res.setHeader('Set-Cookie', cookie('shed_seen', '1', 3600));
+      return redirect(res, platformUrl(`/auth/app?app=${slug}&quiet=1&next=${encodeURIComponent(safeNext(p + url.search))}`));
     }
 
     if (rank(role) < rank('viewer')) {
