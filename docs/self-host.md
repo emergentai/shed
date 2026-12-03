@@ -6,7 +6,7 @@ You need:
 
 1. **A domain with wildcard DNS.** Shed lives at `shed.example.com`, and each app gets its own subdomain, `<app>.shed.example.com`. That is what keeps apps isolated from each other, so it isn't optional.
 2. **TLS for both.** A certificate for `shed.example.com` and a wildcard certificate for `*.shed.example.com`.
-3. **A way to send email** for sign-in links. Shed uses [Resend](https://resend.com). Without it, links are printed in the server log, which is enough to sign yourself in on day one.
+3. **A way to send email** for sign-in links. Shed sends it through the Resend API, the one provider supported today. Without it, links are printed in the server log, which is enough to sign yourself in on day one.
 4. **A persistent disk** mounted at `/data`.
 
 ## Run it
@@ -25,10 +25,7 @@ docker run -d --name shed -p 8080:8080 -v shed-data:/data \
 
 Without Docker: `npx shedcloud serve --base-url https://shed.example.com --data ./shed-data` (Node 22.13 or later).
 
-Put a TLS-terminating proxy in front that sends both `shed.example.com` and `*.shed.example.com` to port 8080 and keeps the `Host` header. Two ready setups are included:
-
-- **Docker Compose + Caddy** (`deploy/docker-compose.yml`, `deploy/Caddyfile`). Caddy gets the wildcard certificate through your DNS provider's API; the example uses Cloudflare.
-- **Fly.io** (`fly.toml`, [deploy/FLY.md](../deploy/FLY.md)): about $3–4 a month, with the wildcard certificate validated through one CNAME and no DNS API needed.
+Put any TLS-terminating proxy or load balancer in front that sends both `shed.example.com` and `*.shed.example.com` to port 8080 and keeps the `Host` header. The wildcard certificate usually needs a DNS challenge, so pick a proxy or certificate tool that supports your DNS provider.
 
 ## Settings
 
@@ -63,7 +60,7 @@ docker cp shed:/data/backup.db ./shed-$(date +%F).db
 docker cp shed:/data/apps ./shed-apps-$(date +%F)
 ```
 
-To restore, stop Shed, put `shed.db` and `apps/` back in the data folder, and start it again. On Fly, volume snapshots are taken daily as well (`fly volumes snapshots list`).
+To restore, stop Shed, put `shed.db` and `apps/` back in the data folder, and start it again.
 
 ## Upgrades
 
