@@ -32,6 +32,15 @@ export async function request(method, p, body, { server, token } = loadConfig())
   return j;
 }
 
+// Sharing choices that are easy to make by accident and hard to notice afterwards.
+export function shareWarnings(app, { publicRole, owners = [], orgDomain } = {}) {
+  const w = [];
+  if (publicRole === 'editor') w.push(`Anyone with the link can now change ${app.name}'s data, without signing in. Undo: npx shedcloud share ${app.slug} --public viewer`);
+  const outside = orgDomain ? owners.filter((e) => !e.endsWith('@' + orgDomain)) : [];
+  for (const e of outside) w.push(`${e} is outside ${orgDomain} and is now an owner: they can deploy, share and delete data. Undo: npx shedcloud share ${app.slug} --add ${e}:viewer`);
+  return w.map((x) => 'Warning: ' + x).join('\n');
+}
+
 // Shed never emails people it shares with, so say so and hand over a message to send.
 export function shareNote(app, addedEmails) {
   if (!addedEmails.length) return '';
