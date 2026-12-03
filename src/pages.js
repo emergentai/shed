@@ -32,8 +32,21 @@ main { flex: 1 0 auto; width: 100% }
 /* Home */
 .hero { max-width: 900px; padding: 40px 0 8px }
 .hero .lead { margin-top: 26px; max-width: 40ch }
-.parts td:first-child { width: 220px; font-weight: 700; font-stretch: 110% }
-@media (max-width: 600px) { .parts td { display: block; padding: 0 !important; border: 0 !important } .parts td:first-child { padding-top: 12px !important } .parts td:last-child { padding-bottom: 12px !important; color: var(--ink-2) } .parts tr { border-bottom: 1px solid var(--hair) } .parts tr:last-child { border: 0 } }
+.parts { table-layout: fixed }
+.parts col.c-no { width: 64px } .parts col.c-part { width: 170px } .parts col.c-code { width: 270px }
+.parts td { padding-top: 18px; padding-bottom: 18px; vertical-align: baseline }
+.parts td:nth-child(1) { font: 500 13px/1 var(--mono); color: var(--mute) }
+.parts td:nth-child(2) { font-weight: 700; font-stretch: 110%; font-size: 17px }
+.parts td:nth-child(3) { color: var(--ink-2); padding-right: 32px }
+.parts td:nth-child(4) code { font-size: 13px; padding: 3px 7px; white-space: nowrap; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom }
+.parts tbody tr:hover td { background: var(--paper-2) }
+@media (max-width: 860px) { .parts col.c-code, .parts th:nth-child(4), .parts td:nth-child(4) { display: none } }
+@media (max-width: 600px) {
+  .parts thead, .parts colgroup { display: none }
+  .parts tr { display: grid; grid-template-columns: 40px 1fr; padding: 14px 0; border-bottom: 1px solid var(--hair) } .parts tr:last-child { border: 0 }
+  .parts td { padding: 0 !important; border: 0 !important }
+  .parts td:nth-child(3) { grid-column: 2; margin-top: 4px }
+}
 
 
 /* Dashboard */
@@ -101,14 +114,19 @@ export function home(cfg) {
 </section>
 
 <section class="section">
-  <h2 style="margin-bottom:18px">What every app gets</h2>
-  <table class="sh-ledger parts"><tbody>
-    <tr><td>Its own address</td><td>A subdomain per app, isolated from every other app.</td></tr>
-    <tr><td>Sign-in</td><td>Email links, no passwords. The app knows who is using it.</td></tr>
-    <tr><td>Sharing</td><td>Viewer, editor or owner, per person, for your company, or for anyone with the link.</td></tr>
-    <tr><td>Data</td><td>A shared store with live updates in every open tab.</td></tr>
-    <tr><td>Versions</td><td>Every deploy is kept. Roll back in a second.</td></tr>
-  </tbody></table>
+  <div class="section-head"><h2>What every app gets</h2><span class="sh-label">No backend to write</span></div>
+  <table class="sh-ledger parts">
+    <colgroup><col class="c-no"><col class="c-part"><col><col class="c-code"></colgroup>
+    <thead><tr><th>No.</th><th>Part</th><th>What it does</th><th>In your code</th></tr></thead>
+    <tbody>
+      <tr><td>01</td><td>Address</td><td>Its own subdomain, so no app can read another's sessions or data.</td><td><code>standup.${esc(cfg.baseHost)}</code></td></tr>
+      <tr><td>02</td><td>Sign-in</td><td>Email links, no passwords. The app is told who is using it.</td><td><code>shed.me()</code></td></tr>
+      <tr><td>03</td><td>Sharing</td><td>Viewer, editor or owner, per person, for your company, or for anyone with the link.</td><td><code>shed share</code></td></tr>
+      <tr><td>04</td><td>Data</td><td>A shared store per app. Editors write, viewers read.</td><td><code>shed.db('notes').add()</code></td></tr>
+      <tr><td>05</td><td>Live</td><td>Every open tab updates the moment anyone changes something.</td><td><code>.subscribe(render)</code></td></tr>
+      <tr><td>06</td><td>Versions</td><td>Every deploy is kept. Rolling back takes a second and keeps the data.</td><td><code>shed rollback</code></td></tr>
+      <tr><td>07</td><td>Agents</td><td>An MCP server, so the agent that wrote the app can ship and share it.</td><td><code>shed mcp</code></td></tr>
+    </tbody></table>
 </section>`);
 }
 
