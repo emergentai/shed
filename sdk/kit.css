@@ -67,7 +67,9 @@ table.sh-ledger { width: 100%; border-collapse: collapse; border-top: 2px solid 
 .sh-ledger td.num, .sh-ledger th.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums }
 
 /* Terminal strip: commands people copy */
-.sh-cmd { background: #15140f; color: #f2f0e9; box-shadow: 0 0 0 1px var(--hair); font: 400 14px/1.75 var(--mono); padding: 16px 18px; margin: 0; overflow-x: auto; white-space: pre; position: relative }
+.sh-cmd { background: #15140f; color: #f2f0e9; box-shadow: 0 0 0 1px var(--hair); font: 400 14px/1.75 var(--mono); padding: 16px 18px; margin: 0; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; position: relative }
+/* Long commands wrap instead of hiding under the edge; wrapped parts hang under the command. */
+.sh-cmd .l { display: block; padding-left: 2ch; text-indent: -2ch }
 .sh-cmd .p { color: var(--signal); user-select: none }
 .sh-cmd .c { color: #8b877b }
 .sh-copy { position: absolute; top: 10px; right: 10px; font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; padding: 6px 8px; background: #15140f; color: #f2f0e9; border: 1px solid rgba(242, 240, 233, .4) }
