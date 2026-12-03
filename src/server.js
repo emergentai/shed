@@ -84,6 +84,8 @@ export function createShed(opts = {}) {
   const cfg = {
     dataDir: path.resolve(opts.dataDir || './shed-data'),
     baseHost: base.host.toLowerCase(),
+    // Domains this Shed used to live on: pages and apps redirect here, the API and health check still answer.
+    legacyHosts: (opts.legacyHosts || []).map((h) => String(h).trim().toLowerCase()).filter(Boolean),
     proto: base.protocol,
     secure: base.protocol === 'https:',
     orgDomain: (opts.orgDomain || '').toLowerCase() || null,
@@ -679,6 +681,14 @@ export function createShed(opts = {}) {
     try {
       const url = new URL(req.url, `${cfg.proto}//${host || cfg.baseHost}`);
       if (cfg.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      const legacy = cfg.legacyHosts.find((h) => host === h || host.endsWith('.' + h));
+      if (legacy) {
+        // Saved CLI sign-ins point at the old domain, and fetch drops Authorization on a cross-origin
+        // redirect, so the API is served in place. Everything else moves for good.
+        if (host === legacy && (url.pathname.startsWith('/api/') || url.pathname === '/healthz')) return await platform(req, res, url);
+        const sub = host.slice(0, host.length - legacy.length);
+        return send(res, 308, '', { Location: `${cfg.proto}//${sub}${cfg.baseHost}${url.pathname}${url.search}` });
+      }
       if (host === cfg.baseHost) return await platform(req, res, url);
       if (host.endsWith('.' + cfg.baseHost)) {
         const slug = host.slice(0, -cfg.baseHost.length - 1);

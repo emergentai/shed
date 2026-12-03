@@ -35,6 +35,7 @@ Put any TLS-terminating proxy or load balancer in front that sends both `shed.ex
 | Variable | Flag | What it does |
 |---|---|---|
 | `SHED_BASE_URL` | `--base-url` | The public address. Apps live at its subdomains. **Required in production.** |
+| `SHED_LEGACY_HOSTS` | `--legacy-hosts` | Domains this Shed used to live on, comma-separated. Pages and apps there redirect to the same path on `SHED_BASE_URL`; the API keeps answering, so CLIs signed in to the old address keep working. Keep their DNS and certificates. |
 | `SHED_ORG_DOMAIN` | `--org-domain` | Your company's email domain. Turns on "everyone at example.com" sharing. |
 | `SHED_ALLOWED_EMAILS` | `--allow` | Who may publish apps: emails and `@domains`, comma-separated. Leave empty to let anyone who can sign in publish. People an app is shared with can always sign in to open it. |
 | `RESEND_API_KEY` | | Sends sign-in emails through Resend. |

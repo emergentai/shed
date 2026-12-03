@@ -2,7 +2,9 @@
 
 The cheapest setup that does everything Shed needs: wildcard TLS, a persistent disk for SQLite, long-lived connections for live updates. One `shared-cpu-1x` 256 MB machine, a 1 GB volume and a wildcard certificate cost roughly $3–4 a month, less when the machine auto-stops overnight. Check [fly.io/pricing](https://fly.io/pricing) for current rates.
 
-`fly.toml` at the repo root is set up for `shed.emergentai.ca`; change `app`, `SHED_BASE_URL`, `SHED_ORG_DOMAIN` and `SHED_EMAIL_FROM` for your own domain.
+`fly.toml` at the repo root is set up for `shedcloud.dev`; change `app`, `SHED_BASE_URL`, `SHED_ORG_DOMAIN` and `SHED_EMAIL_FROM` for your own domain, and drop `SHED_LEGACY_HOSTS`.
+
+Moving a running Shed to a new domain? Put the old one in `SHED_LEGACY_HOSTS` (comma-separated) and keep its certificates and DNS. Pages and app links on the old domain redirect to the same path on the new one, and the API keeps answering there, so CLIs signed in to the old address keep working. People sign in again once, since cookies belong to a domain.
 
 ## 1. Create the app, volume and secrets
 

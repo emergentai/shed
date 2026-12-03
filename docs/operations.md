@@ -50,7 +50,7 @@ Alerts are logged as `"level":"alert"` too, so they're in the logs even when not
 
 `/healthz` answers `200 {"ok":true,...}` when the database responds and the disk has room, and `503` when it doesn't. On Fly, `fly.toml` checks it every 30 seconds and restarts the machine when it fails.
 
-A machine can't report that it's down, so check from outside as well. The repository's `uptime` GitHub Action checks `https://shed.emergentai.ca/healthz` every 15 minutes. After two failures a minute apart, it opens an issue labelled `outage`, so GitHub emails the repository's watchers. It closes the issue when the server is back. Any uptime service pointed at `/healthz` works the same way.
+A machine can't report that it's down, so check from outside as well. The repository's `uptime` GitHub Action checks `https://shedcloud.dev/healthz` every 15 minutes. After two failures a minute apart, it opens an issue labelled `outage`, so GitHub emails the repository's watchers. It closes the issue when the server is back. Any uptime service pointed at `/healthz` works the same way.
 
 ## Metrics
 

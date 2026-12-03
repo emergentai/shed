@@ -8,10 +8,10 @@ description: Add Shed to Claude Code, Cursor or any MCP client, and the agent th
 You don't need to set anything up. Paste this into any agent that can run terminal commands, in the project you want online:
 
 ```text
-Put this on Shed so I can share it. Follow https://shed.emergentai.ca/start.md
+Put this on Shed so I can share it. Follow https://shedcloud.dev/start.md
 ```
 
-[start.md](https://shed.emergentai.ca/start.md) is a guide written for agents. It walks yours through checking the sign-in, asking you for your email, sending the sign-in link (the one step you do: click it and approve), checking the app fits Shed, building and deploying it, and offering to share it. It ends with the address. On Shed Cloud it's free.
+[start.md](https://shedcloud.dev/start.md) is a guide written for agents. It walks yours through checking the sign-in, asking you for your email, sending the sign-in link (the one step you do: click it and approve), checking the app fits Shed, building and deploying it, and offering to share it. It ends with the address. On Shed Cloud it's free.
 
 Self-hosting? Your own server serves the same guide, with its address in every command, at `https://shed.yourcompany.com/start.md`.
 
@@ -21,7 +21,7 @@ For agents you use every day, give them Shed for good. Shed ships an [MCP](https
 
 ```sh tab="Claude Code"
 $ claude mcp add shed -- npx -y shedcloud@latest mcp
-$ mkdir -p ~/.claude/skills/shed && curl -fsSL https://shed.emergentai.ca/skill.md -o ~/.claude/skills/shed/SKILL.md
+$ mkdir -p ~/.claude/skills/shed && curl -fsSL https://shedcloud.dev/skill.md -o ~/.claude/skills/shed/SKILL.md
 ```
 
 ```json tab="Cursor" title="~/.cursor/mcp.json"

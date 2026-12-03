@@ -158,7 +158,7 @@ function demo(cfg) {
 }
 
 // The demo shelf: live apps hosted on Shed Cloud, each one index.html showing off one part of Shed.
-const DEMO_HOST = 'shed.emergentai.ca';
+const DEMO_HOST = 'shedcloud.dev';
 const DEMOS = [
   { slug: 'pulse', name: 'Pulse', shows: 'Live updates', style: 'Glass & aurora', size: 7,
     pitch: 'A poll the whole team answers from their phones. Results move on every screen as votes land, one vote per person.',
