@@ -63,7 +63,7 @@ A typical run looks like this:
 1. The agent writes `retro/index.html`, using `shed.me()`, `shed.db()` and `subscribe()` from the SDK. The server's instructions teach it the SDK and the kit.
 2. It calls `shed_deploy` with the folder and gets back the address.
 3. It calls `shed_share` with `org_role: "editor"`.
-4. It tells you the link, and that Shed doesn't email anyone, so you send the link yourself.
+4. It tells you the link, and the message to post to your team. With people's emails, it would call `shed_share` with `invite: true` instead, and Shed emails each of them a sign-in link.
 
 Ask for changes the same way. Deploying the same folder again updates the same app as a new version.
 

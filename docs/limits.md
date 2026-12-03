@@ -65,7 +65,9 @@ Shed's errors say what went wrong in plain words. The CLI and the MCP tools prin
 | App names are 1-40 lowercase letters, digits or dashes… | 400 | Pick a name that fits the rules above, with `--name`. |
 | Collections and ids are letters, digits, _ and -. | 400 | Rename the collection, or rewrite the id, for example by replacing `@` and `.` with `_`. |
 | A record is a JSON object. | 400 | Pass an object to `add`, `put` and `update`, not an array or string. |
-| This server has no organization domain set. | 400 | `--org` needs the server's `SHED_ORG_DOMAIN`. Share with people instead. |
+| "Everyone at your company" uses the app creator's email domain, and gmail.com is a personal one | 400 | `--org` on Shed Cloud needs a company address. Add people by email, or use `--signed-in`. |
+| … is a personal email domain | 400 | `--domain` can't be gmail.com and the like: anyone can get an address there. |
+| That's 50 invite emails today | 429 | Send the link yourself, or wait a day. Each person can get three invites to one app a day. |
 | Nothing to deploy. | 400 | The folder is empty, or everything in it was skipped. |
 | Cloud Free includes 3 apps… | 402 | Deploy a new version of an app you have, or delete one you don't need with `shed rm <app> --yes`. |
 | Deploy is too large. / Too many files. | 413 | Deploy only the built output, and leave out source maps, videos and data files. |

@@ -1,14 +1,15 @@
 ---
 title: Sharing and roles
-description: Decide who can open an app and what they can do: specific people, everyone at your company, or anyone with the link.
+description: Decide who can open an app and what they can do: specific people, everyone at your company, anyone who signs in with the link, or anyone with the link.
 ---
 
-A new app is private: only you can open it. You open it up in three independent ways, and each person gets the **highest** role any of them gives them.
+A new app is private: only you can open it. You open it up in four independent ways, and each person gets the **highest** role any of them gives them.
 
 | Way | Who it reaches | Roles you can give |
 |---|---|---|
-| **People** | Specific email addresses. | viewer, editor, owner |
-| **Your company** | Everyone whose email is on your Shed's company domain. | viewer, editor |
+| **People** | Specific email addresses. Shed can email them an invite. | viewer, editor, owner |
+| **Your company** | Everyone who signs in with an address at your company's email domain. | viewer, editor |
+| **Anyone signed in with the link** | Anyone who has the link and signs in, optionally only at one domain. | viewer, editor |
 | **Anyone with the link** | Anyone, signed in or not. | viewer, editor |
 
 ## Roles
@@ -28,15 +29,17 @@ Give **edit access to people, not links**. An editor can change any record in th
 ## Share with people
 
 ```sh
-$ npx shedcloud share standup --add sam@example.com           # viewer
-$ npx shedcloud share standup --add lee@example.com:editor
+$ npx shedcloud share standup --add sam@example.com --invite          # viewer, and email them
+$ npx shedcloud share standup --add lee@example.com:editor --invite
 $ npx shedcloud share standup --add ana@example.com:owner
 $ npx shedcloud share standup --remove sam@example.com
 ```
 
 Or open your dashboard, choose **Share** next to the app, and add people there. New people start as viewers unless you pick another role.
 
-**Shed doesn't send invitations.** It prints a message for you to send instead. When the person opens the link, Shed asks for their email and sends them a sign-in link. They must use the address you shared with. People you share with can always sign in, even on a Shed that only lets some people publish.
+**`--invite` emails each person a link** from Shed, naming you and the app. The link signs them in as that address and opens the app after one click; it works once, for 7 days. The dashboard sends one by default (untick **Email them an invite** to skip it). You can send up to 50 invites a day.
+
+Without `--invite`, the command prints a message for you to send instead. When the person opens the link, Shed asks for their email and sends them a sign-in link; they must use the address you shared with. People you share with can always sign in, even on a Shed that only lets some people publish.
 
 ## Share with your company
 
@@ -44,7 +47,12 @@ Or open your dashboard, choose **Share** next to the app, and add people there. 
 $ npx shedcloud share standup --org viewer
 ```
 
-This works when your Shed has a company domain, such as `example.com`. Then everyone signing in with an `@example.com` address gets that role. Set `--org none` to turn it off. If you self-host, the domain is the `SHED_ORG_DOMAIN` setting.
+Everyone signing in with an address at your company's domain gets that role. Set `--org none` to turn it off.
+
+- **On a self-hosted Shed** with a company domain (the `SHED_ORG_DOMAIN` setting), the domain is that one, and the app also shows up in those people's app lists.
+- **On Shed Cloud**, the domain is the app creator's own: if you signed up as `pam@startup.com`, `--org editor` lets in anyone who signs in with an `@startup.com` address. It's the same as `--signed-in editor --domain startup.com`. Personal domains such as gmail.com are refused, since anyone can get an address there.
+
+The command prints a message to post to your team.
 
 ## Share with anyone who signs in with the link
 
@@ -52,7 +60,15 @@ This works when your Shed has a company domain, such as `example.com`. Then ever
 $ npx shedcloud share standup --signed-in editor
 ```
 
-Anyone who opens the link and signs in with their email gets that role, so you can send a team a link without collecting addresses first. Unlike public access, every person is known: `shed.me()` returns their email and their records show who wrote them. This is the usual way to share on Shed Cloud, where there's no company domain. On an invite-only Shed, people who aren't on the list can still sign in through such a link, but only to open that app.
+Anyone who opens the link and signs in with their email gets that role, so you can send a team a link without collecting addresses first. Unlike public access, every person is known: `shed.me()` returns their email and their records show who wrote them. On an invite-only Shed, people who aren't on the list can still sign in through such a link, but only to open that app.
+
+A forwarded link works for whoever receives it. To keep it to one company, add a domain:
+
+```sh
+$ npx shedcloud share standup --signed-in editor --domain startup.com
+```
+
+Now only addresses ending in `@startup.com` get in. `--domain ""` removes the limit. The command prints a message to post to your team.
 
 ## Share with anyone who has the link
 
@@ -76,7 +92,7 @@ You can make anyone an owner, but an owner can deploy new code, change sharing a
 $ npx shedcloud info standup
 standup (standup)  https://standup.shed.example.com/
   owner: ana@example.com   your role: owner   records: 42
-  access: people you add, your org can view
+  access: your org can view, plus people you add
   member: sam@example.com (viewer)
   member: lee@example.com (editor)
 ```

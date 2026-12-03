@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { parseFreePlan } from './plans.js';
-import { loadConfig, saveConfig, request, deployDir, login, shareNote, shareWarnings, STARTER, DEFAULT_SERVER, NotSignedIn, gitEmail } from './client.js';
+import { loadConfig, saveConfig, request, deployDir, login, shareNote, teamNote, shareWarnings, STARTER, DEFAULT_SERVER, NotSignedIn, gitEmail } from './client.js';
 
 const HELP = `shed: a cloud for small software
 
@@ -17,8 +17,10 @@ Using a Shed
   shed deploy [folder] [--name app]     deploy a folder with an index.html
   shed ls                               apps you can open
   shed info <app>                       sharing, versions, data
-  shed share <app> [--add email[:viewer|editor|owner]] [--remove email]   (people added without a role can view)
-                   [--org none|viewer|editor] [--signed-in none|viewer|editor] [--public none|viewer|editor]
+  shed share <app> [--add email[:viewer|editor|owner]] [--remove email] [--invite]   (people added without a role can view;
+                   --invite emails them a link that signs them in and opens the app)
+                   [--signed-in none|viewer|editor] [--domain yourcompany.com]   (anyone signed in with the link; --domain: only emails there)
+                   [--org none|viewer|editor] [--public none|viewer|editor]   (--org: everyone at your company's email domain)
   shed rollback <app> <version>         e.g. shed rollback my-app v2 (data is kept)
   shed rm <app> --yes
   shed whoami | logout
@@ -30,21 +32,55 @@ Using a coding agent? Tell it: "Follow ${DEFAULT_SERVER}/start.md to put this on
 SDK reference (sign-in, roles, data, live updates): https://github.com/emergentai/shed/blob/main/docs/sdk.md
 `;
 
+// The options each command takes. Anything else is an error, so a typo never passes silently.
+const SIGN_IN = ['email', 'server', 'no-wait', 'wait', 'resend'];
+const OPTIONS = {
+  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'admins', 'host'],
+  login: SIGN_IN, deploy: ['name', ...SIGN_IN], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public'],
+  rm: ['yes'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
+};
+const FLAGS = new Set(['dev', 'no-wait', 'resend', 'invite', 'yes', 'help']); // take no value
+
 function parse(argv) {
   const args = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--')) { args._.push(a); continue; }
     const [k, inline] = a.slice(2).split(/=(.*)/s);
-    const v = inline !== undefined ? inline : argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
+    const v = inline !== undefined ? inline : !FLAGS.has(k) && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
     if (k === 'add' || k === 'remove') (args[k] ||= []).push(v); else args[k] = v;
   }
   return args;
 }
 
+export function checkOptions(cmd, args) {
+  const known = OPTIONS[cmd];
+  if (!known) return;
+  for (const k of Object.keys(args)) {
+    if (k === '_' || k === 'help' || known.includes(k)) continue;
+    const v = args[k] === true ? '' : String(args[k]);
+    let hint = '';
+    if (cmd === 'share' && ['viewer', 'editor', 'owner'].includes(k)) hint = `To add someone as ${k === 'viewer' ? 'a' : 'an'} ${k}: --add ${v || 'name@company.com'}:${k}`;
+    else if (cmd === 'share' && ['email', 'user', 'person'].includes(k)) hint = `To add someone: --add ${v || 'name@company.com'}  (or --add ${v || 'name@company.com'}:editor)`;
+    else {
+      const near = known.find((o) => o.startsWith(k) || k.startsWith(o) || editDistance(o, k) <= 2);
+      hint = near ? `Did you mean --${near}?` : known.length ? `"${cmd}" takes: ${known.map((o) => '--' + o).join(', ')}` : `"${cmd}" takes no options.`;
+    }
+    throw new Error(`Unknown option --${k} for "${cmd}". Nothing was changed.\n${hint}`);
+  }
+}
+
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
 export async function main(argv) {
   const args = parse(argv);
   const [cmd, ...rest] = args._;
+  checkOptions(cmd, args);
   switch (cmd) {
     case 'serve': {
       const { createShed } = await import('./server.js');
@@ -98,7 +134,7 @@ export async function main(argv) {
       const r = await deployDir(dir, { name: args.name });
       console.log(`Deployed ${r.slug} v${r.version} (${r.files} file${r.files === 1 ? "" : "s"})\n  ${r.url}\n  Access: ${access(r)}`);
       if (r.version === 1) {
-        console.log(`\nIt's live, and only you can open it. Next:\n  Share it:    npx shedcloud share ${r.slug} --add teammate@example.com   (add :editor to let them change data)\n  Or a team:   npx shedcloud share ${r.slug} --signed-in editor   (anyone who signs in with the link)\n  Or publicly: npx shedcloud share ${r.slug} --public viewer\n  Update it:   edit the folder, run the same deploy again`);
+        console.log(`\nIt's live, and only you can open it. Next:\n  Share it:    npx shedcloud share ${r.slug} --add teammate@example.com --invite   (emails them; add :editor to let them change data)\n  Or a team:   npx shedcloud share ${r.slug} --org editor   (everyone at your company's email domain)\n  Or publicly: npx shedcloud share ${r.slug} --public viewer\n  Update it:   edit the folder, run the same deploy again`);
         const me = await request('GET', '/api/me').catch(() => null);
         if (me?.plan?.name === 'free') console.log(`  Plan:        ${me.plan.label}, ${planUsage(me.plan)}`);
       }
@@ -127,11 +163,15 @@ export async function main(argv) {
       if (args.org) body.org_role = args.org;
       if (args.public) body.public_role = args.public;
       if (args['signed-in']) body.signin_role = args['signed-in'];
+      if (args.domain !== undefined) body.signin_domain = args.domain === true ? '' : String(args.domain);
+      if (args.invite) body.invite = true;
       const a = await request('POST', `/api/apps/${slug}/share`, body);
       console.log(`${a.url}\n  access: ${access(a)}`);
       for (const m of a.members) console.log(`  ${m.email} (${m.role})`);
       const added = members.filter((m) => m.role !== 'none').map((m) => m.email.trim().toLowerCase());
       if (added.length) console.log('\n' + shareNote(a, added));
+      if ((args['signed-in'] || args.org || args.domain) && teamNote(a)) console.log('\n' + teamNote(a));
+      if (args.domain && a.signin_role === 'none') console.log(`\nNote: --domain limits signed-in link access, which is off for ${a.slug}. Turn it on with --signed-in viewer or --signed-in editor.`);
       const owners = members.filter((m) => m.role === 'owner').map((m) => m.email.trim().toLowerCase());
       const warn = shareWarnings(a, { publicRole: args.public, owners, orgDomain: owners.length ? (await request('GET', '/api/me')).org_domain : null });
       if (warn) console.log('\n' + warn);
@@ -199,9 +239,10 @@ export function planUsage(plan) {
 function need(v, what) { if (!v) throw new Error(`Missing <${what}>.`); return v; }
 
 export function access(a) {
-  const bits = ['people you add'];
-  if (a.org_role && a.org_role !== 'none') bits.push(`your org can ${a.org_role === 'editor' ? 'edit' : 'view'}`);
-  if (a.signin_role && a.signin_role !== 'none') bits.push(`anyone signed in with the link can ${a.signin_role === 'editor' ? 'edit' : 'view'}`);
-  if (a.public_role && a.public_role !== 'none') bits.push(`anyone with the link can ${a.public_role === 'editor' ? 'edit' : 'view'}`);
-  return bits.join(', ');
+  const can = (r) => (r === 'editor' ? 'edit' : 'view');
+  const wide = [];
+  if (a.org_role && a.org_role !== 'none') wide.push(`your org can ${can(a.org_role)}`);
+  if (a.signin_role && a.signin_role !== 'none') wide.push(`${a.signin_domain ? `anyone at ${a.signin_domain} who signs in` : 'anyone signed in'} with the link can ${can(a.signin_role)}`);
+  if (a.public_role && a.public_role !== 'none') wide.push(`anyone with the link can ${can(a.public_role)}`);
+  return wide.length ? `${wide.join(', ')}, plus people you add` : 'only people you add';
 }

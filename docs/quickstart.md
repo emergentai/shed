@@ -50,16 +50,15 @@ The folder's name becomes the app's name and its subdomain. Open the address. Yo
 ## Share it
 
 ```sh
-$ npx shedcloud share my-app --add sam@example.com
+$ npx shedcloud share my-app --add sam@example.com --invite
 https://my-app.shed.emergentai.ca/
-  access: people you add
+  access: only people you add
   sam@example.com (viewer)
 
-Shed doesn't email anyone. Send them this:
-  I've shared "my-app" with you: https://my-app.shed.emergentai.ca/  (sign in with the email address I used: sam@example.com)
+Emailed an invite to sam@example.com. Its link signs them in and opens the app.
 ```
 
-Send Sam that message. When Sam opens the link, Shed asks for their email, sends a sign-in link, and opens the app. As a viewer, Sam sees your notes but no Add box. To let Sam add notes too, make them an editor:
+Sam gets an email from Shed saying you shared the app. One click signs Sam in and opens it. (Leave out `--invite` to send the link yourself: the command prints a message to send.) As a viewer, Sam sees your notes but no Add box. To let Sam add notes too, make them an editor:
 
 ```sh
 $ npx shedcloud share my-app --add sam@example.com:editor

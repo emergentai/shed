@@ -12,7 +12,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID, createHash, createHmac, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { openStore, rank, token } from './store.js';
+import { openStore, rank, token, signinAllows } from './store.js';
 import * as pages from './pages.js';
 import { docsPage, docsMarkdown, llmsTxt } from './docs.js';
 import { startMarkdown, skillMarkdown } from './start.js';
@@ -200,7 +200,8 @@ export function createShed(opts = {}) {
       const t = url.searchParams.get('token') || '';
       const row = store.peekLoginToken(t);
       if (!row) return html(res, 400, pages.message('That sign-in link has expired or was already used.', '/login'));
-      return html(res, 200, pages.confirm(t, safeNext(url.searchParams.get('next')), row, row.device_code ? deviceWords(row.device_code) : null));
+      const next = safeNext(url.searchParams.get('next'));
+      return html(res, 200, pages.confirm(t, next, row, row.device_code ? deviceWords(row.device_code) : null, appFromNext(next)));
     }
     if (p === '/login/verify' && req.method === 'POST') {
       const form = new URLSearchParams((await readBody(req, 4096)).toString());
@@ -212,7 +213,7 @@ export function createShed(opts = {}) {
       res.setHeader('Set-Cookie', cookie('shed_session', t, 30 * 86400));
       if (row.device_code) {
         store.approveDevice(row.device_code, row.email, store.createSession(user.id, 'cli', null, 365 * 864e5));
-        return html(res, 200, pages.message('Your terminal is signed in. You can close this tab.'));
+        return html(res, 200, pages.terminalDone(user));
       }
       return redirect(res, safeNext(url.searchParams.get('next')));
     }
@@ -258,7 +259,7 @@ export function createShed(opts = {}) {
     if (!email) throw new HttpError(400, 'A valid email is required.');
     // Invite-only servers: allowed people may publish; anyone an app was shared with may still sign in to open it.
     const linkApp = store.app(appFromNext(next));
-    const openToSignedIn = linkApp && linkApp.signin_role !== 'none';
+    const openToSignedIn = signinAllows(linkApp, email);
     if (!cfg.freePlan && cfg.allowedEmails && !cfg.allowedEmails(email) && !store.isMemberAnywhere(email) && !openToSignedIn) throw new HttpError(403, 'This server is invite-only.');
     limit('login-email:' + email, 5, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
     limit('login-ip:' + ip, 20, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
@@ -329,13 +330,44 @@ export function createShed(opts = {}) {
       for (const k of ['org_role', 'public_role', 'signin_role']) {
         if (body[k] !== undefined && !ACCESS_ROLES.includes(body[k])) throw new HttpError(400, `${k} must be one of ${ACCESS_ROLES.join(', ')}.`);
       }
-      if (body.org_role && body.org_role !== 'none' && !cfg.orgDomain) throw new HttpError(400, 'This server has no organization domain set (--org-domain).');
+      if (body.signin_domain !== undefined) body.signin_domain = checkDomain(body.signin_domain);
+      // No company domain on this server (Shed Cloud): "everyone at my company" is signed-in
+      // access for the creator's email domain, unless that's a personal one like gmail.com.
+      if (body.org_role !== undefined && !cfg.orgDomain) {
+        const role = body.org_role;
+        delete body.org_role;
+        if (role !== 'none') {
+          const d = store.userById(app.owner_id).email.split('@')[1];
+          if (PERSONAL_DOMAINS.has(d)) throw new HttpError(400, `"Everyone at your company" uses the app creator's email domain, and ${d} is a personal one: anyone can get an address there. Add people by email instead, or let anyone signed in with the link in (--signed-in ${role}).`);
+          Object.assign(body, { signin_role: role, signin_domain: d });
+        } else if (app.signin_domain) Object.assign(body, { signin_role: 'none', signin_domain: '' });
+      }
       store.tx(() => {
         for (const c of changes) store.setMember(slug, normEmail(c.email), c.role);
         store.setAccess(slug, body);
       });
       const updated = store.app(slug);
-      return json(res, 200, { ...describe(updated, user), members: store.members(slug) });
+      const invited = [], devLinks = {}, failed = [];
+      if (body.invite) {
+        for (const c of changes) {
+          const email = normEmail(c.email);
+          if (c.role === 'none' || email === user.email) continue;
+          limit('invite-sender:' + user.id, 50, 864e5, 'That\'s 50 invite emails today. Send the link yourself, or try again tomorrow.');
+          limit(`invite:${slug}:${email}`, 3, 864e5, `${email} already got three invites to ${slug} today. Send them the link yourself.`);
+          // A sign-in link for that address, good for a week, that ends inside the app.
+          const t = store.createLoginToken(email, null, 7 * 864e5);
+          const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(`/auth/app?app=${slug}&next=/`)}`);
+          const can = c.role === 'viewer' ? 'view' : 'view and edit';
+          try {
+            // false: this server has no email set up, so nothing went out.
+            if (await cfg.sendEmail({ to: email, subject: `${user.email} shared "${updated.name}" with you`, link, cfg, kind: 'invite',
+              text: `${user.email} shared "${updated.name}" with you on Shed. You can ${can} it.\n\nOpen it:\n${link}\n\nThe link signs you in as ${email} and works once, for 7 days. After that, open ${appUrl(slug)} and sign in with this address.\n\nNot expecting this? Ignore it: nothing happens unless you click.` }) === false && !cfg.dev) throw new Error('no email');
+            invited.push(email);
+            if (cfg.dev) devLinks[email] = link;
+          } catch { failed.push(email); }
+        }
+      }
+      return json(res, 200, { ...describe(updated, user), members: store.members(slug), ...(body.invite ? { invited, invite_failed: failed } : {}), ...(cfg.dev && invited.length ? { dev_invite_links: devLinks } : {}) });
     }
     if (action === '/rollback' && m === 'POST') {
       const raw = (await readJson(req)).version;
@@ -358,7 +390,7 @@ export function createShed(opts = {}) {
     return {
       slug: app.slug, name: app.name, url: appUrl(app.slug), version: app.current_version,
       role: store.roleFor(app, user, cfg.orgDomain), org_role: app.org_role, public_role: app.public_role, signin_role: app.signin_role,
-      rules: app.rules ? JSON.parse(app.rules) : {},
+      signin_domain: app.signin_domain || null, rules: app.rules ? JSON.parse(app.rules) : {},
       owner: store.userById(app.owner_id)?.email, updated_at: app.updated_at,
     };
   }
@@ -635,6 +667,20 @@ function normEmail(e) {
   return EMAIL_RE.test(s) && s.length <= 254 ? s : null;
 }
 
+// Domains anyone can sign up at: "everyone at gmail.com" would mean everyone.
+const PERSONAL_DOMAINS = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'yahoo.com', 'ymail.com',
+  'icloud.com', 'me.com', 'mac.com', 'aol.com', 'proton.me', 'protonmail.com', 'pm.me', 'gmx.com', 'gmx.de', 'gmx.net', 'web.de', 'mail.com',
+  'yandex.com', 'yandex.ru', 'zoho.com', 'fastmail.com', 'hey.com', 'qq.com', '163.com', '126.com', 'tutanota.com', 'mail.ru']);
+
+// "@Startup.com" -> "startup.com"; '' clears it.
+export function checkDomain(d) {
+  const s = String(d ?? '').trim().toLowerCase().replace(/^@/, '');
+  if (!s) return '';
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(s)) throw new HttpError(400, `"${d}" isn't an email domain. Use the part after the @, such as startup.com.`);
+  if (PERSONAL_DOMAINS.has(s)) throw new HttpError(400, `${s} is a personal email domain: anyone can get an address there, so it wouldn't limit anything. Add people by email instead.`);
+  return s;
+}
+
 // Only same-host relative paths: never "//evil.com" or "https://...".
 // The app a sign-in started from (/auth/app?app=<slug>), or ''. Names the requested address,
 // not a stored app, so sign-in pages don't reveal which apps exist.
@@ -700,7 +746,7 @@ function html(res, status, body) {
 }
 function redirect(res, location) { send(res, 302, '', { Location: location }); }
 
-async function defaultSendEmail({ to, subject, text, link, cfg }) {
+async function defaultSendEmail({ to, subject, text, link, cfg, kind }) {
   const key = process.env.RESEND_API_KEY;
   if (key) {
     const r = await fetch('https://api.resend.com/emails', {
@@ -711,7 +757,8 @@ async function defaultSendEmail({ to, subject, text, link, cfg }) {
     if (!r.ok) throw new HttpError(502, 'Could not send the sign-in email.');
     return;
   }
-  cfg.log(`sign-in link for ${to}: ${link}${cfg.dev ? '' : '  (set RESEND_API_KEY to email it)'}`);
+  cfg.log(`${kind === 'invite' ? 'invite' : 'sign-in'} link for ${to}: ${link}${cfg.dev ? '' : '  (set RESEND_API_KEY to email it)'}`);
+  return false;
 }
 
 export { token };

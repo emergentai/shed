@@ -66,6 +66,9 @@ main { flex: 1 0 auto; width: 100% }
 .apps .addr { font-family: var(--mono); font-size: 13px; color: var(--mute); text-decoration: none }
 .apps .addr:hover { color: #15140f }
 .apps .access { font-size: 14px; color: var(--ink-2) }
+.apps .access-m { display: none }
+.inv { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink-2); margin-top: 10px; text-transform: none; letter-spacing: 0; font-weight: 400 }
+.inv input { width: auto; margin: 0 }
 .apps tr.is-open td { background: var(--paper-2) }
 .drawer td { background: var(--paper-2); padding: 4px 18px 22px !important }
 .drawer .split { gap: 36px }
@@ -73,7 +76,7 @@ main { flex: 1 0 auto; width: 100% }
 .people .sh-mono { overflow: hidden; text-overflow: ellipsis }
 .people select { padding: 6px 28px 6px 8px; font-size: 14px }
 .add { display: grid; grid-template-columns: 1fr auto auto; gap: 8px }
-@media (max-width: 720px) { .add { grid-template-columns: 1fr } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 60% } .apps col.c-you { width: 20% } .apps col.c-act { width: 20% } }
+@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 60% } .apps col.c-you { width: 20% } .apps col.c-act { width: 20% } }
 .access-grid { display: grid; gap: 14px; margin-top: 18px }
 .empty { padding: 34px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
 `;
@@ -89,7 +92,7 @@ ${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${
 </div></header>
 <main id="main" class="sh-frame page${opts.wide ? ' is-wide' : ''}">${body}</main>${opts.after || ''}
 <footer class="sh-foot"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
-<span class="sh-label">Shed 0.3 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
+<span class="sh-label">Shed 0.4 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
 <script>
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
   navigator.clipboard.writeText(b.parentElement.dataset.text).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1400); });
@@ -116,7 +119,7 @@ export function login(next, { email = '', error = '', appName = '' } = {}) {
   return layout(appName ? `Sign in to open ${appName}` : 'Sign in', `
 <div class="narrow">
   <h1 class="h-msg">${appName ? `Sign in to open ${esc(appName)}.` : 'Sign in.'}</h1>
-  <p class="lead">${appName ? 'Use the email address it was shared with. ' : ''}No password. We email you a link that works once, for fifteen minutes.</p>
+  <p class="lead">${appName ? 'If it was shared with you, use that address. ' : ''}No password. We email you a link that works once, for fifteen minutes.</p>
   <form method="post" action="/login" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}">
     ${error ? `<p class="form-error" id="login-error" role="alert">${esc(error)}</p>` : ''}
     <label>Work email<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
@@ -135,12 +138,12 @@ export function sent(email, devLink, appName = '') {
 </div>`, null, { signingIn: true });
 }
 
-export function confirm(token, next, row, code = null) {
+export function confirm(token, next, row, code = null, appName = '') {
   const device = !!row.device_code;
   return layout('Confirm sign-in', `
 <div class="narrow">
-  <h1 class="h-msg">${device ? 'Approve this terminal?' : 'One more click.'}</h1>
-  <p class="lead">${device ? `A terminal asked to sign in as <b>${esc(row.email)}</b>. Approve it only if you just ran <code>shed login</code> yourself and your terminal shows this code:` : `You are signing in to Shed as <b>${esc(row.email)}</b>.`}</p>
+  <h1 class="h-msg">${device ? 'Approve this terminal?' : appName ? `Open ${esc(appName)}.` : 'One more click.'}</h1>
+  <p class="lead">${device ? `A terminal asked to sign in as <b>${esc(row.email)}</b>. Approve it only if you just ran <code>shed login</code> yourself and your terminal shows this code:` : `You are signing in to Shed as <b>${esc(row.email)}</b>${appName ? ', then going straight to the app' : ''}.`}</p>
   ${code ? `<p class="device-code sh-mono" aria-label="Code ${esc(code.split('').join(' '))}">${esc(code)}</p><p class="sh-mute" style="font-size:14px">Different code, or you didn't run it? Choose Not me.</p>` : ''}
   <form method="post" action="/login/verify" style="margin-top:28px"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="next" value="${esc(next)}">
     <div class="row">${device
@@ -149,6 +152,16 @@ export function confirm(token, next, row, code = null) {
   </form>
   <p class="sh-mute" style="font-size:14px;margin-top:18px">This step stops mail scanners from using your link before you do.</p>
 </div>`, null, { signingIn: true });
+}
+
+// After "Approve terminal": the person came from their terminal or agent, so send them back to it.
+export function terminalDone(user) {
+  return layout('Terminal signed in', `
+<div class="narrow">
+  <h1 class="h-msg">Your terminal is signed in.</h1>
+  <p class="lead">You're <b>${esc(user.email)}</b>, in this browser too. Go back to your terminal or coding agent and tell it you've approved: it carries on from there.</p>
+  <div class="row" style="margin-top:28px"><a class="sh-btn" href="/">Your apps</a><a class="sh-btn is-quiet" href="/start">Getting started</a></div>
+</div>`, user);
 }
 
 export function message(text, link, opts = {}) {
@@ -216,13 +229,17 @@ const api = async (p, body) => {
 const sel = (cur, list, attrs) => '<select ' + attrs + '>' + list.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
 function access(a) {
+  const can = (r) => (r === 'editor' ? 'edit' : 'view');
+  const wide = [];
+  if (a.org_role !== 'none') wide.push('everyone at ' + ORG + ' can ' + can(a.org_role));
+  if (a.signin_role && a.signin_role !== 'none') wide.push((a.signin_domain ? 'anyone at ' + a.signin_domain + ' with the link' : 'anyone signed in with the link') + ' can ' + can(a.signin_role));
+  if (a.public_role !== 'none') wide.push('anyone with the link can ' + can(a.public_role));
   const n = a.members;
-  const bits = [a.role === 'owner' ? (n ? 'You and ' + n + (n === 1 ? ' other' : ' others') : 'Only you') : 'Shared by ' + a.owner];
-  if (a.org_role !== 'none') bits.push('everyone at ' + ORG + ' can ' + (a.org_role === 'editor' ? 'edit' : 'view'));
-  if (a.signin_role && a.signin_role !== 'none') bits.push('anyone signed in with the link can ' + (a.signin_role === 'editor' ? 'edit' : 'view'));
-  if (a.public_role !== 'none') bits.push('anyone with the link can ' + (a.public_role === 'editor' ? 'edit' : 'view'));
-  return bits.join(', ');
+  const first = a.role !== 'owner' ? 'Shared by ' + a.owner : n ? 'You and ' + n + (n === 1 ? ' other' : ' others') : wide.length ? '' : 'Only you';
+  const s = [first, ...wide].filter(Boolean).join(', ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
+let flash = '';
 let open = null;
 let plan = null;
 async function onboarding() {
@@ -242,7 +259,7 @@ async function load() {
   const el = document.getElementById('apps');
   if (!apps.length) { el.innerHTML = ''; return; }
   el.innerHTML = '<table class="sh-ledger apps"><colgroup><col class="c-app"><col class="c-access"><col class="c-ver"><col class="c-you"><col class="c-act"></colgroup><thead><tr><th>App</th><th>Who can open it</th><th>Version</th><th>You</th><th></th></tr></thead><tbody>' +
-    apps.map((a) => '<tr data-slug="' + esc(a.slug) + '"' + (open === a.slug ? ' class="is-open"' : '') + '><td><span class="name">' + esc(a.name) + '</span><a class="addr" href="' + esc(a.url) + '">' + esc(a.url.replace(/^https?:\\/\\//, '').replace(/\\/$/, '')) + '</a></td>' +
+    apps.map((a) => '<tr data-slug="' + esc(a.slug) + '"' + (open === a.slug ? ' class="is-open"' : '') + '><td><span class="name">' + esc(a.name) + '</span><a class="addr" href="' + esc(a.url) + '">' + esc(a.url.replace(/^https?:\\/\\//, '').replace(/\\/$/, '')) + '</a><span class="access-m">' + esc(access(a)) + '</span></td>' +
       '<td class="access">' + esc(access(a)) + '</td>' +
       '<td class="ver">v' + a.version + '<br><span>' + ago(a.updated_at) + '</span></td><td><span class="sh-tape' + (a.role === 'owner' ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></td>' +
       '<td style="text-align:right">' + (a.role === 'owner' ? '<button class="is-quiet is-small" data-act="share">' + (open === a.slug ? 'Close' : 'Share') + '</button>' : '<a class="sh-btn is-quiet is-small" href="' + esc(a.url) + '">Open</a>') + '</td></tr>' +
@@ -252,24 +269,35 @@ async function load() {
 async function fillDrawer(slug) {
   const a = await api('/api/apps/' + slug);
   const cell = document.querySelector('[data-drawer="' + slug + '"] td');
+  const note = flash; flash = '';
   const roles = [['viewer', 'Can view'], ['editor', 'Can edit'], ['owner', 'Owner'], ['none', 'Remove']];
   const grants = [['none', 'No access'], ['viewer', 'Can view'], ['editor', 'Can edit']];
   cell.innerHTML = '<div class="split is-even" style="padding-top:14px"><div><div class="sh-label" style="margin-bottom:6px">People</div><div class="people">' +
     '<div><span class="sh-mono">' + esc(a.owner) + '</span><span class="sh-label">Creator</span></div>' +
     a.members.map((m) => '<div><span class="sh-mono">' + esc(m.email) + '</span>' + sel(m.role, roles, 'data-member="' + esc(m.email) + '" aria-label="Role for ' + esc(m.email) + '"') + '</div>').join('') + '</div>' +
-    '<form class="add" data-act="add" style="margin-top:14px"><input type="email" name="email" placeholder="name@company.com" required aria-label="Email to add">' + sel('viewer', roles.slice(0, 3), 'name="role" aria-label="Role"') + '<button>Add</button></form></div>' +
+    '<form data-act="add" style="margin-top:14px"><div class="add"><input type="email" name="email" placeholder="name@company.com" required aria-label="Email to add">' + sel('viewer', roles.slice(0, 3), 'name="role" aria-label="Role"') + '<button>Add</button></div>' +
+    '<label class="inv"><input type="checkbox" name="invite" checked> Email them an invite with a sign-in link</label></form>' +
+    (note ? '<p class="sh-note" role="status" style="margin-top:12px;font-size:14px">' + esc(note) + '</p>' : '') + '</div>' +
     '<div><div class="sh-label" style="margin-bottom:6px">Wider access</div><div class="access-grid">' +
     (ORG ? '<label>Everyone at ' + esc(ORG) + sel(a.org_role, grants, 'data-k="org_role"') + '</label>' : '') +
     '<label>Anyone signed in with the link' + sel(a.signin_role || 'none', grants, 'data-k="signin_role"') + '</label>' +
+    '<label>…only with an email at<input data-domain value="' + esc(a.signin_domain || '') + '" placeholder="any domain, or yourcompany.com" aria-label="Only emails at this domain"></label>' +
     '<label>Anyone with the link, no sign-in' + sel(a.public_role, grants, 'data-k="public_role"') + '</label></div>' +
-    '<p class="sh-mute" style="font-size:14px;margin-top:14px">' + a.records + ' records · <a href="' + esc(a.url) + '">open app</a> · <button class="linkish" data-copy-link="' + esc(a.url) + '">Copy link</button></p>' +
+    '<p style="font-size:14px;margin-top:14px"><button class="is-small" data-copy-link="' + esc(a.url) + '">Copy link</button> <a href="' + esc(a.url) + '" style="margin-left:10px">Open app</a> <span class="sh-mute" style="margin-left:10px">' + a.records + (a.records === 1 ? ' record' : ' records') + ' saved</span></p>' +
     '<div class="sh-label" style="margin:22px 0 6px">Versions</div><div class="people versions">' +
     a.versions.slice(0, 6).map((v) => '<div><span class="sh-mono">v' + v.version + ' <span class="sh-mute">' + ago(v.created_at) + ' · ' + esc(v.created_by) + '</span></span>' +
       (v.version === a.version ? '<span class="sh-tape is-signal">Live</span>' : '<button class="is-quiet is-small" data-restore="' + v.version + '">Restore</button>') + '</div>').join('') + '</div>' +
     (a.versions.length > 6 ? '<p class="sh-mute" style="font-size:14px;margin-top:8px">' + (a.versions.length - 6) + ' older versions: <code>npx shedcloud info ' + esc(slug) + '</code></p>' : '') +
     '<p class="sh-mute" style="font-size:14px;margin-top:8px">Restoring changes the code people see. Data stays as it is.</p></div></div>';
 }
-const share = async (slug, body) => { try { await api('/api/apps/' + slug + '/share', body); } catch (err) { alert(err.message); } await onboarding().catch(() => {}); await load(); };
+const share = async (slug, body) => {
+  try {
+    const r = await api('/api/apps/' + slug + '/share', body);
+    if (r.invited && r.invited.length) flash = 'Invite emailed to ' + r.invited.join(', ') + '. Its link signs them in and opens the app.';
+    if (r.invite_failed && r.invite_failed.length) flash = "Couldn't email " + r.invite_failed.join(', ') + ': send them the link yourself (Copy link).';
+  } catch (err) { alert(err.message); }
+  await onboarding().catch(() => {}); await load();
+};
 document.addEventListener('click', async (e) => {
   const c = e.target.closest('[data-copy-link]');
   if (c) { await navigator.clipboard.writeText(c.dataset.copyLink); c.textContent = 'Copied'; setTimeout(() => (c.textContent = 'Copy link'), 1400); return; }
@@ -287,13 +315,14 @@ const outsideOwner = (email, role) => role === 'owner' && ORG && !email.trim().t
 document.addEventListener('submit', (e) => {
   const f = e.target.closest('[data-act=add]'); if (!f) return; e.preventDefault();
   if (outsideOwner(f.email.value, f.role.value)) return;
-  share(open, { members: [{ email: f.email.value, role: f.role.value }] });
+  share(open, { members: [{ email: f.email.value, role: f.role.value }], invite: f.invite.checked });
 });
 document.addEventListener('change', (e) => {
   const s = e.target;
   if (s.dataset.k === 'public_role' && s.value === 'editor' && !confirm("Anyone with the link will be able to change this app's data, without signing in. Continue?")) return load();
   if (s.dataset.member && outsideOwner(s.dataset.member, s.value)) return load();
-  if (s.dataset.k) share(open, { [s.dataset.k]: s.value });
+  if ('domain' in s.dataset) share(open, { signin_domain: s.value });
+  else if (s.dataset.k) share(open, { [s.dataset.k]: s.value });
   else if (s.dataset.member) share(open, { members: [{ email: s.dataset.member, role: s.value }] });
 });
 onboarding().catch(() => {}).then(load).catch((e) => { document.getElementById('apps').innerHTML = '<div class="sh-note is-bad">' + esc(e.message) + '</div>'; });

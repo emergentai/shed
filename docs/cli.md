@@ -122,15 +122,18 @@ Changes who can open an app. Combine any options in one command. Only owners can
 |---|---|
 | `--add email[:role]` | Give someone `viewer` (the default), `editor` or `owner`. Repeat it to add several people. |
 | `--remove email` | Take away someone's direct access. Repeatable. |
-| `--org role` | `none`, `viewer` or `editor`, for everyone at your company's email domain. |
+| `--invite` | Email the people you `--add` a link that signs them in and opens the app. Without it, the command prints a message for you to send. |
+| `--org role` | `none`, `viewer` or `editor`, for everyone at your company's email domain. On Shed Cloud, that's the domain of the app creator's address. |
 | `--signed-in role` | `none`, `viewer` or `editor`, for anyone who signs in with their email and has the link. |
+| `--domain example.com` | Limit `--signed-in` access to addresses at that domain. `--domain ""` removes the limit. |
 | `--public role` | `none`, `viewer` or `editor`, for anyone with the link, signed in or not. |
 
-Shed doesn't email anyone; the command prints a message for you to send. See [Sharing and roles](sharing.md).
+An option the command doesn't know is an error, and nothing changes. See [Sharing and roles](sharing.md).
 
 ```sh
-$ shed share my-app --add sam@example.com
+$ shed share my-app --add sam@example.com --invite
 $ shed share my-app --add lee@example.com:editor --org viewer
+$ shed share my-app --signed-in editor --domain example.com
 $ shed share my-app --remove sam@example.com
 $ shed share my-app --public none
 ```
