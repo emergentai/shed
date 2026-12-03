@@ -255,8 +255,10 @@ export function createShed(opts = {}) {
       return json(res, 200, { ...describe(updated, user), members: store.members(slug) });
     }
     if (action === '/rollback' && m === 'POST') {
-      const { version } = await readJson(req);
-      if (!store.versions(slug).some((v) => v.version === version)) throw new HttpError(400, `No version ${version}.`);
+      const raw = (await readJson(req)).version;
+      const version = Number(String(raw ?? '').replace(/^v/i, ''));
+      const all = store.versions(slug).map((v) => v.version);
+      if (!all.includes(version)) throw new HttpError(400, `No version ${raw ?? ''} of "${slug}". It has ${all.map((n) => 'v' + n).join(', ')}.`);
       store.setCurrentVersion(slug, version);
       return json(res, 200, describe(store.app(slug), user));
     }

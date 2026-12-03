@@ -215,6 +215,12 @@ test('versions and rollback', async () => {
   const rb = await req('POST', base, '/api/apps/standup/rollback', { headers: auth(aliceToken), body: { version: 1 } });
   assert.equal(rb.json().version, 1);
   assert.equal((await req('GET', `standup.${base}`, '/')).text, '<h1>v1</h1>');
+  const named = await req('POST', base, '/api/apps/standup/rollback', { headers: auth(aliceToken), body: { version: 'v2' } });
+  assert.equal(named.json().version, 2, '"v2" is accepted as well as 2');
+  const missing = await req('POST', base, '/api/apps/standup/rollback', { headers: auth(aliceToken), body: { version: 'v9' } });
+  assert.equal(missing.status, 400);
+  assert.match(missing.json().error, /It has v2, v1/);
+  await req('POST', base, '/api/apps/standup/rollback', { headers: auth(aliceToken), body: { version: 1 } });
 });
 
 test('invite-only allow list', async () => {
