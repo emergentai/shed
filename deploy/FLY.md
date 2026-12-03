@@ -10,7 +10,7 @@ The cheapest setup that does everything Shed needs: wildcard TLS, a persistent d
 fly apps create shed-emergentai
 fly volumes create shed_data --region yyz --size 1 -y
 fly secrets set SHED_ALLOWED_EMAILS="@yourcompany.com,friend@example.com" RESEND_API_KEY=re_...
-fly deploy
+fly deploy --ha=false        # one machine; add --depot=false if the image push fails with 401
 ```
 
 `SHED_ALLOWED_EMAILS` makes the server invite-only: those people (or whole `@domains`) can publish. Anyone an app is shared with can still sign in to open it.
