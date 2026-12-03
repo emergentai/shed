@@ -36,7 +36,7 @@ SDK reference (sign-in, roles, data, live updates): https://github.com/emergenta
 // The options each command takes. Anything else is an error, so a typo never passes silently.
 const SIGN_IN = ['email', 'server', 'no-wait', 'wait', 'resend'];
 const OPTIONS = {
-  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port'],
+  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts'],
   login: SIGN_IN, deploy: ['name', ...SIGN_IN], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public'],
   rm: ['yes'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
 };
@@ -90,6 +90,7 @@ export async function main(argv) {
         port, dataDir: args.data || process.env.SHED_DATA, dev: !!args.dev || process.env.SHED_DEV === '1',
         baseUrl: args['base-url'] || process.env.SHED_BASE_URL || `http://localhost:${port}`,
         orgDomain: args['org-domain'] || process.env.SHED_ORG_DOMAIN,
+        legacyHosts: String(args['legacy-hosts'] || process.env.SHED_LEGACY_HOSTS || '').split(',').filter((h) => h.trim()),
         allowedEmails: allowList(args.allow || process.env.SHED_ALLOWED_EMAILS),
         maxDeployBytes: Number(args['max-deploy-mb'] || process.env.SHED_MAX_DEPLOY_MB || 50) * 1024 * 1024,
         clientIpHeader: args['client-ip-header'] || process.env.SHED_CLIENT_IP_HEADER,

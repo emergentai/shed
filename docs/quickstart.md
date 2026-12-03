@@ -10,7 +10,7 @@ You'll deploy a starter app, open it, and share it with someone. Every command r
 **Using a coding agent?** Skip this page. Paste this into Claude Code, Cursor, Codex or any agent, in the project you want online:
 
 ```text
-Put this on Shed so I can share it. Follow https://shed.emergentai.ca/start.md
+Put this on Shed so I can share it. Follow https://shedcloud.dev/start.md
 ```
 
 It asks for your email, you click one link, and it hands you back the address. [More on agents](agents.md).
@@ -35,7 +35,7 @@ Sent a sign-in link to you@example.com. Open the email "Sign in to Shed" and cli
 Approve the terminal only if the page shows this code:  WQKL-U9UN
 Waiting…
 Deployed my-app v1 (1 file)
-  https://my-app.shed.emergentai.ca/
+  https://my-app.shedcloud.dev/
   Access: people you add
 ```
 
@@ -51,7 +51,7 @@ The folder's name becomes the app's name and its subdomain. Open the address. Yo
 
 ```sh
 $ npx shedcloud share my-app --add sam@example.com --invite
-https://my-app.shed.emergentai.ca/
+https://my-app.shedcloud.dev/
   access: only people you add
   sam@example.com (viewer)
 

@@ -39,7 +39,7 @@ function inline(text) {
   s = esc(s)
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => {
       const h = href(u.replace(/&amp;/g, '&'));
-      return `<a href="${esc(h)}"${/^https?:/.test(h) && !h.includes('shed.emergentai.ca') ? ' rel="noopener"' : ''}>${t}</a>`;
+      return `<a href="${esc(h)}"${/^https?:/.test(h) && !h.includes('shedcloud.dev') ? ' rel="noopener"' : ''}>${t}</a>`;
     })
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<i>$2</i>')

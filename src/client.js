@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 // Shed Cloud. Self-hosters pass --server once; it's saved with the sign-in.
-export const DEFAULT_SERVER = 'https://shed.emergentai.ca';
+export const DEFAULT_SERVER = 'https://shedcloud.dev';
 const configPath = () => process.env.SHED_CONFIG || path.join(os.homedir(), '.shed', 'config.json');
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '.hg', '__pycache__']);
 const BUILD_DIRS = new Set(['dist', 'build', 'out', '_site', 'www']);

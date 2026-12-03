@@ -15,9 +15,9 @@
 </p>
 
 <p align="center">
-  <a href="https://shed.emergentai.ca">Website</a> ·
-  <a href="https://shed.emergentai.ca/docs">Docs</a> ·
-  <a href="https://shed.emergentai.ca/docs/self-host">Self-host</a> ·
+  <a href="https://shedcloud.dev">Website</a> ·
+  <a href="https://shedcloud.dev/docs">Docs</a> ·
+  <a href="https://shedcloud.dev/docs/self-host">Self-host</a> ·
   <a href="#shed-cloud">Shed Cloud</a>
 </p>
 
@@ -33,7 +33,7 @@ npx shedcloud share standup --add sam@example.com:editor --public viewer
 Using a coding agent? Paste this into it:
 
 ```text
-Put this on Shed so I can share it. Follow https://shed.emergentai.ca/start.md
+Put this on Shed so I can share it. Follow https://shedcloud.dev/start.md
 ```
 
 <p align="center">
@@ -57,9 +57,9 @@ Every app gets, with no backend code:
 
 | | |
 |---|---|
-| **Use Shed Cloud, free** | `npx shedcloud deploy ./folder`, or paste one sentence into your agent. [Start](https://shed.emergentai.ca/start). |
+| **Use Shed Cloud, free** | `npx shedcloud deploy ./folder`, or paste one sentence into your agent. [Start](https://shedcloud.dev/start). |
 | **Try it on your laptop** | One command, no accounts, no DNS. [Below](#try-it-locally-60-seconds). |
-| **Run it for your company** | One Node process and one SQLite file, free under AGPL-3.0. [Self-host guide](https://shed.emergentai.ca/docs/self-host). |
+| **Run it for your company** | One Node process and one SQLite file, free under AGPL-3.0. [Self-host guide](https://shedcloud.dev/docs/self-host). |
 
 ## Try it locally (60 seconds)
 
@@ -97,7 +97,7 @@ It loads the SDK from its own origin, with no build step and no keys:
 </script>
 ```
 
-The [SDK reference](https://shed.emergentai.ca/docs/sdk) covers every call, roles, errors and limits.
+The [SDK reference](https://shedcloud.dev/docs/sdk) covers every call, roles, errors and limits.
 
 ## Let your agent ship it
 
@@ -105,7 +105,7 @@ The [SDK reference](https://shed.emergentai.ca/docs/sdk) covers every call, role
 claude mcp add shed -- npx shedcloud mcp
 ```
 
-Ask *"build us a retro board and share it with the design team"* and you get a link back. The [CLI reference](https://shed.emergentai.ca/docs/cli) covers every command, for people and agents.
+Ask *"build us a retro board and share it with the design team"* and you get a link back. The [CLI reference](https://shedcloud.dev/docs/cli) covers every command, for people and agents.
 
 ## How it works
 
@@ -116,13 +116,13 @@ Ask *"build us a retro board and share it with the design team"* and you get a l
   </picture>
 </p>
 
-Each app runs on its own subdomain, so no app can read another's cookies, sessions or data, and nothing a user uploads runs on the server. [Security](https://shed.emergentai.ca/docs/security) explains the model, and what it doesn't protect against, for whoever reviews Shed before your team adopts it.
+Each app runs on its own subdomain, so no app can read another's cookies, sessions or data, and nothing a user uploads runs on the server. [Security](https://shedcloud.dev/docs/security) explains the model, and what it doesn't protect against, for whoever reviews Shed before your team adopts it.
 
 ## Shed Cloud
 
-Don't want to run it? **Shed Cloud** is the hosted distribution at [shed.emergentai.ca](https://shed.emergentai.ca). Same code, same CLI, and the CLI uses it by default.
+Don't want to run it? **Shed Cloud** is the hosted distribution at [shedcloud.dev](https://shedcloud.dev). Same code, same CLI, and the CLI uses it by default.
 
-- **Cloud Free**, $0 and open to everyone: 3 apps, unlimited viewers and editors, 5 MB deploys, 10 MB of data per app. [Get started](https://shed.emergentai.ca/start).
+- **Cloud Free**, $0 and open to everyone: 3 apps, unlimited viewers and editors, 5 MB deploys, 10 MB of data per app. [Get started](https://shedcloud.dev/start).
 - Need more than that? [Talk to EmergentAI](https://emergentai.ca), or self-host.
 
 ## What's next

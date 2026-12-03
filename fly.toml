@@ -7,8 +7,12 @@ primary_region = "yyz"
   dockerfile = "Dockerfile"
 
 [env]
-  SHED_BASE_URL = "https://shed.emergentai.ca"
+  SHED_BASE_URL = "https://shedcloud.dev"
+  # The old domain: pages and apps redirect to shedcloud.dev; the API still answers for CLIs signed in there.
+  SHED_LEGACY_HOSTS = "shed.emergentai.ca"
   SHED_ORG_DOMAIN = "emergentai.ca"
+  # Sign-in emails stay on the old, established sender until shedcloud.dev builds a sending reputation
+  # (brand-new domains land in junk, notably at Outlook/Hotmail).
   SHED_EMAIL_FROM = "Shed <login@shed.emergentai.ca>"
   SHED_MAX_DEPLOY_MB = "20"
   SHED_CLIENT_IP_HEADER = "fly-client-ip"
@@ -38,7 +42,7 @@ primary_region = "yyz"
     path = "/healthz"
     timeout = "5s"
     [http_service.checks.headers]
-      Host = "shed.emergentai.ca"
+      Host = "shedcloud.dev"
 
   [http_service.concurrency]
     type = "connections"
