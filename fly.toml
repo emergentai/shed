@@ -16,11 +16,14 @@ primary_region = "yyz"
   SHED_EMAIL_FROM = "Shed <login@shed.emergentai.ca>"
   SHED_MAX_DEPLOY_MB = "20"
   SHED_CLIENT_IP_HEADER = "fly-client-ip"
-  # Cloud Free: open sign-up, 3 apps per person. The allow list gets Team limits.
+  # Cloud Free: open sign-up, 3 apps per person. The allow list gets the server's full limits.
   SHED_FREE_PLAN = "on"
+  # Cloud Team ($0 for now): teams that admins switch on at /admin get 20 apps each and <team>.shedcloud.dev.
+  SHED_TEAM_PLAN = "on"
   # Prometheus metrics on a private port; Fly scrapes it into its managed Grafana (fly-metrics.net).
   SHED_METRICS_PORT = "9091"
-  # SHED_ALLOWED_EMAILS, SHED_ADMIN_EMAILS and RESEND_API_KEY are set as secrets. Alerts go to the
+  # SHED_ALLOWED_EMAILS, SHED_ADMIN_EMAILS and RESEND_API_KEY are set as secrets, and for "Continue with
+  # Google" SHED_GOOGLE_CLIENT_ID, SHED_GOOGLE_CLIENT_SECRET and BETTER_AUTH_SECRET. Alerts go to the
   # admins by email; set SHED_ALERT_WEBHOOK (a Slack or Discord webhook URL) as a secret to also post there.
 
 [mounts]

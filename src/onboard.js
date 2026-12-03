@@ -1,7 +1,7 @@
 // The getting-started page (/start) and pricing (/pricing). Most people arrive with a coding
 // agent open, so the first thing /start offers is one sentence to paste into it.
 import { esc, layout, cmd, server, REPO } from './pages.js';
-import { PLANS, FREE_DEFAULTS } from './plans.js';
+import { PLANS, FREE_DEFAULTS, TEAM_DEFAULTS } from './plans.js';
 
 /** The one sentence people paste into their agent. */
 export const agentPrompt = (cfg) => `Put this on Shed so I can share it. Follow ${server(cfg)}/start.md`;
@@ -95,7 +95,7 @@ export function start(cfg, user) {
 const nav = () => [['/start', 'Get started'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']];
 
 const PRICING_CSS = `
-.plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 820px; margin-top: 48px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1120px; margin-top: 48px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
 .plan { padding: 26px 24px 30px; display: flex; flex-direction: column; gap: 14px }
 .plan + .plan { border-left: 1px solid var(--hair) }
 .plan.is-free { background: var(--paper-2); box-shadow: inset 0 6px 0 var(--signal) }
@@ -104,7 +104,7 @@ const PRICING_CSS = `
 .plan ul { list-style: none; padding: 0; margin: 6px 0 0; flex: 1 }
 .plan li { padding: 7px 0; border-bottom: 1px solid var(--hair); font-size: 15px }
 .plan .sh-btn { text-align: center; text-decoration: none }
-@media (max-width: 600px) { .plans { grid-template-columns: 1fr } .plan + .plan { border-left: 0; border-top: 1px solid var(--hair) } }
+@media (max-width: 900px) { .plans { grid-template-columns: 1fr } .plan + .plan { border-left: 0; border-top: 1px solid var(--hair) } }
 .faq { margin-top: 72px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px }
 .faq > div { padding: 22px 0; border-top: 1px solid var(--hair) }
 .faq h3 { font-size: 18px; margin-bottom: 8px } .faq p { color: var(--ink-2); margin: 0 }
@@ -113,12 +113,14 @@ const PRICING_CSS = `
 
 export function pricing(cfg, user) {
   const f = cfg.freePlan || FREE_DEFAULTS;
-  const href = { free: '/start' };
+  const t = cfg.teamPlan || TEAM_DEFAULTS;
+  // Cloud Team is switched on per organization, so its button is a conversation, not a checkout.
+  const href = { free: '/start', team: cfg.contact };
   const cards = PLANS.map((p) => `<div class="plan${p.id === 'free' ? ' is-free' : ''}">
     <span class="sh-label">${esc(p.name)}</span>
     <div><div class="price">${esc(p.price)}</div><div class="per">${esc(p.per)}</div></div>
     <div class="sh-mute" style="font-size:14px">${esc(p.for)}</div>
-    <ul>${p.lines(f).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+    <ul>${p.lines(f, t, cfg.baseHost).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
     <a class="sh-btn${p.id === 'free' ? '' : ' is-quiet'}" href="${esc(href[p.id])}">${esc(p.cta)}</a>
   </div>`).join('');
   const oss = `<div class="plan"><span class="sh-label">Open source</span><div><div class="price">Free</div><div class="per">on your own server</div></div>
@@ -127,7 +129,7 @@ export function pricing(cfg, user) {
     <a class="sh-btn is-quiet" href="/docs/self-host">Self-host guide</a></div>`;
   const body = `<span class="sh-label">Pricing</span>
 <h1 style="margin-top:14px;max-width:16ch">Viewers are free. Always.</h1>
-<p class="lead" style="margin-top:22px">Cloud Free is open to everyone, with no card. Or run the same open-source server yourself.</p>
+<p class="lead" style="margin-top:22px">Cloud Free is open to everyone, with no card. Cloud Team is $0 for now, for groups we set up with you. Or run the same open-source server yourself.</p>
 <div class="plans">${cards}${oss}</div>
 <div class="faq">
   <div><h3>Who counts against my limits?</h3><p>Only apps you create. People you share with, as viewers or editors, don't count and need no account of their own beyond an email.</p></div>
@@ -135,8 +137,10 @@ export function pricing(cfg, user) {
   <div><h3>Do I need a card for Cloud Free?</h3><p>No. Sign in with your email and deploy. There's no trial clock.</p></div>
   <div><h3>Can my agent sign me up?</h3><p>Yes. Paste <a href="/start">one sentence</a> into it. It asks for your email; you click one link.</p></div>
   <div><h3>Is my data private?</h3><p>An app opens only for the people you add until you choose otherwise. Each app has its own origin, so no app can read another's data. See <a href="/docs/security">Security</a>.</p></div>
-  <div><h3>Need more than Cloud Free?</h3><p><a href="${esc(cfg.contact)}">Talk to us</a>, or self-host: the open-source server has no limits you didn't set.</p></div>
+  <div><h3>How do we get Cloud Team?</h3><p><a href="${esc(cfg.contact)}">Reach out to EmergentAI</a>. We switch it on for your organization and make you its admin; you add your people. It's $0 while we learn what teams need.</p></div>
+  <div><h3>Do team apps use up my free apps?</h3><p>No. A team's ${t.apps} apps are its own; your Cloud Free apps stay yours. Move an app between them any time.</p></div>
+  <div><h3>Need more than that?</h3><p><a href="${esc(cfg.contact)}">Talk to us</a>, or self-host: the open-source server has no limits you didn't set.</p></div>
   <div><h3>Can I leave?</h3><p>Any time. Shed is open source: run the same server yourself and deploy the same folders to it.</p></div>
 </div>`;
-  return layout('Pricing', body, user, { head: `<style>${PRICING_CSS}</style>`, nav: nav(), description: 'Shed pricing: Cloud Free is $0 with unlimited viewers, or self-host the open-source server.' });
+  return layout('Pricing', body, user, { head: `<style>${PRICING_CSS}</style>`, nav: nav(), description: 'Shed pricing: Cloud Free and Cloud Team are $0 with unlimited viewers, or self-host the open-source server.' });
 }

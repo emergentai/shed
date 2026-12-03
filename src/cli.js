@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { parseFreePlan } from './plans.js';
+import { parseFreePlan, parseTeamPlan } from './plans.js';
 import { loadConfig, saveConfig, request, deployDir, login, shareNote, teamNote, shareWarnings, STARTER, DEFAULT_SERVER, NotSignedIn, gitEmail } from './client.js';
 
 const HELP = `shed: a cloud for small software
@@ -9,21 +9,31 @@ const HELP = `shed: a cloud for small software
 Hosting
   shed serve [--port 8080] [--data ./shed-data] [--base-url URL] [--org-domain example.com] [--dev]
              [--allow "ann@x.com,@acme.com"] [--max-deploy-mb 50]
-             [--free-plan on|"apps=5,deploy_mb=5"] [--admins "you@x.com"]
+             [--free-plan on|"apps=5,deploy_mb=5"] [--team-plan on|"apps=20"] [--admins "you@x.com"]
+             (Google sign-in: set SHED_GOOGLE_CLIENT_ID and SHED_GOOGLE_CLIENT_SECRET)
              [--alert-emails "you@x.com"] [--alert-webhook URL] [--metrics-port 9091]
 
 Using a Shed
   shed login [--email you@company.com] [--no-wait] [--server URL]   (defaults to Shed Cloud, free)
   shed init [folder]                    write a starter app
-  shed deploy [folder] [--name app]     deploy a folder with an index.html
+  shed deploy [folder] [--name app] [--team team]   deploy a folder with an index.html (--team: into your team)
   shed ls                               apps you can open
   shed info <app>                       sharing, versions, data
   shed share <app> [--add email[:viewer|editor|owner]] [--remove email] [--invite]   (people added without a role can view;
                    --invite emails them a link that signs them in and opens the app)
                    [--signed-in none|viewer|editor] [--domain yourcompany.com]   (anyone signed in with the link; --domain: only emails there)
                    [--org none|viewer|editor] [--public none|viewer|editor]   (--org: everyone at your company's email domain)
+                   [--team none|viewer|editor]   (a team app: what its team members can do; default editor)
   shed rollback <app> <version>         e.g. shed rollback my-app v2 (data is kept)
   shed rm <app> --yes
+
+Cloud Team (switched on for your organization by Shed; ask at https://emergentai.ca)
+  shed team ls                          your teams, their apps and limits
+  shed team info <team>                 members and apps
+  shed team add <team> email[:admin] [--invite]   add people (admins only); --invite emails them a sign-in link
+  shed team remove <team> email
+  shed team move <app> <team>           move an app into a team, or back out with --personal
+  shed team create <team> --name "Acme" --admin lead@acme.com   (Shed admins only)
   shed whoami | logout
   shed mcp                              run as an MCP server for agents
 
@@ -36,11 +46,11 @@ SDK reference (sign-in, roles, data, live updates): https://github.com/emergenta
 // The options each command takes. Anything else is an error, so a typo never passes silently.
 const SIGN_IN = ['email', 'server', 'no-wait', 'wait', 'resend'];
 const OPTIONS = {
-  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts'],
-  login: SIGN_IN, deploy: ['name', ...SIGN_IN], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public'],
+  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts'],
+  login: SIGN_IN, deploy: ['name', 'team', ...SIGN_IN], team: ['name', 'admin', 'invite', 'personal'], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public', 'team'],
   rm: ['yes'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
 };
-const FLAGS = new Set(['dev', 'no-wait', 'resend', 'invite', 'yes', 'help']); // take no value
+const FLAGS = new Set(['dev', 'no-wait', 'resend', 'invite', 'yes', 'help', 'personal']); // take no value
 
 function parse(argv) {
   const args = { _: [] };
@@ -95,6 +105,8 @@ export async function main(argv) {
         maxDeployBytes: Number(args['max-deploy-mb'] || process.env.SHED_MAX_DEPLOY_MB || 50) * 1024 * 1024,
         clientIpHeader: args['client-ip-header'] || process.env.SHED_CLIENT_IP_HEADER,
         freePlan: parseFreePlan(args['free-plan'] ?? process.env.SHED_FREE_PLAN),
+        teamPlan: parseTeamPlan(args['team-plan'] ?? process.env.SHED_TEAM_PLAN ?? 'on'),
+        google: { clientId: process.env.SHED_GOOGLE_CLIENT_ID, clientSecret: process.env.SHED_GOOGLE_CLIENT_SECRET },
         adminEmails: allowList(args.admins || process.env.SHED_ADMIN_EMAILS),
         // Alerts go to SHED_ALERT_EMAILS, or else to the admins listed by address (not by @domain).
         alertEmails: emailsOnly(args['alert-emails'] || process.env.SHED_ALERT_EMAILS || args.admins || process.env.SHED_ADMIN_EMAILS),
@@ -114,7 +126,8 @@ export async function main(argv) {
       console.log(`Shed is running at ${shed.platformUrl()}  (apps at ${shed.appUrl('<app>')})${shed.cfg.dev ? '  [dev mode]' : ''}`);
       if (metricsPort) console.log(`Metrics (Prometheus) on port ${metricsPort} at /metrics`);
       console.log(`Alerts: ${[...shed.cfg.alertEmails, shed.cfg.alertWebhook ? 'webhook' : null].filter(Boolean).join(', ') || 'off (set SHED_ALERT_EMAILS or SHED_ALERT_WEBHOOK)'}`);
-      if (shed.cfg.freePlan) console.log(`Cloud Free is on: anyone can sign up and publish ${shed.cfg.freePlan.apps} apps. The allow list gets the server's full limits.`);
+      if (shed.cfg.freePlan) console.log(`Cloud Free is on: anyone can sign up and publish ${shed.cfg.freePlan.apps} apps. The allow list gets the server's full limits. Teams (created by admins) get ${shed.cfg.teamPlan.apps} apps each.`);
+      console.log(`Google sign-in: ${shed.cfg.google ? 'on' : 'off (set SHED_GOOGLE_CLIENT_ID and SHED_GOOGLE_CLIENT_SECRET)'}`);
       return;
     }
     case 'login': {
@@ -127,6 +140,7 @@ export async function main(argv) {
       const me = await request('GET', '/api/me');
       console.log(`${me.email} on ${me.server}`);
       if (me.plan && me.plan.name !== 'self-hosted') console.log(`  plan: ${me.plan.label}, ${planUsage(me.plan)}${me.plan.upgrade_url ? `\n  more: ${me.plan.upgrade_url}` : ''}`);
+      for (const t of me.plan?.teams || []) console.log(`  team: ${t.name} (${t.slug}, ${t.role}) ${t.url}: ${t.usage.apps}${t.limits.apps ? ' of ' + t.limits.apps : ''} apps`);
       return;
     }
     case 'init': {
@@ -148,9 +162,11 @@ export async function main(argv) {
           await signIn(args);
         }
       }
-      const r = await deployDir(dir, { name: args.name });
-      console.log(`Deployed ${r.slug} v${r.version} (${r.files} file${r.files === 1 ? "" : "s"})\n  ${r.url}\n  Access: ${access(r)}`);
-      if (r.version === 1) {
+      const r = await deployDir(dir, { name: args.name, team: args.team });
+      console.log(`Deployed ${r.slug} v${r.version} (${r.files} file${r.files === 1 ? "" : "s"})${r.team ? ` into team ${r.team}` : ''}\n  ${r.url}\n  Access: ${access(r)}`);
+      if (r.version === 1 && r.team) {
+        console.log(`\nIt's live, and everyone on team ${r.team} can ${r.team_role === 'editor' ? 'edit' : 'view'} it. Share it further with: npx shedcloud share ${r.slug} --add someone@example.com --invite`);
+      } else if (r.version === 1) {
         console.log(`\nIt's live, and only you can open it. Next:\n  Share it:    npx shedcloud share ${r.slug} --add teammate@example.com --invite   (emails them; add :editor to let them change data)\n  Or a team:   npx shedcloud share ${r.slug} --org editor   (everyone at your company's email domain)\n  Or publicly: npx shedcloud share ${r.slug} --public viewer\n  Update it:   edit the folder, run the same deploy again`);
         const me = await request('GET', '/api/me').catch(() => null);
         if (me?.plan?.name === 'free') console.log(`  Plan:        ${me.plan.label}, ${planUsage(me.plan)}`);
@@ -182,6 +198,7 @@ export async function main(argv) {
       if (args['signed-in']) body.signin_role = args['signed-in'];
       if (args.domain !== undefined) body.signin_domain = args.domain === true ? '' : String(args.domain);
       if (args.invite) body.invite = true;
+      if (args.team) body.team_role = args.team;
       const a = await request('POST', `/api/apps/${slug}/share`, body);
       console.log(`${a.url}\n  access: ${access(a)}`);
       for (const m of a.members) console.log(`  ${m.email} (${m.role})`);
@@ -208,6 +225,7 @@ export async function main(argv) {
       console.log(`Deleted ${rest[0]}.`);
       return;
     }
+    case 'team': return team(rest, args);
     case 'mcp': { const { runMcp } = await import('./mcp.js'); return runMcp(); }
     case undefined: case 'help': case '--help': console.log(HELP); return;
     default: throw new Error(`Unknown command "${cmd}".\n\n${HELP}`);
@@ -253,6 +271,48 @@ async function signIn(args) {
   return who;
 }
 
+async function team([sub, ...rest], args) {
+  const show = (t) => {
+    console.log(`${t.name} (${t.slug})  ${t.url}\n  ${t.plan}: ${t.usage.apps}${t.limits.apps ? ' of ' + t.limits.apps : ''} apps, ${t.usage.members}${t.limits.members ? ' of ' + t.limits.members : ''} members${t.role ? `   you: ${t.role}` : ''}`);
+    for (const m of t.members || []) console.log(`  member: ${m.email} (${m.role})`);
+    for (const a of t.apps || []) console.log(`  app:    ${a.slug.padEnd(24)} v${String(a.version).padEnd(4)} ${a.url}`);
+  };
+  switch (sub) {
+    case 'ls': case undefined: {
+      const { teams } = await request('GET', '/api/teams');
+      if (!teams.length) return console.log('You\'re not on a team. Cloud Team is $0 for now and switched on per organization: reach out at https://emergentai.ca');
+      for (const t of teams) show(t);
+      return;
+    }
+    case 'info': return show(await request('GET', `/api/teams/${need(rest[0], 'team')}`));
+    case 'create': {
+      const t = await request('POST', '/api/teams', { slug: need(rest[0], 'team'), name: typeof args.name === 'string' ? args.name : undefined, admin: typeof args.admin === 'string' ? args.admin : undefined });
+      console.log(`Team ${t.name} is on: ${t.url}`);
+      return show(t);
+    }
+    case 'add': case 'remove': {
+      const slug = need(rest[0], 'team');
+      const people = rest.slice(1);
+      if (!people.length) throw new Error(`Missing <email>. e.g. npx shedcloud team ${sub} ${slug} ann@company.com${sub === 'add' ? '[:admin]' : ''}`);
+      const members = people.map((s) => { const [email, role = 'member'] = String(s).split(':'); return { email, role: sub === 'remove' ? 'none' : role }; });
+      const t = await request('POST', `/api/teams/${slug}/members`, { members, invite: !!args.invite });
+      show(t);
+      if (t.invited?.length) console.log(`\nEmailed ${t.invited.join(', ')} a link that signs them in and opens ${t.url}`);
+      if (t.invite_failed?.length) console.log(`\nCouldn't email ${t.invite_failed.join(', ')}: send them ${t.url} yourself.`);
+      else if (sub === 'add' && !args.invite) console.log(`\nTell them: open ${t.url} and sign in with that address. (Or add --invite to email them.)`);
+      return;
+    }
+    case 'move': {
+      const app = need(rest[0], 'app');
+      if (!rest[1] && !args.personal) throw new Error(`Move ${app} where? npx shedcloud team move ${app} <team>, or --personal to take it out of its team.`);
+      const a = await request('POST', `/api/apps/${app}/team`, { team: args.personal ? null : rest[1] });
+      console.log(a.team ? `${a.slug} is now in team ${a.team}: it counts against the team's apps, and the team can ${a.team_role === 'editor' ? 'edit' : a.team_role === 'viewer' ? 'view' : 'not open'} it.` : `${a.slug} is now one of ${a.owner}'s own apps.`);
+      return;
+    }
+    default: throw new Error(`Unknown team command "${sub}". Try: ls, info, add, remove, move, create.`);
+  }
+}
+
 export function planUsage(plan) {
   const l = plan.limits;
   return `${plan.usage.apps}${l.apps ? ' of ' + l.apps : ''} apps · ${l.deploy_mb} MB per deploy · ${l.data_mb_per_app} MB data per app`;
@@ -263,6 +323,7 @@ function need(v, what) { if (!v) throw new Error(`Missing <${what}>.`); return v
 export function access(a) {
   const can = (r) => (r === 'editor' ? 'edit' : 'view');
   const wide = [];
+  if (a.team && a.team_role && a.team_role !== 'none') wide.push(`team ${a.team} can ${can(a.team_role)}`);
   if (a.org_role && a.org_role !== 'none') wide.push(`your org can ${can(a.org_role)}`);
   if (a.signin_role && a.signin_role !== 'none') wide.push(`${a.signin_domain ? `anyone at ${a.signin_domain} who signs in` : 'anyone signed in'} with the link can ${can(a.signin_role)}`);
   if (a.public_role && a.public_role !== 'none') wide.push(`anyone with the link can ${can(a.public_role)}`);

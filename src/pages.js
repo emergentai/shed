@@ -31,6 +31,8 @@ main { flex: 1 0 auto; width: 100% }
 .skip { position: absolute; left: -999px; top: 8px; z-index: 10; background: var(--signal); color: #15140f; padding: 8px 12px } .skip:focus { left: 8px }
 .linkish { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 3px } .linkish:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px }
 .device-code { font-size: 34px; font-weight: 600; letter-spacing: .12em; margin: 18px 0 6px; padding: 14px 18px; border: 2px solid var(--ink); display: inline-block }
+.google-row { display: flex; align-items: center; gap: 16px; margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--hair) }
+.google { display: inline-flex; align-items: center; gap: 10px }
 .form-error { margin: 0; padding: 12px 14px; border-left: 3px solid var(--signal); background: var(--paper-2); font-weight: 600 }
 .top-nav { display: flex; gap: 26px; margin-left: auto; margin-right: 22px; font: 500 14px/1 var(--sans) } .top-nav a { text-decoration: none } .top-nav a:hover { text-decoration: underline; background: none; color: inherit }
 @media (max-width: 860px) { .top-nav { display: none } }
@@ -95,7 +97,7 @@ ${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${
 </div></header>
 <main id="main" class="sh-frame page${opts.wide ? ' is-wide' : ''}">${body}</main>${opts.after || ''}
 <footer class="sh-foot"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
-<span class="sh-label">Shed 0.4 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
+<span class="sh-label">Shed 0.6 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
 <script>
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
   navigator.clipboard.writeText(b.parentElement.dataset.text).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1400); });
@@ -115,10 +117,11 @@ export const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 
 export { home } from './home.js';
 export { start, pricing } from './onboard.js';
+export { teamPage, teamHome } from './teams.js';
 import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
 import { DEFAULT_SERVER } from './client.js';
 
-export function login(next, { email = '', error = '', appName = '' } = {}) {
+export function login(next, { email = '', error = '', appName = '', google = false } = {}) {
   return layout(appName ? `Sign in to open ${appName}` : 'Sign in', `
 <div class="narrow">
   <h1 class="h-msg">${appName ? `Sign in to open ${esc(appName)}.` : 'Sign in.'}</h1>
@@ -128,8 +131,12 @@ export function login(next, { email = '', error = '', appName = '' } = {}) {
     <label>Work email<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
     <div><button>Email me a link</button></div>
   </form>
+  ${google ? `<form method="post" action="/login/google" class="google-row"><input type="hidden" name="next" value="${esc(next)}">
+    <span class="sh-label">Or</span><button class="is-quiet google">${GOOGLE_G}Continue with Google</button></form>` : ''}
 </div>`, null, { signingIn: true });
 }
+
+const GOOGLE_G = `<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>`;
 
 export function sent(email, devLink, appName = '') {
   return layout('Check your email', `
@@ -203,7 +210,7 @@ const OB_CSS = `
 `;
 
 // Client helpers shared by the dashboard and an app's settings page.
-const clientBase = (user, cfg) => `
+export const clientBase = (user, cfg) => `
 const ORG = ${JSON.stringify(cfg.orgDomain)};
 const ME = ${JSON.stringify(user.email).replace(/</g, '\\u003c')};
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -225,6 +232,7 @@ const host = (url) => url.replace(/^https?:\\/\\//, '').replace(/\\/$/, '');
 function access(a) {
   const can = (r) => (r === 'editor' ? 'edit' : 'view');
   const wide = [];
+  if (a.team && a.team_role && a.team_role !== 'none') wide.push('team ' + a.team + ' can ' + can(a.team_role));
   if (a.org_role !== 'none') wide.push('everyone at ' + ORG + ' can ' + can(a.org_role));
   if (a.signin_role && a.signin_role !== 'none') wide.push((a.signin_domain ? 'anyone at ' + a.signin_domain + ' with the link' : 'anyone signed in with the link') + ' can ' + can(a.signin_role));
   if (a.public_role !== 'none') wide.push('anyone with the link can ' + can(a.public_role));
@@ -249,6 +257,7 @@ export function dashboard(user, cfg, initial = null) {
     <li data-step="shared"><b>Share it</b><span>Click <b>Manage</b> next to the app below, or tell your agent who should have it. People you add sign in with their email; viewers are free.</span></li>
   </ol>
 </div>
+<div id="teams"></div>
 <div id="apps"><p class="sh-mute">Loading…</p></div>
 
 <section class="section split">
@@ -266,6 +275,14 @@ function onboarding(o) {
   box.querySelectorAll('[data-step]').forEach((li) => li.classList.toggle('is-done', !!done[li.dataset.step]));
   const n = Object.values(done).filter(Boolean).length;
   document.getElementById('ob-count').textContent = n + ' of 3 done';
+}
+function teams(o) {
+  const t = (o.plan && o.plan.teams) || [];
+  const el = document.getElementById('teams');
+  if (!t.length) { el.innerHTML = ''; return; }
+  el.innerHTML = '<h2 style="font-size:21px;margin-bottom:12px">Your teams</h2><table class="sh-ledger apps" style="margin-bottom:44px"><thead><tr><th>Team</th><th>Apps</th><th>People</th><th>You</th></tr></thead><tbody>' +
+    t.map((x) => '<tr class="is-link" data-href="/teams/' + encodeURIComponent(x.slug) + '"><td><a class="name" href="/teams/' + encodeURIComponent(x.slug) + '">' + esc(x.name) + '</a><a class="addr" href="' + esc(x.url) + '">' + esc(host(x.url)) + '</a></td>' +
+      '<td class="sh-mono">' + x.usage.apps + (x.limits.apps ? ' of ' + x.limits.apps : '') + '</td><td class="sh-mono">' + x.usage.members + '</td><td><span class="sh-tape' + (x.role === 'admin' ? '' : ' is-ghost') + '">' + esc(x.role) + '</span></td></tr>').join('') + '</tbody></table>';
 }
 function render(apps) {
   const lim = plan && plan.name === 'free' ? ' · ' + plan.label + ': ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : '';
@@ -292,8 +309,8 @@ document.addEventListener('click', (e) => {
 });
 const INITIAL = ${JSON.stringify(initial).replace(/</g, '\\u003c')};
 const fail = (e) => { document.getElementById('apps').innerHTML = '<div class="sh-note is-bad">' + esc(e.message) + '</div>'; };
-if (INITIAL) { onboarding(INITIAL.onboarding); render(INITIAL.apps); }
-else api('/api/onboarding').then(onboarding, () => {}).then(() => api('/api/apps')).then((r) => render(r.apps)).catch(fail);
+if (INITIAL) { onboarding(INITIAL.onboarding); teams(INITIAL.onboarding); render(INITIAL.apps); }
+else api('/api/onboarding').then((o) => { onboarding(o); teams(o); }, () => {}).then(() => api('/api/apps')).then((r) => render(r.apps)).catch(fail);
 </script>`, user);
 }
 

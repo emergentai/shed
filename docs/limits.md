@@ -7,16 +7,18 @@ description: Every limit Shed enforces, how long sign-ins last, and what each er
 
 On Shed Cloud, everyone starts on **Cloud Free**: $0, no card. A self-hosted Shed has no plans; only the server limits below apply.
 
-| | Cloud Free | Self-hosted |
-|---|---|---|
-| Apps you create | 3 | No limit |
-| Viewers and editors | No limit | No limit |
-| Deploy size | 5 MB | 50 MB |
-| Records per app | 10,000 | 50,000 |
-| Data per app | 10 MB | 100 MB |
-| Versions kept | 5 | 20 |
+| | Cloud Free | Cloud Team | Self-hosted |
+|---|---|---|---|
+| Price | $0 | $0 for now, [on request](https://emergentai.ca) | Free |
+| Apps | 3 you create | 20 per team | No limit |
+| Team members | | 50 | No limit |
+| Viewers and editors | No limit | No limit | No limit |
+| Deploy size | 5 MB | 25 MB | 50 MB |
+| Records per app | 10,000 | 50,000 | 50,000 |
+| Data per app | 10 MB | 100 MB | 100 MB |
+| Versions kept | 5 | 10 | 20 |
 
-Limits follow the app's creator: if you add an owner to your free app, the app keeps Cloud Free's limits. `shed whoami` shows your plan and how much of it you've used.
+Limits follow the app: a [team](teams.md) app has Cloud Team's limits whoever made it, and any other app has its creator's. If you add an owner to your free app, the app keeps Cloud Free's limits. `shed whoami` shows your plan and how much of it you've used.
 
 ## Limits
 
@@ -24,7 +26,7 @@ Limits follow the app's creator: if you add an owner to your free app, the app k
 |---|---|
 | Deploy size | 50 MB. Self-hosters can change it with `SHED_MAX_DEPLOY_MB`. |
 | Files per deploy | 2,000 |
-| App name | 1 to 40 lowercase letters, digits or `-`, not starting or ending with `-`. Not `www`, `api`, `app`, `apps`, `admin`, `login`, `auth`, `static`, `mail` or `shed`. |
+| App name | 1 to 40 lowercase letters, digits or `-`, not starting or ending with `-`. Not `www`, `api`, `app`, `apps`, `admin`, `login`, `auth`, `static`, `mail` or `shed`, and not a team's address. |
 | Versions kept | The newest 20. Older ones are deleted when you deploy. |
 | Record size | 256 KB of JSON. |
 | Records per app | 50,000, across all collections. |

@@ -108,11 +108,12 @@ test('free: record limits follow the app owner\'s plan', async () => {
   assert.match(over.json().error, /record limit \(3\)/);
 });
 
-test('allow-listed people are on Team: no app limit', async () => {
+test('allow-listed people get the server\'s limits: no app limit', async () => {
   const t = await cliToken('lead@team.com');
   for (const s of ['t1', 't2', 't3']) assert.equal((await deploy(t, s)).status, 200);
   const me = (await req('GET', base, '/api/me', { headers: auth(t) })).json();
-  assert.equal(me.plan.name, 'team');
+  assert.equal(me.plan.name, 'unlimited');
+  assert.equal(me.plan.label, 'Cloud (no limits)');
   assert.equal(me.plan.limits.apps, null);
   assert.equal(me.plan.upgrade_url, undefined);
 });
@@ -158,7 +159,10 @@ test('getting-started pages: /start, /start.md, /skill.md, /pricing', async () =
   assert.match(skill.text, /^---\nname: shed\ndescription: /);
   const price = await req('GET', base, '/pricing');
   assert.match(price.text, /Viewers are free/);
-  assert.doesNotMatch(price.text, /Cloud Team|Cloud Business|per publisher/);
+  // Cloud Team is $0, and asked for rather than bought: its button reaches out to EmergentAI.
+  assert.match(price.text, /Cloud Team<\/span>\s*<div><div class="price">\$0/);
+  assert.match(price.text, /href="https:\/\/emergentai\.ca">Reach out to EmergentAI/);
+  assert.doesNotMatch(price.text, /Cloud Business|per publisher|\$15|\$35/);
 });
 
 test('terminal sign-in can be left and finished later by any command', async () => {
