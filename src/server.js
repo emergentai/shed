@@ -187,7 +187,14 @@ export function createShed(opts = {}) {
     const webUser = store.sessionUser(cookies(req).shed_session, 'web');
 
     if (p === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
-      return html(res, 200, webUser ? pages.dashboard(webUser, cfg) : pages.home(cfg));
+      // The dashboard's data goes in the page, so it paints complete instead of a placeholder that fills in.
+      return html(res, 200, webUser ? pages.dashboard(webUser, cfg, { onboarding: onboardingFor(webUser), apps: appsFor(webUser) }) : pages.home(cfg));
+    }
+    // An app's settings page. The page loads the app over the API, which does the access check.
+    const appPath = p.match(/^\/apps\/([^/]+)\/?$/);
+    if (appPath && SLUG_RE.test(appPath[1]) && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(p));
+      return html(res, 200, pages.appPage(webUser, cfg, appPath[1]));
     }
     // Sign-in that starts from an app link names the app, so people know why they're here.
     const appFor = appFromNext;
@@ -332,11 +339,9 @@ export function createShed(opts = {}) {
     if (p === '/api/me' && m === 'GET') return json(res, 200, { email: user.email, server: platformUrl(), org_domain: cfg.orgDomain, plan: planInfo(user) });
     // The dashboard's getting-started checklist: what this person has done so far.
     if (p === '/api/onboarding' && m === 'GET') {
-      return json(res, 200, { terminal: store.hasSession(user.id, 'cli'), deployed: store.appsOwnedBy(user.id) > 0, shared: store.sharedCount(user.id) > 0, plan: planInfo(user) });
+      return json(res, 200, onboardingFor(user));
     }
-    if (p === '/api/apps' && m === 'GET') {
-      return json(res, 200, { apps: store.appsFor(user, cfg.orgDomain).map((a) => ({ ...describe(a, user), members: store.members(a.slug).length })) });
-    }
+    if (p === '/api/apps' && m === 'GET') return json(res, 200, { apps: appsFor(user) });
 
     const match = p.match(/^\/api\/apps\/([^/]+)(\/[a-z]+)?$/);
     if (!match) throw new HttpError(404, 'Not found.');
@@ -429,6 +434,12 @@ export function createShed(opts = {}) {
     throw new HttpError(404, 'Not found.');
   }
 
+  function onboardingFor(user) {
+    return { terminal: store.hasSession(user.id, 'cli'), deployed: store.appsOwnedBy(user.id) > 0, shared: store.sharedCount(user.id) > 0, plan: planInfo(user) };
+  }
+  function appsFor(user) {
+    return store.appsFor(user, cfg.orgDomain).map((a) => ({ ...describe(a, user), members: store.members(a.slug).length }));
+  }
   function describe(app, user) {
     return {
       slug: app.slug, name: app.name, url: appUrl(app.slug), version: app.current_version,
