@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shed tour</title>
+<script src="/_shed/sdk.js"></script>
+<style>
+  :root { --bg:#f7f5f0; --card:#fff; --ink:#1c1b19; --mute:#6e695f; --line:#e4dfd4; --acc:#2f6f4f; --acc2:#e8f1eb; --warn:#b4531f; --warn2:#fbefe7; --code:#f1eee7; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141311; --card:#1d1b18; --ink:#ebe7df; --mute:#9b958a; --line:#2e2b26; --acc:#7cc39b; --acc2:#1e2a22; --warn:#f0a070; --warn2:#2d211a; --code:#25221e; } }
+  * { box-sizing: border-box } body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.55 ui-sans-serif, system-ui, -apple-system, sans-serif }
+  .wrap { display:grid; grid-template-columns: minmax(0,1fr) 300px; gap:28px; max-width:1120px; margin:0 auto; padding:36px 22px 90px }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr } aside { position: static !important } }
+  h1 { font-size:30px; letter-spacing:-.02em; margin:0 0 6px } h2 { font-size:19px; margin:0 } p { margin:8px 0 } .mute { color:var(--mute) } small { color:var(--mute) }
+  .banner { background:var(--acc2); color:var(--acc); border-radius:10px; padding:10px 14px; font-weight:600; margin:16px 0 }
+  .step { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px 22px; margin:16px 0 }
+  .step header { display:flex; align-items:center; gap:12px; margin-bottom:6px }
+  .num { width:30px; height:30px; flex:none; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:14px; background:var(--code); color:var(--mute) }
+  .step.done .num { background:var(--acc); color:#fff }
+  .step.done .num::after { content:"\2713" } .step.done .num span { display:none }
+  a { color:var(--acc) }
+  code, pre { font:13px ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--code); border-radius:6px } code { padding:1px 6px }
+  pre { padding:12px 14px; overflow:auto; margin:10px 0; position:relative } pre button { position:absolute; top:6px; right:6px; padding:2px 8px; font-size:12px }
+  button, input { font:inherit; border-radius:8px; border:1px solid var(--line); padding:7px 12px; background:var(--card); color:var(--ink) }
+  button { cursor:pointer } button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600 } button:disabled { opacity:.45; cursor:not-allowed }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0 }
+  .result { font:13px ui-monospace, Menlo, monospace; padding:8px 12px; border-radius:8px; margin-top:8px; white-space:pre-wrap; display:none }
+  .result.ok { display:block; background:var(--acc2); color:var(--acc) } .result.bad { display:block; background:var(--warn2); color:var(--warn) }
+  .badge { font-size:12px; font-weight:700; padding:2px 9px; border-radius:99px; background:var(--acc2); color:var(--acc); text-transform:uppercase; letter-spacing:.04em }
+  .note { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px dashed var(--line) } .note:last-child { border:0 }
+  aside { position:sticky; top:20px; align-self:start }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; margin-bottom:16px }
+  .panel h3 { margin:0 0 8px; font-size:14px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute) }
+  .bar { height:8px; background:var(--code); border-radius:99px; overflow:hidden; margin:8px 0 } .bar div { height:100%; background:var(--acc); width:0; transition:width .3s }
+  #log { font:12px/1.5 ui-monospace, Menlo, monospace; max-height:320px; overflow:auto } #log div { padding:3px 0; border-bottom:1px solid var(--line) }
+  #log .fresh { animation: flash 1.2s } @keyframes flash { from { background:var(--acc2) } to { background:transparent } }
+  .pulse { font-size:34px; font-weight:800; letter-spacing:-.02em }
+  .done-btn { margin-left:auto; font-size:13px; padding:4px 10px }
+</style>
+</head>
+<body>
+<div class="wrap">
+<main>
+  <h1>Take the Shed tour</h1>
+  <p class="mute">This page is itself a Shed app: one HTML file with no backend. Each step uses a real feature on the live server. Mark steps done as you go; your progress is saved to the app's database.</p>
+  <div class="banner" id="banner">Loading banner.txt…</div>
+
+  <section class="step" data-step="1">
+    <header><div class="num"><span>1</span></div><h2>Who am I?</h2><button class="done-btn" data-done="1">Mark done</button></header>
+    <p>You never wrote a login page. Shed signed you in with an email link, then handed your identity to this app's own origin with a one-time code. The page asks for it with one line:</p>
+    <pre>const { user, role } = await shed.me();</pre>
+    <div class="result ok" id="me">…</div>
+  </section>
+
+  <section class="step" data-step="2">
+    <header><div class="num"><span>2</span></div><h2>Shared data, no database to set up</h2><button class="done-btn" data-done="2">Mark done</button></header>
+    <p>Post a note. It is stored on the server and everyone who can open this app sees the same list. Each record gets an id and who wrote it, automatically.</p>
+    <pre>await shed.db('notes').add({ text: 'Hello' });</pre>
+    <form class="row" id="noteForm"><input id="noteText" placeholder="Write a note for the wall" style="flex:1" maxlength="200"><button class="primary" id="noteBtn">Post</button></form>
+    <div id="notes"><small>Loading…</small></div>
+  </section>
+
+  <section class="step" data-step="3">
+    <header><div class="num"><span>3</span></div><h2>Live updates across tabs and people</h2><button class="done-btn" data-done="3">Mark done</button></header>
+    <p>Open this page in a second window, side by side. Post a note or press the button there and watch this tab update instantly, and the event log on the right fill in. It works the same across different people.</p>
+    <pre>shed.db('notes').subscribe((records) => render(records));</pre>
+    <div class="row"><button onclick="window.open(location.href, '_blank', 'width=900,height=800')">Open a second window</button>
+      <button class="primary" id="pingBtn">Ping everyone</button><span class="pulse" id="pulse">0</span><small>pings so far</small></div>
+  </section>
+
+  <section class="step" data-step="4">
+    <header><div class="num"><span>4</span></div><h2>Roles: viewer, editor, owner</h2><button class="done-btn" data-done="4">Mark done</button></header>
+    <p>You are <span class="badge" id="roleBadge">?</span>. Viewers can read but not write; editors can write; owners can also deploy and share. The server enforces this, not the page. Try a write:</p>
+    <div class="row"><button id="tryWrite">Try writing as me</button></div>
+    <div class="result" id="tryWriteResult"></div>
+    <p>To see the viewer side, let anyone with the link view this app, then open it in a private window. The Post and Ping buttons become read-only, and a forced write gets a 403:</p>
+    <pre>npx shedcloud share tour --public viewer</pre>
+    <p class="mute">Afterwards, close it again with <code>--public none</code>.</p>
+  </section>
+
+  <section class="step" data-step="5">
+    <header><div class="num"><span>5</span></div><h2>Share it like a Google Doc</h2><button class="done-btn" data-done="5">Mark done</button></header>
+    <p>Add a person by email, open it to everyone at your company, or to anyone with the link. A teammate who opens the link signs in with their email and lands right here.</p>
+    <pre>npx shedcloud share tour --add teammate@emergentai.ca:editor
+npx shedcloud share tour --org viewer
+npx shedcloud info tour</pre>
+    <p>Or use the dashboard: <a id="dash" href="#">your apps</a> → <b>Share</b>.</p>
+  </section>
+
+  <section class="step" data-step="6">
+    <header><div class="num"><span>6</span></div><h2>Every deploy is a version</h2><button class="done-btn" data-done="6">Mark done</button></header>
+    <p>The green banner at the top comes from <code>banner.txt</code> in this app's folder. Change it, redeploy, reload: the new version is live. Then roll back. Data in the database is kept across versions.</p>
+    <pre>cd ~/EmergentAI/shed/examples/tour
+echo "Version 2 says hello" &gt; banner.txt
+npx shedcloud deploy .        # reload this page: new banner
+npx shedcloud info tour       # lists every version
+npx shedcloud rollback tour 2 # the version before yours</pre>
+  </section>
+
+  <section class="step" data-step="7">
+    <header><div class="num"><span>7</span></div><h2>Isolation: apps can't reach each other</h2><button class="done-btn" data-done="7">Mark done</button></header>
+    <p>Every app lives on its own subdomain. Its code can't read your Shed session, another app's session, or another app's data. Three attacks this page can try on itself:</p>
+    <div class="row"><button id="t1">Read my cookies</button><button id="t2">Call another app's data API</button><button id="t3">Call my own API like a foreign page would</button></div>
+    <div class="result" id="isoResult"></div>
+  </section>
+
+  <section class="step" data-step="8">
+    <header><div class="num"><span>8</span></div><h2>Let your agent ship the next one</h2><button class="done-btn" data-done="8">Mark done</button></header>
+    <p>Add Shed to Claude Code as an MCP server. The agent learns the SDK from the server's instructions and gets deploy and share tools.</p>
+    <pre>claude mcp add shed -- npx shedcloud mcp</pre>
+    <p>Then ask it something like:</p>
+    <pre>Build a lunch-order board for the team: everyone adds what they want, I mark it ordered. Deploy it to Shed and share it with everyone at emergentai.ca as editors.</pre>
+  </section>
+</main>
+
+<aside>
+  <div class="panel"><h3>Your progress</h3><div class="bar"><div id="bar"></div></div><small id="progressText">0 of 8 steps</small></div>
+  <div class="panel"><h3>Live event log</h3><small>Every change anyone makes in this app, as it happens.</small><div id="log"></div></div>
+</aside>
+</div>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const time = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const baseHost = location.host.split('.').slice(1).join('.');
+const show = (el, ok, text) => { el.className = 'result ' + (ok ? 'ok' : 'bad'); el.textContent = text; };
+
+const notes = shed.db('notes');
+const progress = shed.db('progress');
+const counters = shed.db('counters');
+$('dash').href = `${location.protocol}//${baseHost}/`;
+
+// Step 6: the banner is a separate static file, so a redeploy visibly changes it.
+fetch('banner.txt', { cache: 'no-store' }).then((r) => r.ok ? r.text() : 'Version 1 of the tour').then((t) => { $('banner').textContent = t.trim(); });
+
+// Step 1 + 4: identity and role.
+const me = await shed.me();
+const canWrite = me.role === 'editor' || me.role === 'owner';
+$('me').textContent = me.user
+  ? `Signed in as ${me.user.email}\nRole in this app: ${me.role}\nApp: ${me.app.slug} on ${location.host}`
+  : `Not signed in: you opened a link-shared app anonymously.\nRole: ${me.role}`;
+$('roleBadge').textContent = me.role;
+for (const id of ['noteBtn', 'pingBtn']) $(id).disabled = !canWrite;
+if (!canWrite) $('noteText').placeholder = 'Viewers can read but not post';
+
+// Progress: one record per person, keyed by a safe form of their email.
+const myKey = me.user ? me.user.email.replace(/[^A-Za-z0-9]/g, '_').slice(0, 120) : null;
+let done = new Set();
+const renderProgress = () => {
+  document.querySelectorAll('.step').forEach((s) => s.classList.toggle('done', done.has(s.dataset.step)));
+  document.querySelectorAll('[data-done]').forEach((b) => { b.textContent = done.has(b.dataset.done) ? 'Done' : 'Mark done'; b.disabled = !canWrite; });
+  $('bar').style.width = (done.size / 8 * 100) + '%';
+  $('progressText').textContent = `${done.size} of 8 steps` + (canWrite ? '' : ' (viewers cannot save progress)');
+};
+if (myKey) { const rec = await progress.get(myKey); done = new Set(rec?.steps || []); }
+renderProgress();
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-done]'); if (!b || !myKey) return;
+  done.has(b.dataset.done) ? done.delete(b.dataset.done) : done.add(b.dataset.done);
+  renderProgress();
+  await progress.put(myKey, { steps: [...done] });
+});
+
+// Step 2 + 3: the shared wall, live.
+notes.subscribe((records) => {
+  const list = [...records].sort((a, b) => b._meta.created_at - a._meta.created_at).slice(0, 12);
+  $('notes').innerHTML = list.length ? list.map((r) => `<div class="note"><span>${esc(r.text)}</span>
+    <small>${esc(r._meta.created_by || 'guest')} · ${time(r._meta.created_at)}
+    ${canWrite ? ` · <a href="#" data-del="${esc(r.id)}">delete</a>` : ''}</small></div>`).join('') : '<small>No notes yet. Be the first.</small>';
+});
+$('noteForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $('noteText').value.trim(); if (!text) return;
+  $('noteText').value = '';
+  await notes.add({ text });
+};
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-del]'); if (!a) return; e.preventDefault();
+  await notes.remove(a.dataset.del);
+});
+
+counters.subscribe((records) => { $('pulse').textContent = records.find((r) => r.id === 'pings')?.n || 0; });
+$('pingBtn').onclick = async () => {
+  const cur = await counters.get('pings');
+  await counters.put('pings', { n: (cur?.n || 0) + 1 });
+};
+
+// The live event log: every change from anyone, straight off the event stream.
+shed.on((ev) => {
+  const what = ev.op === 'delete' ? `deleted ${ev.collection}/${ev.id.slice(0, 8)}`
+    : ev.collection === 'notes' ? `posted "${(ev.record.text || '').slice(0, 40)}"`
+    : ev.collection === 'counters' ? `pinged (${ev.record.n})`
+    : `updated ${ev.collection}`;
+  const row = document.createElement('div');
+  row.className = 'fresh';
+  row.innerHTML = `<b>${time(Date.now())}</b> ${esc(ev.by || 'guest')} ${esc(what)}`;
+  $('log').prepend(row);
+});
+$('log').innerHTML = '<div class="mute">Listening…</div>';
+
+// Step 4: the server decides, whatever the page's buttons say.
+$('tryWrite').onclick = async () => {
+  try {
+    const r = await notes.add({ text: `(write test by ${me.user?.email || 'a guest'})` });
+    show($('tryWriteResult'), true, `Allowed: the server stored record ${r.id.slice(0, 8)}… because you are ${me.role}.`);
+  } catch (err) {
+    show($('tryWriteResult'), false, `Refused with ${err.status}: ${err.message}`);
+  }
+};
+
+// Step 7: attacks the platform should stop.
+$('t1').onclick = () => show($('isoResult'), document.cookie === '',
+  document.cookie === '' ? 'document.cookie is empty. Session cookies are HttpOnly and scoped to one host, so page code cannot read or steal them.'
+    : 'Readable cookies found: ' + document.cookie);
+$('t2').onclick = async () => {
+  const target = `${location.protocol}//standup.${baseHost}/_shed/db/updates`;
+  try {
+    await fetch(target, { credentials: 'include', headers: { 'x-shed': '1' } });
+    show($('isoResult'), false, `Unexpected: ${target} answered a cross-origin request.`);
+  } catch {
+    show($('isoResult'), true, `Blocked. The browser refused the cross-origin call to\n${target}\nbecause Shed never grants CORS. Another app's data is out of reach.`);
+  }
+};
+$('t3').onclick = async () => {
+  const r = await fetch('/_shed/db/notes');
+  const j = await r.json();
+  show($('isoResult'), r.status === 403, `Without the X-Shed header the API answers ${r.status}: ${j.error}\nA form or link on another site can't add that header, so it can't act as you.`);
+};
+</script>
+</body>
+</html>

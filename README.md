@@ -48,7 +48,7 @@ An app is a folder with an `index.html`. Load the SDK from your own origin:
 </script>
 ```
 
-`shed init my-app` writes a working starter. `examples/standup` is a full team standup tool in one file.
+`shed init my-app` writes a working starter. `examples/standup` is a full team standup tool in one file, and `examples/tour` is an eight-step interactive tour of every feature: deploy it and open it in two windows.
 
 ## Let your agent ship it
 
