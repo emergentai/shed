@@ -47,7 +47,11 @@ main { flex: 1 0 auto; width: 100% }
 }
 
 /* Dashboard */
+.apps { table-layout: fixed }
 .apps td { vertical-align: middle }
+.apps col.c-app { width: 32% } .apps col.c-access { width: 34% } .apps col.c-ver { width: 14% } .apps col.c-you { width: 10% } .apps col.c-act { width: 10% }
+.apps .ver { font: 400 14px/1.3 var(--mono) } .apps .ver span { color: var(--mute) }
+.apps .name, .apps .addr { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .apps .name { font-weight: 700; font-stretch: 110%; font-size: 17px }
 .apps .addr { font-family: var(--mono); font-size: 13px; color: var(--mute); text-decoration: none }
 .apps .addr:hover { color: #15140f }
@@ -59,7 +63,7 @@ main { flex: 1 0 auto; width: 100% }
 .people .sh-mono { overflow: hidden; text-overflow: ellipsis }
 .people select { padding: 6px 28px 6px 8px; font-size: 14px }
 .add { display: grid; grid-template-columns: 1fr auto auto; gap: 8px }
-@media (max-width: 560px) { .add { grid-template-columns: 1fr } .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } }
+@media (max-width: 720px) { .add { grid-template-columns: 1fr } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 60% } .apps col.c-you { width: 20% } .apps col.c-act { width: 20% } }
 .access-grid { display: grid; gap: 14px; margin-top: 18px }
 .empty { padding: 34px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
 `;
@@ -210,7 +214,8 @@ const api = async (p, body) => {
 const sel = (cur, list, attrs) => '<select ' + attrs + '>' + list.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
 function access(a) {
-  const bits = [a.members ? a.members + (a.members === 1 ? ' person' : ' people') : 'Only owners'];
+  const n = a.members;
+  const bits = [a.role === 'owner' ? (n ? 'You and ' + n + (n === 1 ? ' other' : ' others') : 'Only you') : 'Shared by ' + a.owner];
   if (a.org_role !== 'none') bits.push('everyone at ' + ORG + ' can ' + (a.org_role === 'editor' ? 'edit' : 'view'));
   if (a.public_role !== 'none') bits.push('anyone with the link can ' + (a.public_role === 'editor' ? 'edit' : 'view'));
   return bits.join(', ');
@@ -221,10 +226,10 @@ async function load() {
   document.getElementById('count').textContent = apps.length + (apps.length === 1 ? ' app' : ' apps') + ' on ' + location.host;
   const el = document.getElementById('apps');
   if (!apps.length) { el.innerHTML = '<div class="empty"><h2>The shelf is empty.</h2><p class="sh-mute" style="margin-top:10px">Deploy a folder with the commands below and it shows up here.</p></div>'; return; }
-  el.innerHTML = '<table class="sh-ledger apps"><thead><tr><th>App</th><th class="num">Version</th><th>Who can open it</th><th>You</th><th></th></tr></thead><tbody>' +
-    apps.map((a) => '<tr data-slug="' + esc(a.slug) + '"' + (open === a.slug ? ' class="is-open"' : '') + '><td><div class="name">' + esc(a.name) + '</div><a class="addr" href="' + esc(a.url) + '">' + esc(a.url.replace(/^https?:\\/\\//, '').replace(/\\/$/, '')) + '</a></td>' +
-      '<td class="num">v' + a.version + '<div class="sh-mute" style="font-size:12px">' + ago(a.updated_at) + '</div></td>' +
-      '<td class="access">' + esc(access(a)) + '</td><td><span class="sh-tape' + (a.role === 'owner' ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></td>' +
+  el.innerHTML = '<table class="sh-ledger apps"><colgroup><col class="c-app"><col class="c-access"><col class="c-ver"><col class="c-you"><col class="c-act"></colgroup><thead><tr><th>App</th><th>Who can open it</th><th>Version</th><th>You</th><th></th></tr></thead><tbody>' +
+    apps.map((a) => '<tr data-slug="' + esc(a.slug) + '"' + (open === a.slug ? ' class="is-open"' : '') + '><td><span class="name">' + esc(a.name) + '</span><a class="addr" href="' + esc(a.url) + '">' + esc(a.url.replace(/^https?:\\/\\//, '').replace(/\\/$/, '')) + '</a></td>' +
+      '<td class="access">' + esc(access(a)) + '</td>' +
+      '<td class="ver">v' + a.version + '<br><span>' + ago(a.updated_at) + '</span></td><td><span class="sh-tape' + (a.role === 'owner' ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></td>' +
       '<td style="text-align:right">' + (a.role === 'owner' ? '<button class="is-quiet is-small" data-act="share">' + (open === a.slug ? 'Close' : 'Share') + '</button>' : '<a class="sh-btn is-quiet is-small" href="' + esc(a.url) + '">Open</a>') + '</td></tr>' +
       (open === a.slug ? '<tr class="drawer" data-drawer="' + esc(a.slug) + '"><td colspan="5"><p class="sh-mute">Loading…</p></td></tr>' : '')).join('') + '</tbody></table>';
   if (open) fillDrawer(open);
