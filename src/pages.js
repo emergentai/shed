@@ -12,7 +12,7 @@ const PAGE_CSS = `
 body { min-height: 100vh; display: flex; flex-direction: column }
 main { flex: 1 0 auto; width: 100% }
 .page { padding-top: 56px }
-@media (max-width: 720px) { .page { padding-top: 32px } .parts td:nth-child(2) { width: 96px } .parts td:first-child { width: 40px } }
+@media (max-width: 720px) { .page { padding-top: 32px } }
 .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start }
 .split.is-even { grid-template-columns: 1fr 1fr }
 .narrow { max-width: 600px }
@@ -37,6 +37,14 @@ main { flex: 1 0 auto; width: 100% }
 .parts td:nth-child(2) { width: 150px; font-weight: 700; font-stretch: 110% }
 .parts td:last-child { width: 230px; font-family: var(--mono); font-size: 13px; color: var(--ink-2); padding-top: 17px }
 @media (max-width: 720px) { .parts td:last-child, .parts th:last-child { display: none } }
+@media (max-width: 600px) {
+  .parts thead, .section-head .sh-label { display: none }
+  .parts tr { display: grid; grid-template-columns: 34px 1fr; padding: 12px 0; border-bottom: 1px solid var(--hair) }
+  .parts tr:last-child { border-bottom: 0 }
+  .parts td { border: 0 !important; padding: 0 !important; width: auto !important }
+  .parts td:first-child { padding-top: 3px !important }
+  .parts td:nth-child(3) { grid-column: 2; margin-top: 4px; color: var(--ink-2) }
+}
 
 /* Dashboard */
 .apps td { vertical-align: middle }
@@ -80,7 +88,7 @@ document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('clic
 function cmd(lines) {
   const text = lines.filter((l) => !l.startsWith('#')).join('\n');
   return `<pre class="sh-cmd" data-text="${esc(text)}"><button class="sh-copy" data-copy>Copy</button>${lines.map((l) => l.startsWith('#')
-    ? `<span class="c">${esc(l)}</span>` : `<span class="p">$ </span>${esc(l)}`).join('\n')}</pre>`;
+    ? `<span class="c">${esc(l)}</span>` : l.startsWith('  ') ? esc(l) : `<span class="p">$ </span>${esc(l)}`).join('\n')}</pre>`;
 }
 
 const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
@@ -107,7 +115,7 @@ export function home(cfg) {
 
 <section class="section split">
   <div><h2>From folder to link</h2><p class="sh-mute" style="margin-top:10px">A folder with an <code>index.html</code> is an app. Deploy it, then share it the way you share a document.</p></div>
-  ${cmd(['npx shedcloud login --server ' + server(cfg), 'npx shedcloud deploy ./standup', 'npx shedcloud share standup --add sam@company.com'])}
+  ${cmd(['npx shedcloud login \\', '    --server ' + server(cfg), 'npx shedcloud deploy ./standup', 'npx shedcloud share standup --add sam@company.com'])}
 </section>
 
 <section class="section">
@@ -189,7 +197,7 @@ export function dashboard(user, cfg) {
 
 <section class="section split">
   <div><h2>Deploy a folder</h2><p class="sh-mute" style="margin-top:10px">Any folder with an <code>index.html</code>. Run it again to publish a new version.</p></div>
-  ${cmd(['npx shedcloud login --server ' + server(cfg), 'npx shedcloud deploy ./my-tool', '# or let your agent do it:', 'claude mcp add shed -- npx shedcloud mcp'])}
+  ${cmd(['npx shedcloud login \\', '    --server ' + server(cfg), 'npx shedcloud deploy ./my-tool', '# or let your agent do it:', 'claude mcp add shed -- npx shedcloud mcp'])}
 </section>
 
 <script>
