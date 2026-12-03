@@ -25,7 +25,7 @@ Open `my-app/index.html` to see every call below in use.
 const { user, role, app } = await shed.me();
 // user: { email } or null for a signed-out visitor of a public app
 // role: 'viewer' | 'editor' | 'owner'
-// app:  { slug, name }
+// app:  { slug, name, owner }
 ```
 
 | Role | Can |
@@ -34,12 +34,15 @@ const { user, role, app } = await shed.me();
 | `editor` | Everything a viewer can, plus add, change and delete data. |
 | `owner` | Everything an editor can, plus deploy new versions, share and roll back. |
 
-Writes from a viewer fail with status 403. Hide or disable controls a viewer can't use:
+Writes from a viewer fail with status 403, so hide controls people can't use, and tell them who to ask:
 
 ```js
-const { role } = await shed.me();
-document.querySelector('form').hidden = role === 'viewer';
+const { app } = await shed.me();                  // app.owner is the owner's email
+if (await shed.can('edit')) showForm();           // 'view' | 'edit' | 'own'
+else showNote(`To add your own, ask ${app.owner} for edit access.`);
 ```
+
+`shed.me()` is fetched once per page and cached, so calling it (or `shed.can`) often is free. The starter app from `shed init` does exactly this.
 
 `shed.login()` sends the visitor to sign in and back. `shed.logout()` signs them out of this app.
 

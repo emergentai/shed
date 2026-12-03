@@ -358,7 +358,7 @@ export function createShed(opts = {}) {
       return html(res, 403, pages.noAccess(user.email, app, store.userById(app.owner_id)?.email, platformUrl()));
     }
 
-    if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name } });
+    if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name, owner: store.userById(app.owner_id)?.email || null } });
     if (p === '/_shed/events') return events(req, res, slug);
     if (p.startsWith('/_shed/db/')) return data(req, res, url, app, user, role);
     if (p.startsWith('/_shed/')) throw new HttpError(404, 'Not found.');

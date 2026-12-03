@@ -107,6 +107,7 @@ test('owner reaches the app through the one-time handoff', async () => {
   const me = (await req('GET', `standup.${base}`, '/_shed/me', { headers: { cookie: c } })).json();
   assert.deepEqual(me.user, { email: 'alice@acme.com' });
   assert.equal(me.role, 'owner');
+  assert.equal(me.app.owner, 'alice@acme.com');
 });
 
 test('app cookies are scoped to one app; handoff codes are single-use and app-bound', async () => {

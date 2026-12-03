@@ -103,7 +103,7 @@ export const STARTER = `<!DOCTYPE html>
   <style>
     main { max-width: 720px; margin: 0 auto; padding: 40px 24px 80px }
     form { display: flex; gap: 8px; margin: 24px 0 } form input { flex: 1 }
-    li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hair) }
+    li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hair) }
     ul { list-style: none; padding: 0; margin: 0; border-top: 2px solid var(--ink) }
   </style>
 </head>
@@ -111,19 +111,33 @@ export const STARTER = `<!DOCTYPE html>
 <main>
   <div class="sh-label" id="who">&nbsp;</div>
   <h1 style="margin-top:10px">Notes.</h1>
-  <form id="f"><input id="t" placeholder="Write a note" aria-label="Note" autofocus><button>Add</button></form>
+  <form id="f" hidden><input id="t" placeholder="Write a note" aria-label="Note" autofocus><button>Add</button></form>
+  <p id="readonly" class="sh-note" style="margin:24px 0" hidden></p>
   <ul id="list"></ul>
 </main>
 <script>
   const notes = shed.db('notes');
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  shed.me().then(({ user, role }) => {
-    document.getElementById('who').textContent = user ? user.email + ' · ' + role : 'Viewing as a guest';
+  let me = { user: null, role: 'viewer', app: {} };
+
+  // Show people only what their role lets them do: viewers read, editors and owners write.
+  shed.me().then(async (m) => {
+    me = m;
+    document.getElementById('who').textContent = m.user ? m.user.email + ' · ' + m.role : 'Viewing as a guest';
+    const canEdit = await shed.can('edit');
+    document.getElementById('f').hidden = !canEdit;
+    const note = document.getElementById('readonly');
+    note.hidden = canEdit;
+    note.textContent = 'You can read these notes. To add your own, ask ' + (m.app.owner || 'the owner') + ' for edit access.';
   });
+
   notes.subscribe((records) => {
-    document.getElementById('list').innerHTML = records
-      .map((r) => '<li><span>' + esc(r.text) + '</span><small class="sh-mono">' + esc(r._meta.created_by || 'guest') + '</small></li>').join('');
+    document.getElementById('list').innerHTML = records.map((r) => '<li><span>' + esc(r.text) + '</span><span>' +
+      '<small class="sh-mono">' + esc(r._meta.created_by || 'guest') + '</small>' +
+      (me.user && (r._meta.created_by === me.user.email || me.role === 'owner') ? ' <button class="is-quiet is-small" data-del="' + esc(r.id) + '">Delete</button>' : '') +
+      '</span></li>').join('');
   });
+  document.getElementById('list').onclick = (e) => { const b = e.target.closest('[data-del]'); if (b) notes.remove(b.dataset.del); };
   document.getElementById('f').onsubmit = async (e) => {
     e.preventDefault();
     const t = document.getElementById('t');
