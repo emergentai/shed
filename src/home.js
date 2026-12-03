@@ -2,7 +2,8 @@
 import { esc, layout, cmd, server, REPO } from './pages.js';
 
 const CSS = `
-.home section { margin-top: 128px }
+.home section { margin-top: 128px; scroll-margin-top: 56px }
+html { scroll-behavior: smooth } @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
 .home h2.big { font-size: clamp(30px, 3.6vw, 46px); line-height: 1.02; font-stretch: 120%; letter-spacing: -.02em; max-width: 18ch }
 .home .kicker { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--mute); margin-bottom: 18px; display: block }
 .home .body { font-size: 18px; line-height: 1.5; color: var(--ink-2); max-width: 44ch }
