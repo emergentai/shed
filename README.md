@@ -110,3 +110,5 @@ Shed 0.1 hosts static front-ends plus the built-in database. There is no custom 
 ## License
 
 The server is **AGPL-3.0**: use it, change it, self-host it for your company, free. If you offer a modified Shed as a service to others, share your changes. See [LICENSE](LICENSE).
+
+The browser SDK in `sdk/` is **MIT** ([sdk/LICENSE](sdk/LICENSE)), so the apps you build on Shed are yours under any license you like. A commercial license for the server is available for companies that can't use AGPL.

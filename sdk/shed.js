@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT (see sdk/LICENSE). Apps that load this SDK do not inherit the server's AGPL.
 // Shed browser SDK. Every app can load it from /_shed/sdk.js:
 //
 //   <script src="/_shed/sdk.js"></script>
