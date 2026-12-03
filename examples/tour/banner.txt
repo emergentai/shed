@@ -1,1 +1,1 @@
-This banner changed with a single redeploy. Undo it with: npx shedcloud rollback tour 3
+Edit banner.txt and redeploy to change this line.
