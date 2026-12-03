@@ -223,7 +223,7 @@ export function home(cfg) {
 </div>
 
 <section class="gap" id="why">
-  <div><span class="kicker">Why Shed</span><h2 class="big">Clouds were built for millions of users. Most software has six.</h2></div>
+  <div><span class="kicker">Why Shed</span><h2 class="big">Small software shouldn’t need big infrastructure.</h2></div>
   <div>
     <table class="versus">
       <thead><tr><th><span class="sh-tape is-ghost">Big software needs</span></th><th><span class="sh-tape is-signal">Small software needs</span></th></tr></thead>
