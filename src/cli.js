@@ -21,6 +21,9 @@ Using a Shed
   shed rm <app> --yes
   shed whoami | logout
   shed mcp                              run as an MCP server for agents
+
+Start here: shed login, then shed init my-app, then shed deploy my-app.
+SDK reference (sign-in, roles, data, live updates): https://github.com/emergentai/shed/blob/main/docs/sdk.md
 `;
 
 function parse(argv) {

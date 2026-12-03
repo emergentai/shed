@@ -96,9 +96,9 @@ document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('clic
 
 // A terminal strip. Lines starting with "#" are comments.
 export function cmd(lines) {
-  const text = lines.filter((l) => !l.startsWith('#')).join('\n');
+  const text = lines.filter((l) => !l.startsWith('#')).map((l) => l.split('  #')[0].trimEnd()).join('\n');
   return `<pre class="sh-cmd" data-text="${esc(text)}"><button class="sh-copy" data-copy>Copy</button>${lines.map((l) => l.startsWith('#')
-    ? `<span class="c">${esc(l)}</span>` : l.startsWith('  ') ? esc(l) : `<span class="p">$ </span>${esc(l)}`).join('\n')}</pre>`;
+    ? `<span class="c">${esc(l)}</span>` : l.startsWith('  ') ? esc(l) : `<span class="p">$ </span>${esc(l.split('  #')[0].trimEnd())}${l.includes('  #') ? `<span class="c">  #${esc(l.split('  #')[1])}</span>` : ''}`).join('\n')}</pre>`;
 }
 
 export const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;

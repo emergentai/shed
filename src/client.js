@@ -89,6 +89,7 @@ export const STARTER = `<!DOCTYPE html>
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Notes</title>
+  <!-- Shed SDK: sign-in, shared data, live updates. Reference: https://github.com/emergentai/shed/blob/main/docs/sdk.md -->
   <script src="/_shed/sdk.js"></script>
   <!-- Optional: Shed's own look. Delete this line to start from a blank page. -->
   <link rel="stylesheet" href="/_shed/kit.css">
