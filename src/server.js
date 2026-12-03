@@ -128,6 +128,9 @@ export function createShed(opts = {}) {
     }
     if (p === '/logout' && req.method === 'POST') {
       store.deleteSession(cookies(req).shed_session);
+      // App sessions live on other origins, so their cookies can't be cleared from here.
+      // End them on the server instead; any browser still signed in to Shed gets a new one silently.
+      if (webUser) store.deleteSessionsFor(webUser.id, 'app');
       res.setHeader('Set-Cookie', cookie('shed_session', '', 0));
       return redirect(res, '/');
     }
