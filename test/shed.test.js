@@ -415,4 +415,6 @@ test('the docs renderer handles code blocks, tabs, callouts and front matter', a
   assert.match(doc.html, /<span>x\.json<\/span>/);
   assert.doesNotMatch(doc.html, /<\/script>/, 'code can never close a script');
   assert.match(doc.html, /class="callout is-warning"[\s\S]*Careful <b>now<\/b>/);
+  const html = render('```html\n<h1>What\'s on?</h1><p class="x">it\'s</p>\n```').html;
+  assert.match(html, /<span class="tk-tag">&lt;p<\/span> <span class="tk-a">class<\/span>=<span class="tk-s">&quot;x&quot;<\/span>/, 'apostrophes in text are not strings');
 });
