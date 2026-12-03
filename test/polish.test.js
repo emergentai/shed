@@ -56,6 +56,7 @@ async function webCookie(email) {
   return r.headers['set-cookie'][0].split(';')[0];
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 3000) => { for (const end = Date.now() + ms; Date.now() < end && !fn();) await sleep(20); return fn(); };
 
 test('favicon: every page links it, and the platform and app hosts serve it', async () => {
   const home = await req('GET', base, '/');
@@ -105,11 +106,12 @@ test('feedback: anyone can send it from the web form, and it reaches the admins'
   assert.equal(row.email, 'ann@example.com');
   assert.equal(row.page, '/pricing');
   assert.equal(row.via, 'web');
-  await sleep(50);
+  // Delivery happens after the response, so wait for it rather than for a fixed time.
+  assert.ok(await until(() => lastMail('ops@shed.test')?.subject?.includes('feedback')));
   const mail = lastMail('ops@shed.test');
   assert.match(mail.subject, /\[Shed feedback\] Something's wrong from ann@example.com/);
   assert.match(mail.text, /Deploy <b>hangs<\/b>/);
-  assert.ok(hooks.some((h) => h.text.startsWith('💬') && h.text.includes('Deploy')));
+  assert.ok(await until(() => hooks.some((h) => h.text.startsWith('💬') && h.text.includes('Deploy'))));
 
   // A bot that fills the hidden field is thanked, and nothing is kept.
   const n = shed.store.recentFeedback().length;
