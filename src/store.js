@@ -74,6 +74,7 @@ export function openStore(file) {
       return store.userById(s.user_id) || null;
     },
     deleteSession(t) { if (t) q('DELETE FROM sessions WHERE token_hash = ?').run(hash(t)); },
+    deleteSessionsFor(userId, kind) { q('DELETE FROM sessions WHERE user_id = ? AND kind = ?').run(userId, kind); },
 
     // ---- magic links, CLI device codes, app handoff codes (all single-use)
     createLoginToken(email, deviceCode = null) {

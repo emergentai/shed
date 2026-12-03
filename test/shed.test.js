@@ -118,6 +118,17 @@ test('app cookies are scoped to one app; handoff codes are single-use and app-bo
   assert.equal((await req('GET', loc.host, loc.pathname + loc.search)).status, 400, 'code already burned');
 });
 
+test('signing out of Shed also signs you out of every app', async () => {
+  const web = await webLogin('alice@acme.com');
+  const c = await appCookie('standup', web);
+  assert.equal((await req('GET', `standup.${base}`, '/', { headers: { cookie: c } })).status, 200);
+  assert.equal((await req('POST', base, '/logout', { headers: { cookie: web } })).status, 302);
+  const after = await req('GET', `standup.${base}`, '/', { headers: { cookie: c } });
+  assert.equal(after.status, 302, 'app session must end with the Shed session');
+  assert.match(after.headers.location, /_shed\/login/);
+  aliceWeb = await webLogin('alice@acme.com');
+});
+
 test('sharing: people, org and link access, with the right roles', async () => {
   const bobWeb = await webLogin('bob@acme.com');
   const eveWeb = await webLogin('eve@evil.com');
