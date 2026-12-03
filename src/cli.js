@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { loadConfig, saveConfig, request, deployDir, login, STARTER } from './client.js';
+import { loadConfig, saveConfig, request, deployDir, login, shareNote, STARTER } from './client.js';
 
 const HELP = `shed: a cloud for small software
 
@@ -114,6 +114,8 @@ export async function main(argv) {
       const a = await request('POST', `/api/apps/${slug}/share`, body);
       console.log(`${a.url}\n  access: ${access(a)}`);
       for (const m of a.members) console.log(`  ${m.email} (${m.role})`);
+      const added = members.filter((m) => m.role !== 'none').map((m) => m.email.trim().toLowerCase());
+      if (added.length) console.log('\n' + shareNote(a, added));
       return;
     }
     case 'rollback': {

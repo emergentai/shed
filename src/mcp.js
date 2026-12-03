@@ -3,7 +3,7 @@
 import readline from 'node:readline';
 import fs from 'node:fs';
 import path from 'node:path';
-import { request, deployDir, STARTER } from './client.js';
+import { request, deployDir, shareNote, STARTER } from './client.js';
 import { access } from './cli.js';
 
 const INSTRUCTIONS = `Shed hosts small web apps and shares them like a Google Doc.
@@ -40,7 +40,8 @@ async function callTool(name, a) {
     case 'shed_share': {
       const members = [...(a.add || []).map((m) => ({ email: m.email, role: m.role || 'editor' })), ...(a.remove || []).map((email) => ({ email, role: 'none' }))];
       const r = await request('POST', `/api/apps/${a.app}/share`, { members, org_role: a.org_role, public_role: a.public_role });
-      return `${r.url}\nAccess: ${access(r)}\n${r.members.map((m) => `${m.email} (${m.role})`).join('\n')}`;
+      const note = shareNote(r, (a.add || []).map((m) => String(m.email).trim().toLowerCase()));
+      return `${r.url}\nAccess: ${access(r)}\n${r.members.map((m) => `${m.email} (${m.role})`).join('\n')}${note ? '\n\n' + note + '\nTell the user this, or pass the message on if you can.' : ''}`;
     }
     case 'shed_list': {
       const { apps } = await request('GET', '/api/apps');
