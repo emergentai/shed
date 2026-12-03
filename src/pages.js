@@ -29,22 +29,12 @@ main { flex: 1 0 auto; width: 100% }
 .who form { margin: 0 }
 @media (max-width: 560px) { .who .sh-mono { display: none } }
 
-/* Home: the shelf of labelled small apps */
-.shelf { border-top: 2px solid var(--ink) }
-.shelf div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--hair) }
-.shelf .sh-mono { color: var(--mute); font-size: 13px; white-space: nowrap }
-.parts td:first-child { width: 64px; font-family: var(--mono); color: var(--mute); font-size: 13px; padding-top: 17px }
-.parts td:nth-child(2) { width: 150px; font-weight: 700; font-stretch: 110% }
-.parts td:last-child { width: 230px; font-family: var(--mono); font-size: 13px; color: var(--ink-2); padding-top: 17px }
-@media (max-width: 720px) { .parts td:last-child, .parts th:last-child { display: none } }
-@media (max-width: 600px) {
-  .parts thead, .section-head .sh-label { display: none }
-  .parts tr { display: grid; grid-template-columns: 34px 1fr; padding: 12px 0; border-bottom: 1px solid var(--hair) }
-  .parts tr:last-child { border-bottom: 0 }
-  .parts td { border: 0 !important; padding: 0 !important; width: auto !important }
-  .parts td:first-child { padding-top: 3px !important }
-  .parts td:nth-child(3) { grid-column: 2; margin-top: 4px; color: var(--ink-2) }
-}
+/* Home */
+.hero { max-width: 900px; padding: 40px 0 8px }
+.hero .lead { margin-top: 26px; max-width: 40ch }
+.parts td:first-child { width: 220px; font-weight: 700; font-stretch: 110% }
+@media (max-width: 600px) { .parts td { display: block; padding: 0 !important; border: 0 !important } .parts td:first-child { padding-top: 12px !important } .parts td:last-child { padding-bottom: 12px !important; color: var(--ink-2) } .parts tr { border-bottom: 1px solid var(--hair) } .parts tr:last-child { border: 0 } }
+
 
 /* Dashboard */
 .apps { table-layout: fixed }
@@ -78,8 +68,8 @@ ${opts.home ? '' : user ? `<div class="who"><span class="sh-mono sh-mute">${esc(
     : '<a class="sh-btn is-quiet is-small" href="/login" style="padding:8px 12px;font-size:14px">Sign in</a>'}
 </div></header>
 <main class="sh-frame page">${body}</main>
-<footer class="sh-foot"><div class="sh-frame"><span class="sh-label">Shed 0.2 — a cloud for small software</span>
-<span class="sh-label"><a href="${REPO}">Source</a> · AGPL-3.0</span></div></footer>
+<footer class="sh-foot"><div class="sh-frame"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
+<span class="sh-label">Shed 0.2 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
 <script>
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
   navigator.clipboard.writeText(b.parentElement.dataset.text).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1400); });
@@ -99,43 +89,26 @@ const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 
 export function home(cfg) {
   return layout('A cloud for small software', `
-<div class="split">
-  <div class="stack">
-    <h1>A cloud for small software.</h1>
-    <p class="lead">Your agent built a tool this morning. Shed gives it an address, sign-in, a database and a share button, so the six people who need it can use it by lunch.</p>
-    <div class="row" style="margin-top:26px"><a class="sh-btn" href="/login">Sign in</a><a class="sh-btn is-quiet" href="${REPO}">Read the source</a><span class="sh-mono sh-mute" style="font-size:13px">open source, AGPL-3.0, v0.2</span></div>
-  </div>
-  <div>
-    <div class="shelf" aria-label="Examples of small software">
-      <div><span class="sh-tape">Standup</span><span class="sh-mono">6 people · v14</span></div>
-      <div><span class="sh-tape">On-call rota</span><span class="sh-mono">4 people · v3</span></div>
-      <div><span class="sh-tape is-signal">Offsite vote</span><span class="sh-mono">31 people · v2</span></div>
-      <div><span class="sh-tape">Pricing calc</span><span class="sh-mono">12 people · v9</span></div>
-      <div><span class="sh-tape is-ghost">Retro board</span><span class="sh-mono">8 people · v1</span></div>
-    </div>
-    <p class="sh-mute" style="margin-top:12px;font-size:14px">Software with one to fifty users. Most of it never needed a cloud built for millions.</p>
-  </div>
+<div class="hero">
+  <h1>A cloud for small software.</h1>
+  <p class="lead">Deploy a folder your agent built, get a link, and share it like a doc. Sign-in, a database and live updates come with it.</p>
+  <div class="row" style="margin-top:28px"><a class="sh-btn" href="/login">Get started</a><a href="${REPO}" style="margin-left:10px">View source</a></div>
 </div>
 
 <section class="section split">
-  <div><h2>From folder to link</h2><p class="sh-mute" style="margin-top:10px">A folder with an <code>index.html</code> is an app. Deploy it, then share it the way you share a document.</p></div>
+  <div><h2>From folder to link</h2><p class="sh-mute" style="margin-top:10px">A folder with an <code>index.html</code> is an app.</p></div>
   ${cmd(['npx shedcloud login \\', '    --server ' + server(cfg), 'npx shedcloud deploy ./standup', 'npx shedcloud share standup --add sam@company.com'])}
 </section>
 
 <section class="section">
-  <div class="section-head"><h2>What every app gets</h2><span class="sh-label">No backend to write</span></div>
-  <table class="sh-ledger parts">
-    <thead><tr><th>No.</th><th>Part</th><th>What it does</th><th>In your code</th></tr></thead>
-    <tbody>
-      <tr><td>01</td><td>Address</td><td>Its own subdomain and origin, so one app can never read another's sessions or data.</td><td>standup.${esc(cfg.baseHost)}</td></tr>
-      <tr><td>02</td><td>Sign-in</td><td>Email links, no passwords. The app is told who is using it.</td><td>shed.me()</td></tr>
-      <tr><td>03</td><td>Sharing</td><td>Add people as viewer, editor or owner. Open it to your company, or to anyone with the link.</td><td>shed share</td></tr>
-      <tr><td>04</td><td>Data</td><td>A shared store per app. Editors write, viewers read, every record knows who wrote it.</td><td>shed.db('notes').add()</td></tr>
-      <tr><td>05</td><td>Live</td><td>Every open tab updates the moment anyone changes something.</td><td>.subscribe(render)</td></tr>
-      <tr><td>06</td><td>Versions</td><td>Every deploy is kept. Rolling back takes a second and keeps the data.</td><td>shed rollback</td></tr>
-      <tr><td>07</td><td>Agents</td><td>An MCP server, so the agent that wrote the app can ship and share it.</td><td>shed mcp</td></tr>
-    </tbody>
-  </table>
+  <h2 style="margin-bottom:18px">What every app gets</h2>
+  <table class="sh-ledger parts"><tbody>
+    <tr><td>Its own address</td><td>A subdomain per app, isolated from every other app.</td></tr>
+    <tr><td>Sign-in</td><td>Email links, no passwords. The app knows who is using it.</td></tr>
+    <tr><td>Sharing</td><td>Viewer, editor or owner, per person, for your company, or for anyone with the link.</td></tr>
+    <tr><td>Data</td><td>A shared store with live updates in every open tab.</td></tr>
+    <tr><td>Versions</td><td>Every deploy is kept. Roll back in a second.</td></tr>
+  </tbody></table>
 </section>`);
 }
 
