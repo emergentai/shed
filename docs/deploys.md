@@ -59,7 +59,7 @@ Names are 1 to 40 lowercase letters, digits or dashes, and can't start or end wi
 
 ## Versions and rollback
 
-Every deploy is kept. See them with `info`:
+Shed keeps your last 20 deploys and deletes older ones. See them with `info`:
 
 ```sh
 $ npx shedcloud info standup

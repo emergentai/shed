@@ -74,6 +74,10 @@ export function openStore(file) {
       return store.userById(s.user_id) || null;
     },
     deleteSession(t) { if (t) q('DELETE FROM sessions WHERE token_hash = ?').run(hash(t)); },
+    purgeExpired() {
+      const t = now();
+      for (const table of ['sessions', 'login_tokens', 'devices', 'app_codes']) q(`DELETE FROM ${table} WHERE expires_at < ?`).run(t);
+    },
     deleteSessionsFor(userId, kind) { q('DELETE FROM sessions WHERE user_id = ? AND kind = ?').run(userId, kind); },
 
     // ---- magic links, CLI device codes, app handoff codes (all single-use)
@@ -140,6 +144,7 @@ export function openStore(file) {
       return v;
     },
     setCurrentVersion(slug, v) { q('UPDATE apps SET current_version = ?, updated_at = ? WHERE slug = ?').run(v, now(), slug); },
+    deleteVersion(slug, v) { q('DELETE FROM versions WHERE app_slug = ? AND version = ?').run(slug, v); },
     versions(slug) { return q('SELECT * FROM versions WHERE app_slug = ? ORDER BY version DESC').all(slug); },
     isMemberAnywhere(email) { return !!q('SELECT 1 FROM members WHERE email = ? LIMIT 1').get(email); },
     members(slug) { return q('SELECT email, role FROM members WHERE app_slug = ? ORDER BY email').all(slug); },
@@ -184,6 +189,7 @@ export function openStore(file) {
     deleteRecord(slug, collection, id) {
       return q('DELETE FROM records WHERE app_slug = ? AND collection = ? AND id = ?').run(slug, collection, id).changes === 1;
     },
+    dataBytes(slug) { return q('SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM records WHERE app_slug = ?').get(slug).n; },
     countRecords(slug) { return q('SELECT COUNT(*) AS n FROM records WHERE app_slug = ?').get(slug).n; },
   };
   return store;

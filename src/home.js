@@ -243,7 +243,7 @@ export function home(cfg) {
   <div class="steps">
     <div><div class="n">01</div><h3>Build</h3><p>With Claude Code, Cursor, or by hand. A folder with an <code>index.html</code> is an app.</p>
       <div class="art"><span class="sh-tape is-ghost">index.html</span></div></div>
-    <div><div class="n">02</div><h3>Deploy</h3><p>One command gives it its own address. Every deploy is a version you can roll back.</p>
+    <div><div class="n">02</div><h3>Deploy</h3><p>One command gives it its own address. Every deploy is a version you can roll back to.</p>
       <div class="art"><code>npx shedcloud deploy</code></div></div>
     <div><div class="n">03</div><h3>Share</h3><p>Add people, your whole company, or anyone with the link. They sign in with their email.</p>
       <div class="art"><span class="sh-tape is-signal">sam@example.com · can edit</span></div></div>
@@ -265,7 +265,7 @@ ${shelf()}
       <tr><td>03</td><td>Sharing</td><td>Viewer, editor or owner, per person, for your company, or for anyone with the link.</td><td><code>shed share</code></td></tr>
       <tr><td>04</td><td>Data</td><td>A shared store per app. Editors write, viewers read.</td><td><code>shed.db('notes').add()</code></td></tr>
       <tr><td>05</td><td>Live</td><td>Every open tab updates the moment anyone changes something.</td><td><code>.subscribe(render)</code></td></tr>
-      <tr><td>06</td><td>Versions</td><td>Every deploy is kept. Rolling back takes a second and keeps the data.</td><td><code>shed rollback</code></td></tr>
+      <tr><td>06</td><td>Versions</td><td>The last 20 deploys are kept. Rolling back takes a second and keeps the data.</td><td><code>shed rollback</code></td></tr>
       <tr><td>07</td><td>Agents</td><td>An MCP server, so the agent that wrote the app can ship and share it.</td><td><code>shed mcp</code></td></tr>
     </tbody>
   </table>
