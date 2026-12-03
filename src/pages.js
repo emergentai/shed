@@ -27,6 +27,7 @@ main { flex: 1 0 auto; width: 100% }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 18px }
 .who { display: flex; align-items: center; gap: 14px }
 .who form { margin: 0 }
+.device-code { font-size: 34px; font-weight: 600; letter-spacing: .12em; margin: 18px 0 6px; padding: 14px 18px; border: 2px solid var(--ink); display: inline-block }
 .form-error { margin: 0; padding: 12px 14px; border-left: 3px solid var(--signal); background: var(--paper-2); font-weight: 600 }
 .top-nav { display: flex; gap: 26px; margin-left: auto; margin-right: 22px; font: 500 14px/1 var(--sans) } .top-nav a { text-decoration: none } .top-nav a:hover { text-decoration: underline; background: none; color: inherit }
 @media (max-width: 860px) { .top-nav { display: none } }
@@ -128,12 +129,13 @@ export function sent(email, devLink) {
 </div>`);
 }
 
-export function confirm(token, next, row) {
+export function confirm(token, next, row, code = null) {
   const device = !!row.device_code;
   return layout('Confirm sign-in', `
 <div class="narrow">
   <h1 class="h-msg">${device ? 'Approve this terminal?' : 'One more click.'}</h1>
-  <p class="lead">${device ? `A terminal asked to sign in as <b>${esc(row.email)}</b>. Approve it only if you just ran <code>shed login</code> yourself.` : `Continue as <b>${esc(row.email)}</b>.`}</p>
+  <p class="lead">${device ? `A terminal asked to sign in as <b>${esc(row.email)}</b>. Approve it only if you just ran <code>shed login</code> yourself and your terminal shows this code:` : `Continue as <b>${esc(row.email)}</b>.`}</p>
+  ${code ? `<p class="device-code sh-mono" aria-label="Code ${esc(code.split('').join(' '))}">${esc(code)}</p><p class="sh-mute" style="font-size:14px">Different code, or you didn't run it? Choose Not me.</p>` : ''}
   <form method="post" action="/login/verify" style="margin-top:28px"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="next" value="${esc(next)}">
     <div class="row"><button>${device ? 'Approve terminal' : 'Sign in'}</button>${device ? '<a class="sh-btn is-quiet" href="/">Not me</a>' : ''}</div>
   </form>

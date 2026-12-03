@@ -52,11 +52,13 @@ async function webLogin(email) {
 }
 
 async function cliToken(email) {
-  const { device_code } = (await req('POST', base, '/api/cli/login', { body: { email } })).json();
+  const { device_code, user_code } = (await req('POST', base, '/api/cli/login', { body: { email } })).json();
+  assert.match(user_code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
   assert.equal((await req('POST', base, '/api/cli/poll', { body: { device_code } })).json().status, 'pending');
   const link = lastLink(email);
   const confirm = await req('GET', base, link.pathname + link.search);
   assert.match(confirm.text, /Approve terminal/);
+  assert.ok(confirm.text.includes(user_code), 'approval page shows the same code as the terminal');
   await req('POST', base, '/login/verify', { headers: FORM, body: form({ token: link.searchParams.get('token') }) });
   const poll = (await req('POST', base, '/api/cli/poll', { body: { device_code } })).json();
   assert.equal(poll.status, 'approved');
