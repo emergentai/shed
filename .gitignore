@@ -4,3 +4,4 @@ shed-data/
 *.db-wal
 *.db-shm
 .DS_Store
+sims/runs/

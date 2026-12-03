@@ -24,7 +24,8 @@
   "scripts": {
     "start": "node bin/shed.js serve",
     "dev": "node bin/shed.js serve --dev",
-    "test": "node --no-warnings --test test/*.test.js"
+    "test": "node --no-warnings --test test/*.test.js",
+    "sims": "sims run --config sims/sims.config.mjs"
   },
   "keywords": [
     "hosting",
@@ -36,7 +37,6 @@
     "self-hosted"
   ],
   "license": "AGPL-3.0-only",
-  "dependencies": {},
   "repository": {
     "type": "git",
     "url": "git+https://github.com/emergentai/shed.git"
@@ -44,5 +44,8 @@
   "homepage": "https://github.com/emergentai/shed#readme",
   "bugs": {
     "url": "https://github.com/emergentai/shed/issues"
+  },
+  "devDependencies": {
+    "@emergentai/sims": "github:emergentai/sims"
   }
 }
