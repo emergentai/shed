@@ -15,7 +15,7 @@ Using a Shed
   shed deploy [folder] [--name app]     deploy a folder with an index.html
   shed ls                               apps you can open
   shed info <app>                       sharing, versions, data
-  shed share <app> [--add email[:viewer|editor|owner]] [--remove email]
+  shed share <app> [--add email[:viewer|editor|owner]] [--remove email]   (people added without a role can view)
                    [--org none|viewer|editor] [--public none|viewer|editor]
   shed rollback <app> <version>
   shed rm <app> --yes
@@ -105,7 +105,7 @@ export async function main(argv) {
     case 'share': {
       const slug = need(rest[0], 'app');
       const members = [
-        ...(args.add || []).map((s) => { const [email, role = 'editor'] = String(s).split(':'); return { email, role }; }),
+        ...(args.add || []).map((s) => { const [email, role = 'viewer'] = String(s).split(':'); return { email, role }; }),
         ...(args.remove || []).map((email) => ({ email, role: 'none' })),
       ];
       const body = { members };

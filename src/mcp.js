@@ -21,7 +21,7 @@ const TOOLS = [
   { name: 'shed_share', description: 'Change who can open an app: add or remove people, or open it to the org or to anyone with the link.',
     inputSchema: { type: 'object', properties: {
       app: { type: 'string' },
-      add: { type: 'array', items: { type: 'object', properties: { email: { type: 'string' }, role: { type: 'string', enum: ['viewer', 'editor', 'owner'] } }, required: ['email'] } },
+      add: { type: 'array', items: { type: 'object', properties: { email: { type: 'string' }, role: { type: 'string', enum: ['viewer', 'editor', 'owner'], description: 'Defaults to viewer. Use editor only for people who should change the data.' } }, required: ['email'] } },
       remove: { type: 'array', items: { type: 'string' } },
       org_role: { type: 'string', enum: ['none', 'viewer', 'editor'] },
       public_role: { type: 'string', enum: ['none', 'viewer', 'editor'] },
@@ -38,7 +38,7 @@ async function callTool(name, a) {
       return `Deployed ${r.slug} v${r.version}: ${r.url}\nAccess: ${access(r)}. Use shed_share to add people.`;
     }
     case 'shed_share': {
-      const members = [...(a.add || []).map((m) => ({ email: m.email, role: m.role || 'editor' })), ...(a.remove || []).map((email) => ({ email, role: 'none' }))];
+      const members = [...(a.add || []).map((m) => ({ email: m.email, role: m.role || 'viewer' })), ...(a.remove || []).map((email) => ({ email, role: 'none' }))];
       const r = await request('POST', `/api/apps/${a.app}/share`, { members, org_role: a.org_role, public_role: a.public_role });
       const note = shareNote(r, (a.add || []).map((m) => String(m.email).trim().toLowerCase()));
       return `${r.url}\nAccess: ${access(r)}\n${r.members.map((m) => `${m.email} (${m.role})`).join('\n')}${note ? '\n\n' + note + '\nTell the user this, or pass the message on if you can.' : ''}`;

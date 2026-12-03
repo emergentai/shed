@@ -27,6 +27,7 @@ main { flex: 1 0 auto; width: 100% }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 18px }
 .who { display: flex; align-items: center; gap: 14px }
 .who form { margin: 0 }
+.linkish { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 3px } .linkish:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px }
 .device-code { font-size: 34px; font-weight: 600; letter-spacing: .12em; margin: 18px 0 6px; padding: 14px 18px; border: 2px solid var(--ink); display: inline-block }
 .form-error { margin: 0; padding: 12px 14px; border-left: 3px solid var(--signal); background: var(--paper-2); font-weight: 600 }
 .top-nav { display: flex; gap: 26px; margin-left: auto; margin-right: 22px; font: 500 14px/1 var(--sans) } .top-nav a { text-decoration: none } .top-nav a:hover { text-decoration: underline; background: none; color: inherit }
@@ -211,11 +212,11 @@ async function fillDrawer(slug) {
   cell.innerHTML = '<div class="split is-even" style="padding-top:14px"><div><div class="sh-label" style="margin-bottom:6px">People</div><div class="people">' +
     '<div><span class="sh-mono">' + esc(a.owner) + '</span><span class="sh-label">Creator</span></div>' +
     a.members.map((m) => '<div><span class="sh-mono">' + esc(m.email) + '</span>' + sel(m.role, roles, 'data-member="' + esc(m.email) + '" aria-label="Role for ' + esc(m.email) + '"') + '</div>').join('') + '</div>' +
-    '<form class="add" data-act="add" style="margin-top:14px"><input type="email" name="email" placeholder="name@company.com" required aria-label="Email to add">' + sel('editor', roles.slice(0, 3), 'name="role" aria-label="Role"') + '<button>Add</button></form></div>' +
+    '<form class="add" data-act="add" style="margin-top:14px"><input type="email" name="email" placeholder="name@company.com" required aria-label="Email to add">' + sel('viewer', roles.slice(0, 3), 'name="role" aria-label="Role"') + '<button>Add</button></form></div>' +
     '<div><div class="sh-label" style="margin-bottom:6px">Wider access</div><div class="access-grid">' +
     (ORG ? '<label>Everyone at ' + esc(ORG) + sel(a.org_role, grants, 'data-k="org_role"') + '</label>' : '') +
     '<label>Anyone with the link' + sel(a.public_role, grants, 'data-k="public_role"') + '</label></div>' +
-    '<p class="sh-mute" style="font-size:14px;margin-top:14px">' + a.records + ' records · <a href="' + esc(a.url) + '">open app</a></p>' +
+    '<p class="sh-mute" style="font-size:14px;margin-top:14px">' + a.records + ' records · <a href="' + esc(a.url) + '">open app</a> · <button class="linkish" data-copy-link="' + esc(a.url) + '">Copy link</button></p>' +
     '<div class="sh-label" style="margin:22px 0 6px">Versions</div><div class="people versions">' +
     a.versions.slice(0, 6).map((v) => '<div><span class="sh-mono">v' + v.version + ' <span class="sh-mute">' + ago(v.created_at) + ' · ' + esc(v.created_by) + '</span></span>' +
       (v.version === a.version ? '<span class="sh-tape is-signal">Live</span>' : '<button class="is-quiet is-small" data-restore="' + v.version + '">Restore</button>') + '</div>').join('') + '</div>' +
@@ -224,6 +225,8 @@ async function fillDrawer(slug) {
 }
 const share = async (slug, body) => { try { await api('/api/apps/' + slug + '/share', body); } catch (err) { alert(err.message); } await load(); };
 document.addEventListener('click', async (e) => {
+  const c = e.target.closest('[data-copy-link]');
+  if (c) { await navigator.clipboard.writeText(c.dataset.copyLink); c.textContent = 'Copied'; setTimeout(() => (c.textContent = 'Copy link'), 1400); return; }
   const r = e.target.closest('[data-restore]');
   if (r) {
     r.disabled = true; r.textContent = 'Restoring…';
