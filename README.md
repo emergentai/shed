@@ -102,12 +102,25 @@ The MCP server exposes `shed_deploy`, `shed_share`, `shed_list`, `shed_info` and
 
 ## How it works
 
-```
-                 shed.example.com                     standup.shed.example.com
-  browser ──▶  platform: login, dashboard, API  ──▶   app origin: files, /_shed/db, /_shed/events
-                       │  one-time code handoff  ▲            │
-                       └─────────────────────────┘            ▼
-                                 one process, one SQLite file, one folder of versions
+```mermaid
+flowchart LR
+    browser(["Browser"])
+    cli(["shed CLI or MCP"])
+    subgraph proc ["One Node process"]
+        direction TB
+        platform["<b>Platform</b><br/>shed.example.com<br/><small>sign-in, dashboard, API</small>"]
+        app["<b>App origin</b><br/>standup.shed.example.com<br/><small>files, /_shed/db, /_shed/events</small>"]
+        platform -- "one-time code<br/><small>single-use, 60 s, app-bound</small>" --> app
+    end
+    db[("<b>One SQLite file</b><br/><small>users, sessions, sharing, app data</small>")]
+    versions[("<b>One folder of versions</b><br/><small>data/apps/&lt;app&gt;/v&lt;n&gt;</small>")]
+    browser --> platform
+    browser --> app
+    cli -- "deploy, share" --> platform
+    platform --> db
+    app --> db
+    platform -- "writes deploys" --> versions
+    app -- "serves files" --> versions
 ```
 
 - **One process, one file.** Metadata, sessions and app data live in SQLite (`node:sqlite`), and deploys are folders under `data/apps/<app>/v<n>`. Back it up with `cp`.
@@ -126,7 +139,7 @@ docker run -p 8080:8080 -v shed-data:/data \
   $(docker build -q .)
 ```
 
-Point `shed.example.com` and `*.shed.example.com` at it, and terminate TLS with a wildcard certificate. [`deploy/docker-compose.yml`](deploy/docker-compose.yml) does that with Caddy, and [deploy/FLY.md](deploy/FLY.md) runs Shed on Fly.io for about $3–4 a month, with DNS, certificates and backups.
+Point `shed.example.com` and `*.shed.example.com` at it, and terminate TLS with a wildcard certificate in front of it. Shed keeps everything in the `/data` volume.
 
 | Setting | Flag | Env |
 |---|---|---|
