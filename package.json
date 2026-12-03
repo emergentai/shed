@@ -15,6 +15,7 @@
     "bin",
     "src",
     "sdk",
+    "site",
     "docs/*.md",
     "LICENSE",
     "README.md"

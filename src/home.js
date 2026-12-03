@@ -89,6 +89,35 @@ html { scroll-behavior: smooth } @media (prefers-reduced-motion: reduce) { html 
 .run h3 { font-size: 24px; font-stretch: 115% } .run p { color: var(--ink-2); margin: 10px 0 18px }
 @media (max-width: 860px) { .run { grid-template-columns: minmax(0, 1fr) } }
 
+/* Demo shelf */
+.shelf-head { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 56px; align-items: end }
+.shelf-head .body { margin: 0 }
+.shelf-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 56px 32px; margin-top: 44px; padding-top: 32px; border-top: 2px solid var(--ink) }
+.exhibit { grid-column: span 6; display: flex; flex-direction: column; color: inherit; text-decoration: none }
+.exhibit.is-7 { grid-column: span 7 } .exhibit.is-5 { grid-column: span 5 }
+.exhibit:hover { background: none; color: inherit }
+.exhibit .frame { border: 1.5px solid var(--ink); background: var(--paper); transition: transform .18s ease, box-shadow .18s ease }
+.exhibit .bar { display: flex; align-items: center; gap: 12px; padding: 9px 12px; background: var(--ink); color: var(--paper); font: 500 12px/1 var(--mono) }
+.exhibit .bar .no { color: var(--signal); font-weight: 600 }
+.exhibit .bar .url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85 }
+.exhibit .bar .go { text-transform: uppercase; letter-spacing: .1em; font-size: 11px }
+.exhibit .shot { position: relative; height: clamp(250px, 29vw, 400px); overflow: hidden; background: var(--paper-2) }
+.exhibit .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--pos, 50% 0); transition: transform .5s cubic-bezier(.2,.8,.2,1) }
+.exhibit .cap { padding-top: 18px }
+.exhibit .cap-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap }
+.exhibit h3 { font-size: 26px; font-stretch: 118%; letter-spacing: -.01em; margin: 0 }
+.exhibit .cap p { color: var(--ink-2); margin: 8px 0 0; max-width: 52ch }
+.exhibit .style { font: 400 12.5px/1.4 var(--mono); color: var(--mute) }
+.exhibit:hover .frame, .exhibit:focus-visible .frame { transform: translate(-5px, -5px); box-shadow: 5px 5px 0 var(--ink) }
+.exhibit:hover .bar .go, .exhibit:focus-visible .bar .go { color: var(--signal) }
+.exhibit:hover .shot img { transform: scale(1.025) }
+.exhibit:focus-visible { outline: none } .exhibit:focus-visible .frame { outline: 2px solid var(--signal); outline-offset: 3px }
+.shelf-foot { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; margin-top: 56px; padding: 20px 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink) }
+.shelf-foot p { margin: 0; color: var(--ink-2); max-width: 62ch }
+@media (prefers-reduced-motion: reduce) { .exhibit .frame, .exhibit .shot img { transition: none } .exhibit:hover .shot img { transform: none } }
+@media (max-width: 920px) { .shelf-head { grid-template-columns: minmax(0, 1fr); gap: 18px } .shelf-grid { grid-template-columns: minmax(0, 1fr) } .exhibit, .exhibit.is-7, .exhibit.is-5 { grid-column: auto } .exhibit .shot { height: auto; aspect-ratio: 16 / 10 } .shelf-grid { gap: 48px } }
+@media (max-width: 600px) { .exhibit h3 { font-size: 22px } .exhibit .bar .go { display: none } }
+
 /* Closing band */
 .band { background: var(--ink); color: var(--paper); margin-top: 140px; padding: 92px 0 100px }
 .band h2 { color: var(--paper); font-size: clamp(40px, 6.4vw, 92px); line-height: .92; font-stretch: 125%; letter-spacing: -.025em; max-width: 12ch }
@@ -126,6 +155,56 @@ function demo(cfg) {
 </div>`;
 }
 
+// The demo shelf: live apps hosted on Shed Cloud, each one index.html showing off one part of Shed.
+const DEMO_HOST = 'shed.emergentai.ca';
+const DEMOS = [
+  { slug: 'pulse', name: 'Pulse', shows: 'Live updates', style: 'Glass & aurora', size: 7,
+    pitch: 'A poll the whole team answers from their phones. Results move on every screen as votes land, one vote per person.',
+    alt: 'Pulse: a live poll asking where the Q1 offsite should be, with vote bars for each answer' },
+  { slug: 'lunch', name: 'Friday lunch run', shows: 'Sign-in', style: 'Neo-brutalism', size: 5, pos: '0 0',
+    pitch: 'Replaces the "reply with your order" thread. No name field: Shed already knows who ordered what.',
+    alt: 'Lunch run: a menu of dishes and a live table of who ordered what' },
+  { slug: 'golive', name: 'Go / No-go', shows: 'Roles', style: 'Mission control', size: 5, pos: '0 0',
+    pitch: 'Six teams call GO or NO-GO on a launch. Viewers watch, editors vote, and only the owner can press LAUNCH.',
+    alt: 'Go / No-go: six team tiles, four at GO, one NO-GO, one waiting' },
+  { slug: 'gear', name: 'The gear shelf', shows: 'Audit trail', style: 'Soft bento', size: 7,
+    pitch: 'Borrow and return the team camera, mic or test phone. Every hand-off is signed, so "who had it last?" has an answer.',
+    alt: 'Gear shelf: counts of items out and overdue above a grid of equipment cards' },
+  { slug: 'retro', name: 'Sprint retro', shows: 'Built by an agent', style: 'Tactile paper', size: 6, pos: '0 0',
+    pitch: 'Blind writing, a shared timer and dot voting. Claude Code wrote it from one sentence, then deployed and shared it through MCP.',
+    alt: 'Sprint retro: sticky notes in three columns under the prompt that created the board' },
+  { slug: 'styles', name: 'Style lab', shows: 'Your design', style: 'Eight styles, one app', size: 6,
+    pitch: 'One working kudos app in eight looks. Switch live, or present and have every viewer follow your style changes.',
+    alt: 'Style lab: a kudos wall in a soft claymorphism style with a style switcher dock' },
+];
+
+function shelf() {
+  const card = (d, i) => `<a class="exhibit is-${d.size}" href="https://${d.slug}.${DEMO_HOST}/" target="_blank" rel="noopener" aria-label="${esc(d.name)}: open the live demo in a new tab">
+      <div class="frame">
+        <div class="bar" aria-hidden="true"><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="url">${d.slug}.${DEMO_HOST}</span><span class="go">Open ↗</span></div>
+        <div class="shot"><img src="/_shed/demos/${d.slug}.jpg" alt="${esc(d.alt)}" width="1280" height="800" loading="lazy" decoding="async"${d.pos ? ` style="--pos:${d.pos}"` : ''}></div>
+      </div>
+      <div class="cap">
+        <div class="cap-top"><h3>${esc(d.name)}</h3><span class="sh-tape is-signal">${esc(d.shows)}</span></div>
+        <p>${esc(d.pitch)}</p>
+        <p class="style">Style: ${esc(d.style)}</p>
+      </div>
+    </a>`;
+  return `<section class="shelf" id="demos">
+  <div class="shelf-head">
+    <div><span class="kicker">Demos</span><h2 class="big">Six apps on the shelf. Each one is a single file.</h2></div>
+    <p class="body">Real tools a team would use this week, running on Shed right now. Each is one <code>index.html</code> deployed with one command, and each shows off one thing Shed does for it, in a look of its own.</p>
+  </div>
+  <div class="shelf-grid">
+    ${DEMOS.map(card).join('\n    ')}
+  </div>
+  <div class="shelf-foot">
+    <p>Every demo has a <b>How this works</b> panel: the few lines of code behind it, your role, and a live feed of every change. Open one in two windows and watch them talk.</p>
+    <a class="sh-btn is-quiet" href="#start">Make your own</a>
+  </div>
+</section>`;
+}
+
 export function home(cfg) {
   const body = `
 <div class="home">
@@ -134,7 +213,7 @@ export function home(cfg) {
   <div class="hero-grid">
     <div>
       <p class="lead">Your team builds tools with agents every week. Shed is where they live: one command gives a folder an address, sign-in, a database and a share button.</p>
-      <div class="ctas"><a class="sh-btn" href="#start">Deploy your first app</a><a href="${REPO}">View on GitHub</a></div>
+      <div class="ctas"><a class="sh-btn" href="#start">Deploy your first app</a><a href="#demos">See the demos</a><a href="${REPO}">View on GitHub</a></div>
       <p class="note">Open source · Self-host with Docker · Works with any agent</p>
     </div>
     ${demo(cfg)}
@@ -172,6 +251,8 @@ export function home(cfg) {
   <div style="margin-top:36px;max-width:720px">${cmd(['npx shedcloud login --server ' + server(cfg), 'npx shedcloud init my-app       # a starter app to edit', 'npx shedcloud deploy my-app', 'npx shedcloud share my-app --add sam@example.com'])}
     <p class="sh-mute" style="margin-top:14px">Building it yourself? The <a href="/docs/sdk">SDK reference</a> covers sign-in, roles, data and live updates.</p></div>
 </section>
+
+${shelf()}
 
 <section>
   <div class="section-head"><h2>What every app gets</h2><span class="sh-label">No backend to write</span></div>
@@ -239,6 +320,6 @@ export function home(cfg) {
     after: band,
     description: 'Shed hosts the small tools your team builds with agents: one command gives a folder an address, sign-in, a database and a share button.',
     head: `<style>${CSS}</style>`,
-    nav: [['#start', 'How it works'], ['#agents', 'Agents'], ['#security', 'Security'], ['#self-host', 'Self-host'], ['/docs', 'Docs'], [REPO, 'GitHub']],
+    nav: [['#start', 'How it works'], ['#demos', 'Demos'], ['#agents', 'Agents'], ['#security', 'Security'], ['#self-host', 'Self-host'], ['/docs', 'Docs'], [REPO, 'GitHub']],
   });
 }
