@@ -69,11 +69,26 @@ export function shareWarnings(app, { publicRole, owners = [], orgDomain } = {}) 
   return w.map((x) => 'Warning: ' + x).join('\n');
 }
 
-// Shed never emails people it shares with, so say so and hand over a message to send.
-export function shareNote(app, addedEmails) {
-  if (!addedEmails.length) return '';
-  return `Shed doesn't email anyone. Send ${addedEmails.length === 1 ? 'them' : 'each of them'} this:\n` +
-    `  I've shared "${app.name}" with you: ${app.url}  (sign in with the email address I used: ${addedEmails.join(', ')})`;
+// After a share: who got an invite email, and a message to send everyone else, one per person.
+export function shareNote(app, addedEmails, { inviteHint = 'add --invite and it will' } = {}) {
+  const invited = new Set(app.invited || []);
+  const lines = [];
+  if (invited.size) lines.push(`Emailed an invite to ${[...invited].join(', ')}. Its link signs them in and opens the app.`);
+  for (const [e, l] of Object.entries(app.dev_invite_links || {})) lines.push(`  (dev server, no email: ${e}'s invite link is ${l})`);
+  if (app.invite_failed?.length) lines.push(`Couldn't email ${app.invite_failed.join(', ')}: this server can't send email.`);
+  const rest = addedEmails.filter((e) => !invited.has(e));
+  if (rest.length) {
+    lines.push(`${app.invited ? '' : `Shed hasn't emailed ${rest.length === 1 ? 'them' : 'anyone'} (${inviteHint}). `}Send ${rest.length === 1 ? 'them this' : 'each person their own message'}:`);
+    for (const e of rest) lines.push(`  ${rest.length > 1 ? e + ': ' : ''}I've shared "${app.name}" with you: ${app.url}  (sign in with ${e})`);
+  }
+  return lines.join('\n');
+}
+
+// For link sharing ("anyone signed in with the link"): a message for the person to post to their team.
+export function teamNote(app) {
+  if (!app.signin_role || app.signin_role === 'none') return '';
+  const can = app.signin_role === 'editor' ? 'view and edit' : 'view';
+  return `Send your team this:\n  I've put "${app.name}" on Shed: ${app.url}\n  Open it and sign in with your ${app.signin_domain ? '@' + app.signin_domain + ' ' : ''}email address to ${can} it.`;
 }
 
 // The address git already knows for this person, offered as the default at the email prompt.

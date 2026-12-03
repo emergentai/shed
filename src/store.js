@@ -48,6 +48,8 @@ export function openStore(file) {
   // Added in 0.3: access for anyone signed in who has the link, and per-collection write rules.
   if (!hasCol('apps', 'signin_role')) db.exec("ALTER TABLE apps ADD COLUMN signin_role TEXT NOT NULL DEFAULT 'none'");
   if (!hasCol('apps', 'rules')) db.exec('ALTER TABLE apps ADD COLUMN rules TEXT');
+  // Added in 0.4: limit signed-in link access to one email domain ("anyone at startup.com").
+  if (!hasCol('apps', 'signin_domain')) db.exec('ALTER TABLE apps ADD COLUMN signin_domain TEXT');
   const q = (sql) => db.prepare(sql);
   const now = () => Date.now();
 
@@ -89,9 +91,9 @@ export function openStore(file) {
     deleteSessionsFor(userId, kind) { q('DELETE FROM sessions WHERE user_id = ? AND kind = ?').run(userId, kind); },
 
     // ---- magic links, CLI device codes, app handoff codes (all single-use)
-    createLoginToken(email, deviceCode = null) {
+    createLoginToken(email, deviceCode = null, ttlMs = 15 * 60e3) {
       const t = token();
-      q('INSERT INTO login_tokens VALUES (?, ?, ?, ?)').run(hash(t), email, deviceCode, now() + 15 * 60e3);
+      q('INSERT INTO login_tokens VALUES (?, ?, ?, ?)').run(hash(t), email, deviceCode, now() + ttlMs);
       return t;
     },
     peekLoginToken(t) {
@@ -166,7 +168,8 @@ export function openStore(file) {
       else q('INSERT INTO members VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role').run(slug, email, role);
     },
     setRules(slug, rules) { q('UPDATE apps SET rules = ? WHERE slug = ?').run(rules ? JSON.stringify(rules) : null, slug); },
-    setAccess(slug, { org_role, public_role, signin_role }) {
+    setAccess(slug, { org_role, public_role, signin_role, signin_domain }) {
+      if (signin_domain !== undefined) q('UPDATE apps SET signin_domain = ? WHERE slug = ?').run(signin_domain || null, slug);
       if (signin_role) q('UPDATE apps SET signin_role = ? WHERE slug = ?').run(signin_role, slug);
       if (org_role) q('UPDATE apps SET org_role = ? WHERE slug = ?').run(org_role, slug);
       if (public_role) q('UPDATE apps SET public_role = ? WHERE slug = ?').run(public_role, slug);
@@ -182,7 +185,7 @@ export function openStore(file) {
       const m = q('SELECT role FROM members WHERE app_slug = ? AND email = ?').get(app.slug, user.email);
       if (m) up(m.role);
       if (orgDomain && user.email.endsWith('@' + orgDomain)) up(app.org_role);
-      up(app.signin_role || 'none');
+      if (signinAllows(app, user.email)) up(app.signin_role || 'none');
       return best;
     },
 
@@ -210,6 +213,9 @@ export function openStore(file) {
   };
   return store;
 }
+
+// Signed-in link access, optionally only for one email domain.
+export const signinAllows = (app, email) => !!app && app.signin_role !== 'none' && (!app.signin_domain || String(email).endsWith('@' + app.signin_domain));
 
 function rowToRecord(r) {
   return { id: r.id, ...JSON.parse(r.data), _meta: { created_by: r.created_by, updated_by: r.updated_by, created_at: r.created_at, updated_at: r.updated_at } };

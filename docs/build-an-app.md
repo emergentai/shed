@@ -178,7 +178,7 @@ $ npx shedcloud deploy ideas
 $ npx shedcloud share ideas --org editor
 ```
 
-`--org` works when your Shed has a company domain set. You can also add people one at a time with `--add`. [Sharing and roles](sharing.md) covers every option.
+`--org` lets in everyone who signs in with an address at your company's email domain. On Shed Cloud that's your own address's domain, so it needs a company address, not a gmail.com one. You can also add people one at a time with `--add sam@example.com --invite`, and Shed emails them. [Sharing and roles](sharing.md) covers every option.
 
 ## The whole file
 

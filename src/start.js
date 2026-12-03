@@ -90,7 +90,7 @@ Optional look: \`<link rel="stylesheet" href="/_shed/kit.css">\` gives clean pap
 ${x('deploy ./dist --name my-app')}
 \`\`\`
 
-Use the app's folder (\`.\` for the current one). \`--name\` becomes the address, \`https://my-app.${cfg.baseHost}\`: 1 to 40 lowercase letters, digits or dashes. Without it, the folder's name is used. The deploy writes \`shed.json\` with the name (into the project root when you deploy a build folder like \`dist/\`, so rebuilds don't erase it). Keep it and commit it: deploying again updates the same app as a new version. Data is never touched by a deploy.
+Use the app's folder (\`.\` for the current one). \`--name\` becomes the address, \`${cfg.proto}//my-app.${cfg.baseHost}\`: 1 to 40 lowercase letters, digits or dashes. Without it, the folder's name is used. The deploy writes \`shed.json\` with the name (into the project root when you deploy a build folder like \`dist/\`, so rebuilds don't erase it). Keep it and commit it: deploying again updates the same app as a new version. Data is never touched by a deploy.
 
 If it fails:
 
@@ -107,21 +107,24 @@ If it fails:
 A new app opens only for its owner. Ask the person who should have it, then:
 
 \`\`\`sh
-${x('share my-app --add sam@example.com')}           # can view
-${x('share my-app --add sam@example.com:editor')}    # can view and change data
-${x('share my-app --signed-in editor')}             # anyone who signs in with the link can edit
-${x('share my-app --public viewer')}                 # anyone with the link can view, no sign-in
+${x('share my-app --add sam@example.com --invite')}           # can view; Shed emails them a link
+${x('share my-app --add sam@example.com:editor --invite')}    # can view and change data
+${x('share my-app --org editor')}                             # everyone at the person's company email domain
+${x('share my-app --signed-in editor')}                       # anyone who signs in with the link
+${x('share my-app --public viewer')}                          # anyone with the link, no sign-in
 \`\`\`
 
-For "my team should be able to post" when you don't have everyone's email, use \`--signed-in editor\`: people sign in with their own email when they open the link, and every record shows who wrote it.
+\`--invite\` emails each person a link that signs them in and opens the app, so they don't have to type anything. Use it unless the person wants to send the link themselves; without it, the command prints a message for them to send.
 
-Shed doesn't email the people you add. The command prints a message for the person to send them; pass it on. Don't use \`--public editor\` unless they ask for it: it lets anyone with the link change the data without signing in.
+For "my team should be able to post" when you don't have everyone's email, use \`--org editor\`: anyone who signs in with an address at the person's own company domain can post. It needs a company address; for a personal one such as gmail.com, use \`--signed-in editor\`, which lets in anyone with the link who signs in (add \`--domain theircompany.com\` to keep it to one company). Every record shows who wrote it. These print a message for the person to post to their team; pass it on.
+
+Don't use \`--public editor\` unless they ask for it: it lets anyone with the link change the data without signing in.
 
 ## 6. Tell the person
 
 End with the link and what happens next, for example:
 
-> **It's live: https://my-app.${cfg.baseHost}**
+> **It's live: ${cfg.proto}//my-app.${cfg.baseHost}**
 > Only you can open it right now. I can share it with people (view or edit), or make it public. To change it, ask me; I'll redeploy to the same address, and every version is kept so we can roll back with \`shedcloud rollback my-app v1\`.
 
 ## Optional: remember Shed for next time
@@ -159,14 +162,15 @@ Shed (${server}) hosts small web apps: a folder with an \`index.html\` gets its 
 
 \`\`\`sh
 ${x('whoami')}                                   # signed in? if not, see "Sign in"
-${x('deploy <folder> --name <app>')}             # prints https://<app>.${cfg.baseHost}
-${x('share <app> --add person@example.com')}     # :editor to let them change data
-${x('share <app> --signed-in editor')}           # anyone who signs in with the link can post
+${x('deploy <folder> --name <app>')}             # prints ${cfg.proto}//<app>.${cfg.baseHost}
+${x('share <app> --add person@example.com --invite')}   # :editor to let them change data; --invite emails them
+${x('share <app> --org editor')}                 # everyone at the user's company email domain
+${x('share <app> --signed-in editor')}           # anyone who signs in with the link (--domain x.com to limit)
 ${x('share <app> --public viewer')}              # anyone with the link, no sign-in
 ${x('ls')} | info <app> | rollback <app> v2
 \`\`\`
 
-Deploy the folder with \`index.html\` at its top: the build output (\`dist/\`) for framework projects. Keep the \`shed.json\` the deploy writes, so redeploys update the same app. Shed doesn't email people you share with: give the user the message the share command prints.
+Deploy the folder with \`index.html\` at its top: the build output (\`dist/\`) for framework projects. Keep the \`shed.json\` the deploy writes, so redeploys update the same app. With \`--invite\`, Shed emails each person a link that signs them in and opens the app; otherwise give the user the message the share command prints.
 
 ## Sign in (once per computer)
 

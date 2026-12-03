@@ -118,10 +118,10 @@ Every record you get back has your fields, plus:
 | `id` | The record's id: 1 to 128 letters, digits, `_` or `-`. |
 | `_meta.created_by` | Email of whoever created it, or `null` if an anonymous visitor did. |
 | `_meta.updated_by` | Email of whoever last changed it. |
-
-Visitors who haven't signed in see a pseudonym such as `person-3f9a1c0e` instead of each email in `_meta`, in records and in live updates. It is the same for the same person, so you can still group by it. Shed can't see inside your fields, so don't store emails in a record of a public app.
 | `_meta.created_at` | When it was created, in milliseconds since 1970. |
 | `_meta.updated_at` | When it last changed. |
+
+Visitors who haven't signed in see a pseudonym such as `person-3f9a1c0e` instead of each email in `_meta`, in records and in live updates. It is the same for the same person, so you can still group by it. Shed can't see inside your fields, so don't store emails in a record of a public app.
 
 Shed maintains `id` and `_meta`; anything you send in them is ignored. A record is at most 256 KB of JSON.
 
@@ -172,7 +172,7 @@ await ideas.update('dark-mode', { votes: 4 });
 
 Deletes a record. Fails with `404` if there's no such record. Needs edit access.
 
-Any editor can remove any record. To let people delete only their own, check `_meta.created_by` in your page.
+Any editor can remove any record, unless the collection has the `author` rule in `shed.json`: then only the person who added a record (or an owner) can change or remove it, and the server enforces it. See [Only authors change their records](#only-authors-change-their-records). Hiding the button in your page isn't enough on its own, since any editor can call the API.
 
 ```js
 await ideas.remove('dark-mode');

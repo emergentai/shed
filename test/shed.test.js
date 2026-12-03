@@ -346,7 +346,7 @@ test('client deployDir and the MCP server work against a live server', async () 
     assert.ok(tools.result.tools.some((t) => t.name === 'shed_deploy'));
     const share = await handleMessage({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'shed_share', arguments: { app: 'my-folder', add: [{ email: 'carol@acme.com', role: 'viewer' }] } } });
     assert.match(share.result.content[0].text, /carol@acme.com \(viewer\)/);
-    assert.match(share.result.content[0].text, /Shed doesn't email anyone/);
+    assert.match(share.result.content[0].text, /Shed hasn't emailed them \(pass invite: true/);
     assert.match(share.result.content[0].text, /I've shared "[^"]+" with you: http/);
     const list = await handleMessage({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'shed_list', arguments: {} } });
     assert.match(list.result.content[0].text, /my-folder v2/);
