@@ -9,8 +9,8 @@
 @font-face { font-family: "Plex Mono"; src: url("/_shed/fonts/plexmono-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
 
 :root {
-  --paper: #f2f0e9; --paper-2: #e8e5da; --ink: #15140f; --ink-2: #47443b; --mute: #7a766b;
-  --hair: rgba(21, 20, 15, .14); --signal: #f2c200; --stop: #c2331b; --go: #2c6e3f;
+  --paper: #f4f4f0; --paper-2: #e6e6e0; --ink: #15140f; --ink-2: #47443b; --mute: #7a766b;
+  --hair: rgba(21, 20, 15, .15); --signal: #f2c200; --stop: #c2331b; --go: #2c6e3f;
   --sans: "Archivo", ui-sans-serif, sans-serif; --mono: "Plex Mono", ui-monospace, Menlo, monospace;
   color-scheme: light dark;
 }
@@ -71,12 +71,12 @@ table.sh-ledger { width: 100%; border-collapse: collapse; border-top: 2px solid 
 .sh-cmd .p { color: var(--signal); user-select: none }
 .sh-cmd .c { color: #8b877b }
 .sh-copy { position: absolute; top: 10px; right: 10px; font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; padding: 6px 8px; background: transparent; color: var(--paper); border: 1px solid rgba(242, 240, 233, .35) }
-@media (max-width: 720px) { .sh-cmd { padding-top: 46px } }
+@media (max-width: 720px) { .sh-cmd { padding-top: 46px; white-space: pre-wrap; word-break: break-all } }
 .sh-copy:hover { background: var(--signal); color: #15140f; border-color: var(--signal) }
 
 /* Notice strip */
-.sh-note { border-left: 4px solid var(--ink); background: var(--paper-2); padding: 10px 14px; font: 400 14px/1.5 var(--mono) }
-.sh-note.is-ok { border-color: var(--go) } .sh-note.is-bad { border-color: var(--stop); color: var(--stop) }
+.sh-note { background: var(--paper-2); padding: 12px 14px; font: 400 14px/1.5 var(--mono) }
+.sh-note.is-bad { color: var(--stop) }
 
 /* Page frame used by Shed's own pages */
 .sh-frame { max-width: 1180px; margin: 0 auto; padding: 0 28px }

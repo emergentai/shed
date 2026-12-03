@@ -15,6 +15,9 @@ main { flex: 1 0 auto; width: 100% }
 @media (max-width: 720px) { .page { padding-top: 32px } .parts td:nth-child(2) { width: 96px } .parts td:first-child { width: 40px } }
 .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start }
 .split.is-even { grid-template-columns: 1fr 1fr }
+.narrow { max-width: 600px }
+.narrow h1 + p, .narrow .lead { margin-top: 18px }
+.facts { margin-top: 28px } .facts td:first-child { width: 110px; font: 500 11.5px/1.9 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--mute) }
 @media (max-width: 860px) { .split, .split.is-even { grid-template-columns: 1fr; gap: 28px } }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center }
 .stack > * + * { margin-top: 14px }
@@ -29,7 +32,6 @@ main { flex: 1 0 auto; width: 100% }
 /* Home: the shelf of labelled small apps */
 .shelf { border-top: 2px solid var(--ink) }
 .shelf div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--hair) }
-.shelf div:nth-child(2) .sh-tape { margin-left: 22px } .shelf div:nth-child(4) .sh-tape { margin-left: 44px } .shelf div:nth-child(5) .sh-tape { margin-left: 12px }
 .shelf .sh-mono { color: var(--mute); font-size: 13px; white-space: nowrap }
 .parts td:first-child { width: 64px; font-family: var(--mono); color: var(--mute); font-size: 13px; padding-top: 17px }
 .parts td:nth-child(2) { width: 150px; font-weight: 700; font-stretch: 110% }
@@ -87,10 +89,9 @@ export function home(cfg) {
   return layout('A cloud for small software', `
 <div class="split">
   <div class="stack">
-    <div class="sh-label">Open source · Self-hostable · v0.2</div>
     <h1>A cloud for small software.</h1>
     <p class="lead">Your agent built a tool this morning. Shed gives it an address, sign-in, a database and a share button, so the six people who need it can use it by lunch.</p>
-    <div class="row" style="margin-top:26px"><a class="sh-btn" href="/login">Sign in</a><a class="sh-btn is-quiet" href="${REPO}">Read the source</a></div>
+    <div class="row" style="margin-top:26px"><a class="sh-btn" href="/login">Sign in</a><a class="sh-btn is-quiet" href="${REPO}">Read the source</a><span class="sh-mono sh-mute" style="font-size:13px">open source, AGPL-3.0, v0.2</span></div>
   </div>
   <div>
     <div class="shelf" aria-label="Examples of small software">
@@ -105,7 +106,7 @@ export function home(cfg) {
 </div>
 
 <section class="section split">
-  <div><h2>Three commands</h2><p class="sh-mute" style="margin-top:10px">A folder with an <code>index.html</code> is an app. Deploy it, then share it the way you share a document.</p></div>
+  <div><h2>From folder to link</h2><p class="sh-mute" style="margin-top:10px">A folder with an <code>index.html</code> is an app. Deploy it, then share it the way you share a document.</p></div>
   ${cmd(['npx shedcloud login --server ' + server(cfg), 'npx shedcloud deploy ./standup', 'npx shedcloud share standup --add sam@company.com'])}
 </section>
 
@@ -128,9 +129,10 @@ export function home(cfg) {
 
 export function login(next) {
   return layout('Sign in', `
-<div class="split is-even">
-  <div class="stack"><h1 class="h-msg">Sign in.</h1><p class="lead">No password. We email you a link that works once, for fifteen minutes.</p></div>
-  <form method="post" action="/login" class="stack" style="padding-top:8px"><input type="hidden" name="next" value="${esc(next)}">
+<div class="narrow">
+  <h1 class="h-msg">Sign in.</h1>
+  <p class="lead">No password. We email you a link that works once, for fifteen minutes.</p>
+  <form method="post" action="/login" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}">
     <label>Work email<input type="email" name="email" placeholder="you@company.com" autocomplete="email" required autofocus></label>
     <div><button>Email me a link</button></div>
   </form>
@@ -139,41 +141,44 @@ export function login(next) {
 
 export function sent(email, devLink) {
   return layout('Check your email', `
-<div class="split is-even">
-  <div class="stack"><h1 class="h-msg">Check your inbox.</h1><p class="lead">A sign-in link is on its way to <b>${esc(email)}</b>. It expires in fifteen minutes.</p></div>
-  <div class="stack" style="padding-top:8px">
-    <p class="sh-mute">Nothing after a minute? Look in spam, or <a href="/login">send another</a>.</p>
-    ${devLink ? `<div class="sh-note"><span class="sh-tape is-signal">Dev mode</span><p style="margin:10px 0 6px">Email isn't configured on this server, so here is the link:</p><a href="${esc(devLink)}" style="word-break:break-all">${esc(devLink)}</a></div>` : ''}
-  </div>
+<div class="narrow">
+  <h1 class="h-msg">Check your inbox.</h1>
+  <p class="lead">A sign-in link is on its way to <b>${esc(email)}</b>. It expires in fifteen minutes.</p>
+  <p class="sh-mute">Nothing after a minute? Look in spam, or <a href="/login">send another</a>.</p>
+  ${devLink ? `<div class="sh-note" style="margin-top:24px"><span class="sh-tape is-signal">Dev mode</span><p style="margin:10px 0 6px">Email isn't configured on this server, so here is the link:</p><a href="${esc(devLink)}" style="word-break:break-all">${esc(devLink)}</a></div>` : ''}
 </div>`);
 }
 
 export function confirm(token, next, row) {
   const device = !!row.device_code;
   return layout('Confirm sign-in', `
-<div class="split is-even">
-  <div class="stack"><h1 class="h-msg">${device ? 'Approve this terminal?' : 'One more click.'}</h1>
-    <p class="lead">${device ? `A terminal asked to sign in as <b>${esc(row.email)}</b>. Approve it only if you just ran <code>shed login</code> yourself.` : `Continue as <b>${esc(row.email)}</b>.`}</p></div>
-  <form method="post" action="/login/verify" class="stack" style="padding-top:8px"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="next" value="${esc(next)}">
+<div class="narrow">
+  <h1 class="h-msg">${device ? 'Approve this terminal?' : 'One more click.'}</h1>
+  <p class="lead">${device ? `A terminal asked to sign in as <b>${esc(row.email)}</b>. Approve it only if you just ran <code>shed login</code> yourself.` : `Continue as <b>${esc(row.email)}</b>.`}</p>
+  <form method="post" action="/login/verify" style="margin-top:28px"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="next" value="${esc(next)}">
     <div class="row"><button>${device ? 'Approve terminal' : 'Sign in'}</button>${device ? '<a class="sh-btn is-quiet" href="/">Not me</a>' : ''}</div>
-    <p class="sh-mute" style="font-size:14px">This step stops mail scanners from using your link before you do.</p>
   </form>
+  <p class="sh-mute" style="font-size:14px;margin-top:18px">This step stops mail scanners from using your link before you do.</p>
 </div>`);
 }
 
 export function message(text, link, opts = {}) {
-  return layout('Shed', `<div class="stack" style="max-width:820px"><h1 class="h-msg">${esc(text)}</h1>${link ? `<div><a class="sh-btn" href="${esc(link)}">Continue</a></div>` : ''}</div>`, null, opts);
+  return layout('Shed', `<div class="narrow"><h1 class="h-msg">${esc(text)}</h1>${link ? `<div style="margin-top:28px"><a class="sh-btn" href="${esc(link)}">Continue</a></div>` : ''}</div>`, null, opts);
 }
 
 export function noAccess(email, app, ownerEmail, home) {
   const mail = ownerEmail ? `mailto:${esc(ownerEmail)}?subject=${encodeURIComponent('Access to ' + app.name)}` : null;
+  const when = app.updated_at ? new Date(app.updated_at).toISOString().slice(0, 10) : '';
   return layout('No access', `
-<div class="split is-even">
-  <div class="stack"><span class="sh-tape">${esc(app.name)}</span><h1 class="h-msg">You can't open this yet.</h1>
-    <p class="lead">You're signed in as <b>${esc(email)}</b>, and this app hasn't been shared with that address.</p></div>
-  <div class="stack" style="padding-top:8px">
-    <div class="row">${mail ? `<a class="sh-btn" href="${mail}">Ask ${esc(ownerEmail)}</a>` : ''}<a class="sh-btn is-quiet" href="/_shed/logout">Use another account</a></div>
-  </div>
+<div class="narrow">
+  <h1 class="h-msg">You can't open this yet.</h1>
+  <p class="lead">You're signed in as <b>${esc(email)}</b>, and this app hasn't been shared with that address.</p>
+  <table class="sh-ledger facts"><tbody>
+    <tr><td>App</td><td><b>${esc(app.name)}</b></td></tr>
+    <tr><td>Owner</td><td class="sh-mono">${esc(ownerEmail || 'unknown')}</td></tr>
+    ${when ? `<tr><td>Updated</td><td class="sh-mono">${when} · v${app.current_version}</td></tr>` : ''}
+  </tbody></table>
+  <div class="row" style="margin-top:28px">${mail ? `<a class="sh-btn" href="${mail}">Ask for access</a>` : ''}<a class="sh-btn is-quiet" href="/_shed/logout">Use another account</a></div>
 </div>`, null, { home });
 }
 
@@ -183,7 +188,7 @@ export function dashboard(user, cfg) {
 <div id="apps"><p class="sh-mute">Loading…</p></div>
 
 <section class="section split">
-  <div><h2>Ship something</h2><p class="sh-mute" style="margin-top:10px">Any folder with an <code>index.html</code>. Run it again to publish a new version.</p></div>
+  <div><h2>Deploy a folder</h2><p class="sh-mute" style="margin-top:10px">Any folder with an <code>index.html</code>. Run it again to publish a new version.</p></div>
   ${cmd(['npx shedcloud login --server ' + server(cfg), 'npx shedcloud deploy ./my-tool', '# or let your agent do it:', 'claude mcp add shed -- npx shedcloud mcp'])}
 </section>
 

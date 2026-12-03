@@ -13,11 +13,13 @@
   .banner { display:flex; gap:12px; align-items:center; margin-top:18px; font:500 14px/1.4 var(--mono) }
   .step { display:grid; grid-template-columns:72px minmax(0,1fr); gap:0 18px; padding:30px 0; border-bottom:1px solid var(--hair) }
   .step > div > p { color:var(--ink-2) }
-  .num { font:500 30px/1 var(--mono); color:var(--mute); padding-top:2px }
-  .step.done .num { color:var(--ink) } .step.done .num::after { content:""; display:block; width:34px; height:6px; background:var(--signal); margin-top:10px }
+  .num { font:500 30px/1 var(--mono); color:var(--mute); padding-top:2px; display:grid; gap:12px; align-content:start; text-transform:none; letter-spacing:0 }
+  .num input { appearance:none; width:22px; height:22px; border:1.5px solid var(--ink); background:var(--paper); padding:0; cursor:pointer; margin:0 }
+  .num input:checked { background:var(--signal); box-shadow:inset 0 0 0 4px var(--paper) }
+  .num input:disabled { border-color:var(--hair); cursor:not-allowed }
+  .step.done .num span { color:var(--ink) }
   .step header { display:flex; align-items:baseline; gap:14px; margin-bottom:10px }
   .step header h2 { font-size:23px }
-  .done-btn { margin-left:auto; flex:none }
   .sh-cmd { margin:12px 0 }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:14px 0 }
   .result { display:none } .sh-note { margin-top:10px; white-space:pre-wrap }
@@ -26,7 +28,7 @@
   #notes { border-top:2px solid var(--ink); margin-top:6px }
   aside { position:sticky; top:24px; align-self:start }
   .panel { border-top:2px solid var(--ink); padding-top:12px; margin-bottom:34px }
-  .bar { height:10px; background:var(--paper-2); margin:12px 0 8px } .bar div { height:100%; background:var(--ink); width:0; transition:width .3s }
+  .count { font:600 44px/1 var(--mono); margin-top:10px; font-variant-numeric:tabular-nums }
   #log { font:12.5px/1.45 var(--mono); max-height:380px; overflow:auto; margin-top:8px } #log div { padding:7px 0; border-bottom:1px solid var(--hair) }
   #log .fresh { animation:flash 1.4s } @keyframes flash { from { background:var(--signal); color:#15140f } to { background:transparent } }
   .pulse { font:600 40px/1 var(--mono); font-variant-numeric:tabular-nums; margin-left:6px }
@@ -36,22 +38,22 @@
 <body>
 <div class="wrap">
 <main>
-  <div class="intro"><div class="sh-label">Shed · interactive tour</div>
-  <h1 style="margin-top:14px">Take the tour.</h1>
-  <p>This page is itself a Shed app: one HTML file with no backend. Each step uses a real feature on the live server. Mark steps done as you go; your progress is saved to the app's database.</p>
+  <div class="intro">
+  <h1>Take the tour.</h1>
+  <p>This page is itself a Shed app: one HTML file with no backend. Each step uses a real feature on the live server. Tick each step as you go; the ticks are saved in the app's own database.</p>
   <div class="banner"><span class="sh-tape is-signal">banner.txt</span><span id="banner">Loading…</span></div></div>
 
   <section class="step" data-step="1">
-    <div class="num">01</div><div>
-    <header><h2>Who am I?</h2><button class="done-btn is-quiet is-small" data-done="1">Mark done</button></header>
+    <label class="num"><span>01</span><input type="checkbox" data-done="1" aria-label="Step 1 done"></label><div>
+    <header><h2>Who am I?</h2></header>
     <p>You never wrote a login page. Shed signed you in with an email link, then handed your identity to this app's own origin with a one-time code. The page asks for it with one line:</p>
     <pre class="sh-cmd">const { user, role } = await shed.me();</pre>
     <div class="sh-note is-ok" id="me" style="white-space:pre-wrap">…</div>
   </div></section>
 
   <section class="step" data-step="2">
-    <div class="num">02</div><div>
-    <header><h2>Shared data, no database to set up</h2><button class="done-btn is-quiet is-small" data-done="2">Mark done</button></header>
+    <label class="num"><span>02</span><input type="checkbox" data-done="2" aria-label="Step 2 done"></label><div>
+    <header><h2>Shared data, no database to set up</h2></header>
     <p>Post a note. It is stored on the server and everyone who can open this app sees the same list. Each record gets an id and who wrote it, automatically.</p>
     <pre class="sh-cmd">await shed.db('notes').add({ text: 'Hello' });</pre>
     <form class="row" id="noteForm"><input id="noteText" placeholder="Write a note for the wall" style="flex:1" maxlength="200" aria-label="Note"><button id="noteBtn">Post</button></form>
@@ -59,8 +61,8 @@
   </div></section>
 
   <section class="step" data-step="3">
-    <div class="num">03</div><div>
-    <header><h2>Live updates across tabs and people</h2><button class="done-btn is-quiet is-small" data-done="3">Mark done</button></header>
+    <label class="num"><span>03</span><input type="checkbox" data-done="3" aria-label="Step 3 done"></label><div>
+    <header><h2>Live updates across tabs and people</h2></header>
     <p>Open this page in a second window, side by side. Post a note or press the button there and watch this tab update instantly, and the event log on the right fill in. It works the same across different people.</p>
     <pre class="sh-cmd">shed.db('notes').subscribe((records) => render(records));</pre>
     <div class="row"><button class="is-quiet" onclick="window.open(location.href, '_blank', 'width=900,height=800')">Open a second window</button>
@@ -68,8 +70,8 @@
   </div></section>
 
   <section class="step" data-step="4">
-    <div class="num">04</div><div>
-    <header><h2>Roles: viewer, editor, owner</h2><button class="done-btn is-quiet is-small" data-done="4">Mark done</button></header>
+    <label class="num"><span>04</span><input type="checkbox" data-done="4" aria-label="Step 4 done"></label><div>
+    <header><h2>Roles: viewer, editor, owner</h2></header>
     <p>You are <span class="sh-tape" id="roleBadge">?</span>. Viewers can read but not write; editors can write; owners can also deploy and share. The server enforces this, not the page. Try a write:</p>
     <div class="row"><button class="is-quiet" id="tryWrite">Try writing as me</button></div>
     <div class="result" id="tryWriteResult"></div>
@@ -79,8 +81,8 @@
   </div></section>
 
   <section class="step" data-step="5">
-    <div class="num">05</div><div>
-    <header><h2>Share it like a Google Doc</h2><button class="done-btn is-quiet is-small" data-done="5">Mark done</button></header>
+    <label class="num"><span>05</span><input type="checkbox" data-done="5" aria-label="Step 5 done"></label><div>
+    <header><h2>Give people access</h2></header>
     <p>Add a person by email, open it to everyone at your company, or to anyone with the link. A teammate who opens the link signs in with their email and lands right here.</p>
     <pre class="sh-cmd">npx shedcloud share tour --add teammate@emergentai.ca:editor
 npx shedcloud share tour --org viewer
@@ -89,8 +91,8 @@ npx shedcloud info tour</pre>
   </div></section>
 
   <section class="step" data-step="6">
-    <div class="num">06</div><div>
-    <header><h2>Every deploy is a version</h2><button class="done-btn is-quiet is-small" data-done="6">Mark done</button></header>
+    <label class="num"><span>06</span><input type="checkbox" data-done="6" aria-label="Step 6 done"></label><div>
+    <header><h2>Every deploy is a version</h2></header>
     <p>The line tagged <span class="sh-tape is-signal">banner.txt</span> at the top of this page is a separate file in the app's folder. Change it, redeploy, reload: the new version is live. Then roll back. Data in the database is kept across versions.</p>
     <pre class="sh-cmd">cd ~/EmergentAI/shed/examples/tour
 echo "Version 2 says hello" &gt; banner.txt
@@ -100,16 +102,16 @@ npx shedcloud rollback tour 2 # the version before yours</pre>
   </div></section>
 
   <section class="step" data-step="7">
-    <div class="num">07</div><div>
-    <header><h2>Isolation: apps can't reach each other</h2><button class="done-btn is-quiet is-small" data-done="7">Mark done</button></header>
+    <label class="num"><span>07</span><input type="checkbox" data-done="7" aria-label="Step 7 done"></label><div>
+    <header><h2>Isolation: apps can't reach each other</h2></header>
     <p>Every app lives on its own subdomain. Its code can't read your Shed session, another app's session, or another app's data. Three attacks this page can try on itself:</p>
     <div class="row"><button class="is-quiet" id="t1">Read my cookies</button><button class="is-quiet" id="t2">Call another app's data API</button><button class="is-quiet" id="t3">Call my own API like a foreign page would</button></div>
     <div class="result" id="isoResult"></div>
   </div></section>
 
   <section class="step" data-step="8">
-    <div class="num">08</div><div>
-    <header><h2>Let your agent ship the next one</h2><button class="done-btn is-quiet is-small" data-done="8">Mark done</button></header>
+    <label class="num"><span>08</span><input type="checkbox" data-done="8" aria-label="Step 8 done"></label><div>
+    <header><h2>Let your agent ship the next one</h2></header>
     <p>Add Shed to Claude Code as an MCP server. The agent learns the SDK from the server's instructions and gets deploy and share tools.</p>
     <pre class="sh-cmd">claude mcp add shed -- npx shedcloud mcp</pre>
     <p>Then ask it something like:</p>
@@ -118,7 +120,7 @@ npx shedcloud rollback tour 2 # the version before yours</pre>
 </main>
 
 <aside>
-  <div class="panel"><div class="sh-label">Your progress</div><div class="bar"><div id="bar"></div></div><small id="progressText">0 of 8 steps</small></div>
+  <div class="panel"><div class="sh-label">Done</div><div class="count" id="progressText">0 / 8</div></div>
   <div class="panel"><div class="sh-label">Live event log</div><small style="display:block;margin-top:8px">Every change anyone makes in this app, as it happens.</small><div id="log"></div></div>
 </aside>
 </div>
@@ -153,9 +155,8 @@ const myKey = me.user ? me.user.email.replace(/[^A-Za-z0-9]/g, '_').slice(0, 120
 let done = new Set();
 const renderProgress = () => {
   document.querySelectorAll('.step').forEach((s) => s.classList.toggle('done', done.has(s.dataset.step)));
-  document.querySelectorAll('[data-done]').forEach((b) => { b.textContent = done.has(b.dataset.done) ? 'Done ✓' : 'Mark done'; b.disabled = !canWrite; });
-  $('bar').style.width = (done.size / 8 * 100) + '%';
-  $('progressText').textContent = `${done.size} of 8 steps` + (canWrite ? '' : ' (viewers cannot save progress)');
+  document.querySelectorAll('[data-done]').forEach((b) => { b.checked = done.has(b.dataset.done); b.disabled = !canWrite; });
+  $('progressText').textContent = `${done.size} / 8`;
 };
 if (myKey) { const rec = await progress.get(myKey); done = new Set(rec?.steps || []); }
 renderProgress();
