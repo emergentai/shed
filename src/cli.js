@@ -17,7 +17,7 @@ Using a Shed
   shed info <app>                       sharing, versions, data
   shed share <app> [--add email[:viewer|editor|owner]] [--remove email]   (people added without a role can view)
                    [--org none|viewer|editor] [--public none|viewer|editor]
-  shed rollback <app> <version>
+  shed rollback <app> <version>         e.g. shed rollback my-app v2 (data is kept)
   shed rm <app> --yes
   shed whoami | logout
   shed mcp                              run as an MCP server for agents
@@ -120,8 +120,11 @@ export async function main(argv) {
       return;
     }
     case 'rollback': {
-      const a = await request('POST', `/api/apps/${need(rest[0], 'app')}/rollback`, { version: Number(need(rest[1], 'version')) });
-      console.log(`${a.slug} now serves v${a.version}.`);
+      const slug = need(rest[0], 'app');
+      const before = await request('GET', `/api/apps/${slug}`);
+      const a = await request('POST', `/api/apps/${slug}/rollback`, { version: need(rest[1], 'version') });
+      console.log(`${a.slug} now serves v${a.version} (was v${before.version}). Data is unchanged.`);
+      if (before.version !== a.version) console.log(`Undo with: npx shedcloud rollback ${a.slug} ${before.version}`);
       return;
     }
     case 'rm': {
