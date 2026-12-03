@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createShed, safeNext, safeRelPath } from '../src/server.js';
-import { deployDir, request } from '../src/client.js';
+import { deployDir, request, shareWarnings } from '../src/client.js';
 import { handleMessage } from '../src/mcp.js';
 
 let shed, port, base, dataDir;
@@ -291,6 +291,13 @@ test('sign-in that starts from an app names the app', async () => {
   assert.match((await req('GET', base, '/login')).text, /<h1 class="h-msg">Sign in\.<\/h1>/);
   const sent = await req('POST', base, '/login', { headers: FORM, body: form({ email: 'dan@acme.com', next: '/auth/app?app=standup&next=/' }) });
   assert.match(sent.text, /takes you straight to <b>Standup<\/b>/);
+});
+
+test('risky sharing gets a warning with the undo command', () => {
+  const app = { slug: 'votes', name: 'votes' };
+  assert.match(shareWarnings(app, { publicRole: 'editor' }), /Anyone with the link can now change/);
+  assert.match(shareWarnings(app, { owners: ['x@gmail.com'], orgDomain: 'acme.com' }), /x@gmail.com is outside acme.com.*--add x@gmail.com:viewer/);
+  assert.equal(shareWarnings(app, { publicRole: 'viewer', owners: ['y@acme.com'], orgDomain: 'acme.com' }), '');
 });
 
 test('redirect targets cannot leave the host', () => {

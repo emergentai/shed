@@ -238,12 +238,17 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act=share]'); if (!b) return;
   const slug = b.closest('tr').dataset.slug; open = open === slug ? null : slug; load();
 });
+const outsideOwner = (email, role) => role === 'owner' && ORG && !email.trim().toLowerCase().endsWith('@' + ORG)
+  && !confirm(email + ' is outside ' + ORG + '. As an owner they can deploy, share and delete data. Make them an owner?');
 document.addEventListener('submit', (e) => {
   const f = e.target.closest('[data-act=add]'); if (!f) return; e.preventDefault();
+  if (outsideOwner(f.email.value, f.role.value)) return;
   share(open, { members: [{ email: f.email.value, role: f.role.value }] });
 });
 document.addEventListener('change', (e) => {
   const s = e.target;
+  if (s.dataset.k === 'public_role' && s.value === 'editor' && !confirm('Anyone with the link will be able to change this app\'s data, without signing in. Continue?')) return load();
+  if (s.dataset.member && outsideOwner(s.dataset.member, s.value)) return load();
   if (s.dataset.k) share(open, { [s.dataset.k]: s.value });
   else if (s.dataset.member) share(open, { members: [{ email: s.dataset.member, role: s.value }] });
 });
