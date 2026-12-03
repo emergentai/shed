@@ -83,6 +83,27 @@ The kit's design tokens are CSS custom properties on `:root`, and each has a dar
 .card time { font: 500 12px/1 var(--mono); color: var(--mute) }
 ```
 
+## Light and dark
+
+The kit follows the system setting with no code from you: light, or dark when someone's computer is in dark mode. To pin one, set `data-theme` on the `<html>` element:
+
+```html
+<html lang="en" data-theme="dark">
+```
+
+To let people choose, flip the attribute and remember it. Remove it to go back to following the system.
+
+```js
+const pick = (t) => {
+  if (t === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  localStorage.setItem('theme', t);
+};
+pick(localStorage.getItem('theme') || 'auto');
+```
+
+Shed's own pages work this way: the **Auto / Light / Dark** button at the top right of every page.
+
 ## Override anything
 
 The kit uses plain selectors with low specificity, so your own rules win when they come after it. To change the accent colour for one app:

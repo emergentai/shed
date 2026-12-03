@@ -37,6 +37,23 @@ main { flex: 1 0 auto; width: 100% }
 .top-nav { display: flex; gap: 26px; margin-left: auto; margin-right: 22px; font: 500 14px/1 var(--sans) } .top-nav a { text-decoration: none } .top-nav a:hover { text-decoration: underline; background: none; color: inherit }
 @media (max-width: 860px) { .top-nav { display: none } }
 @media (max-width: 560px) { .who .sh-mono { display: none } }
+.top-end { display: flex; align-items: center; gap: 14px }
+.top-nav + .top-end { margin-left: 0 } .sh-mark + .top-end { margin-left: auto }
+.theme-btn { padding: 7px 10px; font: 500 11.5px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; background: transparent; color: var(--ink); border-color: var(--hair) }
+.theme-btn svg { width: 15px; height: 15px; flex: none }
+@media (max-width: 560px) { .theme-btn span { display: none } }
+
+/* Feedback */
+.kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0 }
+.kinds legend { font: 500 11.5px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--mute); padding: 0; margin-bottom: 6px }
+.kinds label { display: flex; align-items: flex-start; gap: 10px; padding: 14px; border: 1.5px solid var(--hair); cursor: pointer; text-transform: none; letter-spacing: 0; font: 400 14px/1.35 var(--sans); color: var(--ink-2) }
+.kinds label b { display: block; font: 700 16px/1.2 var(--sans); font-stretch: 108%; color: var(--ink); margin-bottom: 4px }
+.kinds input { width: auto; margin: 2px 0 0; accent-color: var(--ink) }
+.kinds label:has(input:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink) }
+.kinds label:has(input:focus-visible) { outline: 3px solid var(--signal); outline-offset: 2px }
+@media (max-width: 640px) { .kinds { grid-template-columns: 1fr } }
+textarea { width: 100%; min-height: 180px; resize: vertical; line-height: 1.45 }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden }
 
 /* Home */
 .hero { max-width: 900px; padding: 40px 0 8px }
@@ -86,19 +103,41 @@ button.is-danger.is-quiet:hover { background: var(--stop); color: #fff }
 .empty { padding: 34px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
 `;
 
+// Light, dark, or whatever the system says (the default). The choice is kept in this browser.
+const THEME_BTN = `<button type="button" class="theme-btn" data-theme-toggle hidden aria-label="Colour theme: follows your system. Change theme"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg><span>Auto</span></button>`;
+const THEME_JS = `(() => {
+  const b = document.querySelector('[data-theme-toggle]'); if (!b) return;
+  const root = document.documentElement, order = ['auto', 'light', 'dark'], text = { auto: 'Auto', light: 'Light', dark: 'Dark' };
+  const say = { auto: 'follows your system', light: 'light', dark: 'dark' };
+  const show = (t) => { b.querySelector('span').textContent = text[t]; b.setAttribute('aria-label', 'Colour theme: ' + say[t] + '. Change theme'); b.title = 'Theme: ' + say[t] + ' (click to change)'; };
+  b.hidden = false; show(root.dataset.theme || 'auto');
+  b.addEventListener('click', () => {
+    const t = order[(order.indexOf(root.dataset.theme || 'auto') + 1) % order.length];
+    if (t === 'auto') delete root.dataset.theme; else root.dataset.theme = t;
+    try { t === 'auto' ? localStorage.removeItem('shed-theme') : localStorage.setItem('shed-theme', t); } catch {}
+    show(t);
+  });
+})();`;
+
 export function layout(title, body, user, opts = {}) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} — Shed</title>${opts.description ? `<meta name="description" content="${esc(opts.description)}">` : ''}${opts.head || ''}
+<link rel="icon" href="/_shed/favicon.svg" type="image/svg+xml"><link rel="icon" href="/_shed/favicon.ico" sizes="48x48"><link rel="apple-touch-icon" href="/_shed/apple-touch-icon.png">
+<meta name="theme-color" content="#f4f4f0" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#12110d" media="(prefers-color-scheme: dark)">
+<script>try { const t = localStorage.getItem('shed-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
 <link rel="preload" href="/_shed/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/_shed/kit.css"><style>${PAGE_CSS}</style></head><body>
 <a class="skip" href="#main">Skip to content</a><header class="sh-top"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><a class="sh-mark" href="${esc(opts.home || '/')}">${MARK}shed</a>
-${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</nav>` : ''}${opts.home || opts.signingIn ? '' : user ? `<div class="who"><span class="sh-mono sh-mute">${esc(user.email)}</span><form method="post" action="/logout"><button class="is-quiet is-small">Sign out</button></form></div>`
-    : '<a class="sh-btn is-quiet is-small" href="/login" style="padding:8px 12px;font-size:14px">Sign in</a>'}
+${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</nav>` : ''}<div class="top-end">${THEME_BTN}${opts.home || opts.signingIn ? '' : user ? `<div class="who"><span class="sh-mono sh-mute">${esc(user.email)}</span><form method="post" action="/logout"><button class="is-quiet is-small">Sign out</button></form></div>`
+    : '<a class="sh-btn is-quiet is-small" href="/login" style="padding:8px 12px;font-size:14px">Sign in</a>'}</div>
 </div></header>
 <main id="main" class="sh-frame page${opts.wide ? ' is-wide' : ''}">${body}</main>${opts.after || ''}
 <footer class="sh-foot"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
-<span class="sh-label">Shed 0.6 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
+<span class="sh-label"><a href="${esc((opts.home || '').replace(/\/$/, ''))}/feedback" data-feedback>Send feedback</a> · Shed 0.6 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
 <script>
+${THEME_JS}
+// Feedback links say which page they came from, so a report about "this" has context.
+document.querySelectorAll('a[data-feedback]').forEach((a) => { if (location.pathname !== '/feedback') a.search = 'from=' + encodeURIComponent(location.pathname); });
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
   navigator.clipboard.writeText(b.parentElement.dataset.text).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1400); });
 }));
@@ -443,4 +482,42 @@ document.addEventListener('change', (e) => {
 });
 load();
 </script>`, user);
+}
+
+// Feature requests, problems and anything else, from anyone, signed in or not. Read by the people who run this Shed.
+export const FEEDBACK_KINDS = {
+  idea: ['Feature request', 'Something Shed should do, or do differently.'],
+  problem: ['Something\'s wrong', 'A bug, an error, or a step that confused you.'],
+  other: ['Anything else', 'A question, a note, or what you like.'],
+};
+export function feedbackPage(user, { kind = 'idea', message = '', email = '', page = '', error = '', contact = '' } = {}) {
+  if (!FEEDBACK_KINDS[kind]) kind = 'idea';
+  return layout('Feedback', `
+<div class="narrow" style="max-width:720px">
+  <span class="sh-label">Feedback</span>
+  <h1 class="h-msg" style="margin-top:12px">Tell us what Shed should do next.</h1>
+  <p class="lead">Ask for a feature, report something that broke, or just say what you think. Every message is read by the people building Shed${user ? ', and we reply to your email when there\'s news' : ''}.</p>
+  <form method="post" action="/feedback" class="stack" style="margin-top:30px">
+    ${error ? `<p class="form-error" id="fb-error" role="alert">${esc(error)}</p>` : ''}
+    <fieldset class="kinds"><legend>What is it?</legend>
+      ${Object.entries(FEEDBACK_KINDS).map(([k, [t, d]]) => `<label><input type="radio" name="kind" value="${k}"${k === kind ? ' checked' : ''}><span><b>${esc(t)}</b>${esc(d)}</span></label>`).join('')}
+    </fieldset>
+    <label>Your message<textarea name="message" maxlength="4000" required placeholder="What would you like Shed to do? What were you trying to get done?"${error ? ' aria-invalid="true" aria-describedby="fb-error"' : ''}>${esc(message)}</textarea></label>
+    ${user ? `<p class="sh-mute" style="font-size:14px;margin:0">Sending as <b class="sh-mono">${esc(user.email)}</b>.</p>`
+      : `<label>Your email, if you'd like a reply<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email"></label>`}
+    <input type="hidden" name="page" value="${esc(page)}">
+    <label class="hp" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
+    <div class="row"><button>Send feedback</button>${contact ? `<span class="sh-mute" style="font-size:14px">Rather talk? <a href="${esc(contact)}">Reach out</a>.</span>` : ''}</div>
+  </form>
+</div>`, user);
+}
+
+export function feedbackSent(user, kind) {
+  return layout('Thanks', `
+<div class="narrow">
+  <span class="sh-label">Feedback sent</span>
+  <h1 class="h-msg" style="margin-top:12px">Thank you. We've got it.</h1>
+  <p class="lead">${kind === 'problem' ? 'We look at every problem report. If we need more detail, we\'ll ask.' : kind === 'idea' ? 'Feature requests decide what we build next. Yours is on the list.' : 'We read every message.'}</p>
+  <div class="row" style="margin-top:28px"><a class="sh-btn" href="/">${user ? 'Back to your apps' : 'Back to Shed'}</a><a class="sh-btn is-quiet" href="/feedback">Send more</a></div>
+</div>`, user);
 }

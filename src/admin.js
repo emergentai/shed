@@ -1,6 +1,6 @@
 // /admin: how Shed is being used and what's going wrong, for the people in SHED_ADMIN_EMAILS.
 // Server-rendered from telemetry.usage(); the same numbers are at /api/admin/usage as JSON.
-import { esc, layout } from './pages.js';
+import { esc, layout, FEEDBACK_KINDS } from './pages.js';
 
 const CSS = `
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); margin-top: 28px }
@@ -21,6 +21,12 @@ const CSS = `
 .adm .err td { font-size: 14px } .adm .err .msg { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px } @media (max-width: 860px) { .two { grid-template-columns: 1fr; gap: 0 } }
 .scroll { overflow-x: auto }
+.fb { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--ink) }
+.fb li { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--hair) }
+.fb li.is-done { opacity: .55 }
+.fb .msg { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; max-width: 80ch }
+.fb .meta { font: 400 13px/1.5 var(--mono); color: var(--mute); overflow-wrap: anywhere }
+@media (max-width: 700px) { .fb li { grid-template-columns: 1fr } }
 `;
 
 const n = (x) => Number(x || 0).toLocaleString('en-US');
@@ -32,7 +38,7 @@ function spark(values) {
   return `<div class="spark" aria-hidden="true">${values.map((v) => `<i style="height:${Math.round((v / max) * 100)}%"></i>`).join('')}</div>`;
 }
 
-export function adminPage(u, user, cfg = {}, teams = []) {
+export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [], counts: [] }) {
   const f = u.funnel;
   const steps = [['Signed up (last 30 days)', f.signed_up], ['Deployed an app', f.deployed], ['Shared it', f.shared], ['Someone else opened it', f.opened_by_someone_else]];
   const col = (k) => u.daily.map((d) => d[k]);
@@ -83,6 +89,18 @@ document.getElementById('new-team').addEventListener('submit', async (e) => {
   if (!r.ok) { err.textContent = j.error; err.hidden = false; return; }
   location.href = '/teams/' + j.slug;
 });
+</script>
+
+<h2 id="feedback">Feedback</h2>
+<p class="sh-mute" style="max-width:70ch">${Object.entries(FEEDBACK_KINDS).map(([k, [t]]) => { const c = feedback.counts.find((x) => x.kind === k); return `${esc(t)}: <b>${n(c?.open)}</b> open of ${n(c?.n)}`; }).join(' · ')}. New messages also go to the alert inboxes and webhook.</p>
+${feedback.items.length ? `<ul class="fb">${feedback.items.map((f) => `<li class="${f.done_at ? 'is-done' : ''}"><div><span class="sh-tape${f.kind === 'problem' ? '' : ' is-ghost'}">${esc(FEEDBACK_KINDS[f.kind]?.[0] || f.kind)}</span><div class="meta" style="margin-top:8px">${when(f.created_at)}<br>via ${esc(f.via)}</div></div>
+<div><div class="meta">${f.email ? `<a href="mailto:${esc(f.email)}?subject=${encodeURIComponent('Your Shed feedback')}">${esc(f.email)}</a>` : 'anonymous'}${f.page ? ` · on ${esc(f.page)}` : ''}</div><p class="msg">${esc(f.message)}</p></div>
+<div><button class="is-quiet is-small" data-fb="${esc(f.id)}" data-done="${f.done_at ? '0' : '1'}">${f.done_at ? 'Reopen' : 'Done'}</button></div></li>`).join('')}</ul>` : '<p class="sh-mute">No feedback yet. The link is in every page\'s footer, at /feedback, and in the CLI as shed feedback.</p>'}
+<script>
+document.querySelectorAll('[data-fb]').forEach((b) => b.addEventListener('click', async () => {
+  const r = await fetch('/api/admin/feedback/' + b.dataset.fb, { method: 'POST', headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: JSON.stringify({ done: b.dataset.done === '1' }) });
+  if (r.ok) location.reload();
+}));
 </script>
 
 <h2>Recent sign-ups</h2>

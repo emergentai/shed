@@ -138,20 +138,24 @@ export function createTelemetry({ db, cfg }) {
     const host = cfg.baseHost;
     const lines = [`${title}`, '', ...Object.entries(details).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`),
       ...(suppressed ? ['', `${suppressed} more like this since the last alert.`] : []), '', `Server: ${host} · ${new Date(now()).toISOString()}`, `Usage and recent errors: ${cfg.proto}//${host}/admin`];
-    const text = lines.join('\n');
+    await deliver(`[Shed alert] ${title}`, '🚨 ' + lines.join('\n'), key);
+    return true;
+  }
+  // To the same inboxes and webhook as alerts: the message as written, without the throttle (feedback, for one).
+  async function deliver(subject, text, key) {
     const jobs = [];
     if (cfg.alertWebhook) {
-      jobs.push(fetch(cfg.alertWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '🚨 ' + text, content: ('🚨 ' + text).slice(0, 1900) }), signal: AbortSignal.timeout(5000) })
+      jobs.push(fetch(cfg.alertWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, content: text.slice(0, 1900) }), signal: AbortSignal.timeout(5000) })
         .then((r) => { if (!r.ok) throw new Error('webhook ' + r.status); }));
     }
-    for (const to of cfg.alertEmails || []) jobs.push(Promise.resolve(cfg.sendEmail({ to, subject: `[Shed alert] ${title}`, text, link: '', cfg, kind: 'alert' })));
+    for (const to of cfg.alertEmails || []) jobs.push(Promise.resolve(cfg.sendEmail({ to, subject, text: text.replace(/^🚨 /, ''), link: '', cfg, kind: 'alert' })));
     const results = await Promise.allSettled(jobs);
     for (const r of results) {
       if (r.status === 'fulfilled') counters.alerts++;
       else { counters.alertFailures++; log('error', 'alert could not be delivered', { key, error: String(r.reason?.message || r.reason) }); }
     }
-    return true;
   }
+  const notify = (subject, text) => deliver(subject, text, 'notify');
 
   // A 5xx: log it with its stack, record it, and alert. The key groups repeats of the same failure.
   function serverError(err, { route, method, status = 500, user, app } = {}) {
@@ -241,5 +245,5 @@ export function createTelemetry({ db, cfg }) {
 
   function purge(keepDays = 400) { db.prepare('DELETE FROM events WHERE at < ?').run(now() - keepDays * DAY); }
 
-  return { log, track, appOpen, observe, prometheus, alert, serverError, checkDisk, diskUsage, usage, purge, counters };
+  return { log, track, appOpen, observe, prometheus, alert, notify, serverError, checkDisk, diskUsage, usage, purge, counters };
 }

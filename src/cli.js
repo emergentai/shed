@@ -34,6 +34,7 @@ Cloud Team (switched on for your organization by Shed; ask at https://emergentai
   shed team remove <team> email
   shed team move <app> <team>           move an app into a team, or back out with --personal
   shed team create <team> --name "Acme" --admin lead@acme.com   (Shed admins only)
+  shed feedback "message" [--kind idea|problem|other]   ask for a feature or report a problem (default: idea)
   shed whoami | logout
   shed mcp                              run as an MCP server for agents
 
@@ -48,7 +49,7 @@ const SIGN_IN = ['email', 'server', 'no-wait', 'wait', 'resend'];
 const OPTIONS = {
   serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts'],
   login: SIGN_IN, deploy: ['name', 'team', ...SIGN_IN], team: ['name', 'admin', 'invite', 'personal'], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public', 'team'],
-  rm: ['yes'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
+  rm: ['yes'], feedback: ['kind'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
 };
 const FLAGS = new Set(['dev', 'no-wait', 'resend', 'invite', 'yes', 'help', 'personal']); // take no value
 
@@ -226,6 +227,14 @@ export async function main(argv) {
       return;
     }
     case 'team': return team(rest, args);
+    case 'feedback': {
+      const message = rest.join(' ').trim();
+      if (!message) throw new Error('Usage: shed feedback "what you\'d like Shed to do" [--kind idea|problem|other]');
+      const kind = typeof args.kind === 'string' ? args.kind : 'idea';
+      await request('POST', '/api/feedback', { kind, message, page: 'cli' });
+      console.log(kind === 'problem' ? 'Sent. Thanks for reporting it: we look at every problem.' : 'Sent. Thank you: feedback decides what we build next.');
+      return;
+    }
     case 'mcp': { const { runMcp } = await import('./mcp.js'); return runMcp(); }
     case undefined: case 'help': case '--help': console.log(HELP); return;
     default: throw new Error(`Unknown command "${cmd}".\n\n${HELP}`);

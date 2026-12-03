@@ -28,6 +28,10 @@ const DEMO_DIR = path.join(HERE, '..', 'site', 'demos');
 // Public, cacheable design assets served on every host, so apps and Shed's own pages share one look.
 const ASSETS = new Map([
   ['/_shed/kit.css', { body: fs.readFileSync(path.join(SDK_DIR, 'kit.css')), type: 'text/css; charset=utf-8', cache: 'public, max-age=300' }],
+  // Shed's icon, for its own pages on any host. The platform host also answers the root paths browsers ask for.
+  ['/_shed/favicon.svg', { body: fs.readFileSync(path.join(SDK_DIR, 'favicon.svg')), type: 'image/svg+xml', cache: 'public, max-age=86400' }],
+  ['/_shed/favicon.ico', { body: fs.readFileSync(path.join(SDK_DIR, 'favicon.ico')), type: 'image/x-icon', cache: 'public, max-age=86400' }],
+  ['/_shed/apple-touch-icon.png', { body: fs.readFileSync(path.join(SDK_DIR, 'apple-touch-icon.png')), type: 'image/png', cache: 'public, max-age=86400' }],
   ...fs.readdirSync(path.join(SDK_DIR, 'fonts')).map((f) => [`/_shed/fonts/${f}`, {
     body: fs.readFileSync(path.join(SDK_DIR, 'fonts', f)),
     type: f.endsWith('.woff2') ? 'font/woff2' : 'text/plain; charset=utf-8',
@@ -38,6 +42,7 @@ const ASSETS = new Map([
     body: fs.readFileSync(path.join(DEMO_DIR, f)), type: 'image/jpeg', cache: 'public, max-age=86400',
   }]) : []),
 ]);
+const ROOT_ICONS = new Map([['/favicon.ico', '/_shed/favicon.ico'], ['/favicon.svg', '/_shed/favicon.svg'], ['/apple-touch-icon.png', '/_shed/apple-touch-icon.png'], ['/apple-touch-icon-precomposed.png', '/_shed/apple-touch-icon.png']]);
 function serveAsset(res, p) {
   const a = ASSETS.get(p);
   if (!a) return false;
@@ -214,6 +219,7 @@ export function createShed(opts = {}) {
   async function platform(req, res, url) {
     const p = url.pathname;
     if (serveAsset(res, p)) return;
+    if (ROOT_ICONS.has(p) && (req.method === 'GET' || req.method === 'HEAD')) return serveAsset(res, ROOT_ICONS.get(p));
     const webUser = store.sessionUser(cookies(req).shed_session, 'web');
 
     if (p === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
@@ -343,7 +349,24 @@ export function createShed(opts = {}) {
     if (p === '/admin' && req.method === 'GET') {
       if (!webUser) return redirect(res, '/login?next=/admin');
       if (!cfg.admins?.(webUser.email)) return html(res, 404, pages.message('Not found.'));
-      return html(res, 200, adminPage(tel.usage({ days: 14 }), webUser, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at }))));
+      return html(res, 200, adminPage(tel.usage({ days: 14 }), webUser, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() }));
+    }
+    // Feedback: anyone may send it, signed in or not. A plain form, so it works without JavaScript.
+    if (p === '/feedback' && req.method === 'GET') {
+      const kind = url.searchParams.get('kind') || 'idea';
+      return html(res, 200, pages.feedbackPage(webUser, { kind, page: url.searchParams.get('from') ? safeNext(url.searchParams.get('from')) : '', contact: cfg.contact }));
+    }
+    if (p === '/feedback' && req.method === 'POST') {
+      const form = new URLSearchParams((await readBody(req, 24 * 1024)).toString());
+      const fields = { kind: form.get('kind') || 'idea', message: form.get('message') || '', email: form.get('email') || '', page: form.get('page') || '' };
+      if (form.get('website')) return html(res, 200, pages.feedbackSent(webUser, fields.kind)); // a bot filled the hidden field
+      try {
+        await takeFeedback(fields, webUser, clientIp(req), 'web');
+        return html(res, 200, pages.feedbackSent(webUser, fields.kind));
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        return html(res, e.status, pages.feedbackPage(webUser, { ...fields, error: e.message, contact: cfg.contact }));
+      }
     }
     if (p.startsWith('/api/')) return api(req, res, url, webUser);
     // Getting started: a page for people, and the same steps written for coding agents.
@@ -384,6 +407,22 @@ export function createShed(opts = {}) {
     return { link, deviceCode };
   }
 
+  // One path for the web form and `shed feedback`: check it, keep it, and tell whoever gets alerts.
+  async function takeFeedback({ kind, message, email, page }, user, ip, via) {
+    if (!pages.FEEDBACK_KINDS[kind]) throw new HttpError(400, 'Choose what kind of feedback this is.');
+    message = String(message || '').trim();
+    if (message.length < 3) throw new HttpError(400, 'Write a few words, so we know what you mean.');
+    if (message.length > 4000) throw new HttpError(400, 'That\'s a lot to take in at once. Keep it under 4,000 characters, or send it in parts.');
+    const from = user ? user.email : normEmail(email) || null;
+    if (!user && email && !from) throw new HttpError(400, 'That email address doesn\'t look right. Fix it, or leave it empty.');
+    limit('feedback-ip:' + ip, 10, 60 * 60e3, 'You\'ve sent a lot of feedback this hour. Thank you! Try again a little later.');
+    const f = store.addFeedback({ kind, message: message.slice(0, 4000), email: from, page: page ? String(page).slice(0, 200) : null, via });
+    tel.track('feedback', { user, meta: { kind, via } });
+    const label = pages.FEEDBACK_KINDS[kind][0];
+    tel.notify(`[Shed feedback] ${label}${from ? ' from ' + from : ''}`, `💬 ${label}${from ? ' from ' + from : ' (anonymous)'}${f.page ? ' · on ' + f.page : ''}\n\n${f.message}\n\nAll feedback: ${platformUrl('/admin#feedback')}`).catch(() => {});
+    return f;
+  }
+
   // ----------------------------------------------------------------------- API
   async function api(req, res, url, webUser) {
     const p = url.pathname;
@@ -411,6 +450,17 @@ export function createShed(opts = {}) {
     if (p === '/api/admin/usage' && m === 'GET') {
       if (!cfg.admins?.(user.email)) throw new HttpError(404, 'Not found.');
       return json(res, 200, tel.usage({ days: Number(url.searchParams.get('days')) || 14 }));
+    }
+    if (p === '/api/feedback' && m === 'POST') {
+      const body = await readJson(req, 24 * 1024);
+      const f = await takeFeedback({ kind: body.kind || 'idea', message: body.message, page: body.page }, user, clientIp(req), bearer ? 'cli' : 'web');
+      return json(res, 201, { id: f.id, kind: f.kind, received: true });
+    }
+    const fbDone = p.match(/^\/api\/admin\/feedback\/([0-9a-f-]{36})$/);
+    if (fbDone && m === 'POST') {
+      if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
+      if (!store.setFeedbackDone(fbDone[1], !!(await readJson(req)).done)) throw new HttpError(404, 'No such feedback.');
+      return json(res, 200, { ok: true });
     }
     if (p === '/api/me' && m === 'GET') return json(res, 200, { email: user.email, server: platformUrl(), org_domain: cfg.orgDomain, plan: planInfo(user) });
     // The dashboard's getting-started checklist: what this person has done so far.
