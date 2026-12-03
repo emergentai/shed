@@ -1,0 +1,151 @@
+// The favicon, the light/dark theme switch, and feedback (web form, CLI API, admin list, notifications).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createShed } from '../src/server.js';
+import { allowList } from '../src/cli.js';
+
+let shed, port, base, dataDir, hook, hookPort;
+const mails = [], hooks = [];
+const freePort = () => new Promise((r) => { const s = http.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
+
+before(async () => {
+  hookPort = await freePort();
+  hook = http.createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { hooks.push(JSON.parse(b)); res.end('ok'); }); });
+  await new Promise((r) => hook.listen(hookPort, '127.0.0.1', r));
+  port = await freePort();
+  base = `localhost:${port}`;
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-polish-'));
+  shed = createShed({
+    port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), logLine: () => {},
+    adminEmails: allowList('ops@shed.test'), alertEmails: ['ops@shed.test'], alertWebhook: `http://127.0.0.1:${hookPort}/hook`,
+  });
+  await shed.listen(port, '127.0.0.1');
+});
+after(async () => { await shed.close(); hook.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+
+function req(method, host, p, { headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const data = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
+    const r = http.request({ host: '127.0.0.1', port, method, path: p, headers: { host, ...(data ? { 'content-length': Buffer.byteLength(data) } : {}), ...headers } }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => { const buf = Buffer.concat(chunks); resolve({ status: res.statusCode, headers: res.headers, buf, text: buf.toString(), json: () => JSON.parse(buf) }); });
+    });
+    r.on('error', reject);
+    if (data) r.write(data);
+    r.end();
+  });
+}
+const FORM = { 'content-type': 'application/x-www-form-urlencoded' };
+const form = (o) => new URLSearchParams(o).toString();
+const lastMail = (email) => [...mails].reverse().find((m) => m.to === email);
+async function cliToken(email) {
+  const { device_code } = (await req('POST', base, '/api/cli/login', { body: { email } })).json();
+  const link = new URL(lastMail(email).link);
+  await req('POST', base, '/login/verify', { headers: FORM, body: form({ token: link.searchParams.get('token') }) });
+  return (await req('POST', base, '/api/cli/poll', { body: { device_code } })).json().token;
+}
+async function webCookie(email) {
+  await req('POST', base, '/login', { headers: FORM, body: form({ email, next: '/' }) });
+  const link = new URL(lastMail(email).link);
+  const r = await req('POST', base, '/login/verify', { headers: FORM, body: form({ token: link.searchParams.get('token'), next: '/' }) });
+  return r.headers['set-cookie'][0].split(';')[0];
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 3000) => { for (const end = Date.now() + ms; Date.now() < end && !fn();) await sleep(20); return fn(); };
+
+test('favicon: every page links it, and the platform and app hosts serve it', async () => {
+  const home = await req('GET', base, '/');
+  assert.match(home.text, /<link rel="icon" href="\/_shed\/favicon.svg" type="image\/svg\+xml">/);
+  assert.match(home.text, /rel="apple-touch-icon"/);
+  for (const [p, type] of [['/favicon.ico', 'image/x-icon'], ['/favicon.svg', 'image/svg+xml'], ['/apple-touch-icon.png', 'image/png'], ['/_shed/favicon.svg', 'image/svg+xml']]) {
+    const r = await req('GET', base, p);
+    assert.equal(r.status, 200, p);
+    assert.equal(r.headers['content-type'], type, p);
+    assert.ok(r.buf.length > 100, p);
+  }
+  const ico = (await req('GET', base, '/favicon.ico')).buf;
+  assert.deepEqual([...ico.subarray(0, 4)], [0, 0, 1, 0]); // an ICO header
+  // On an app's host the root path stays the app's own; Shed's icon is under /_shed/.
+  assert.equal((await req('GET', `nope.${base}`, '/_shed/favicon.svg')).status, 200);
+});
+
+test('theme: pages pin a saved choice before paint, offer a switch, and the kit honours data-theme', async () => {
+  const page = (await req('GET', base, '/pricing')).text;
+  const head = page.slice(0, page.indexOf('</head>'));
+  assert.ok(head.indexOf("localStorage.getItem('shed-theme')") < head.indexOf('kit.css'), 'theme is applied before the stylesheet loads');
+  assert.match(page, /data-theme-toggle hidden/);
+  const kit = (await req('GET', base, '/_shed/kit.css')).text;
+  assert.match(kit, /:root:not\(\[data-theme="light"\]\)/);
+  assert.match(kit, /:root\[data-theme="dark"\] \{ --paper: #12110d/);
+});
+
+test('feedback: anyone can send it from the web form, and it reaches the admins', async () => {
+  const page = await req('GET', base, '/feedback?kind=problem&from=/pricing');
+  assert.equal(page.status, 200);
+  assert.match(page.text, /value="problem" checked/);
+  assert.match(page.text, /name="page" value="\/pricing"/);
+  assert.match((await req('GET', base, '/')).text, /href="\/feedback" data-feedback>Send feedback/);
+
+  const bad = await req('POST', base, '/feedback', { headers: FORM, body: form({ kind: 'idea', message: ' ' }) });
+  assert.equal(bad.status, 400);
+  assert.match(bad.text, /Write a few words/);
+  const badMail = await req('POST', base, '/feedback', { headers: FORM, body: form({ kind: 'idea', message: 'Dark mode please', email: 'not-an-email' }) });
+  assert.equal(badMail.status, 400);
+  assert.match(badMail.text, /Dark mode please/, 'keeps what they typed');
+
+  const ok = await req('POST', base, '/feedback', { headers: FORM, body: form({ kind: 'problem', message: 'Deploy <b>hangs</b>', email: 'Ann@Example.com', page: '/pricing' }) });
+  assert.equal(ok.status, 200);
+  assert.match(ok.text, /We've got it/);
+  const row = shed.store.recentFeedback()[0];
+  assert.equal(row.kind, 'problem');
+  assert.equal(row.email, 'ann@example.com');
+  assert.equal(row.page, '/pricing');
+  assert.equal(row.via, 'web');
+  // Delivery happens after the response, so wait for it rather than for a fixed time.
+  assert.ok(await until(() => lastMail('ops@shed.test')?.subject?.includes('feedback')));
+  const mail = lastMail('ops@shed.test');
+  assert.match(mail.subject, /\[Shed feedback\] Something's wrong from ann@example.com/);
+  assert.match(mail.text, /Deploy <b>hangs<\/b>/);
+  assert.ok(await until(() => hooks.some((h) => h.text.startsWith('💬') && h.text.includes('Deploy'))));
+
+  // A bot that fills the hidden field is thanked, and nothing is kept.
+  const n = shed.store.recentFeedback().length;
+  await req('POST', base, '/feedback', { headers: FORM, body: form({ kind: 'idea', message: 'buy pills', website: 'http://spam' }) });
+  assert.equal(shed.store.recentFeedback().length, n);
+});
+
+test('feedback: shed feedback sends it as the signed-in person; admins see it and mark it done', async () => {
+  const t = await cliToken('bea@shed.test');
+  assert.equal((await req('POST', base, '/api/feedback', { body: { message: 'hi' } })).status, 401);
+  assert.equal((await req('POST', base, '/api/feedback', { headers: { authorization: `Bearer ${t}` }, body: { kind: 'nope', message: 'hello there' } })).status, 400);
+  const r = await req('POST', base, '/api/feedback', { headers: { authorization: `Bearer ${t}` }, body: { kind: 'idea', message: 'Deploy from GitHub', page: 'cli' } });
+  assert.equal(r.status, 201);
+  const { id } = r.json();
+  const row = shed.store.recentFeedback().find((f) => f.id === id);
+  assert.equal(row.email, 'bea@shed.test');
+  assert.equal(row.via, 'cli');
+
+  // Only admins can close it.
+  assert.equal((await req('POST', base, `/api/admin/feedback/${id}`, { headers: { authorization: `Bearer ${t}` }, body: { done: true } })).status, 404);
+  const ops = await cliToken('ops@shed.test');
+  assert.equal((await req('POST', base, `/api/admin/feedback/${id}`, { headers: { authorization: `Bearer ${ops}` }, body: { done: true } })).status, 200);
+  assert.ok(shed.store.recentFeedback().find((f) => f.id === id).done_at);
+
+  const admin = await req('GET', base, '/admin', { headers: { cookie: await webCookie('ops@shed.test') } });
+  assert.equal(admin.status, 200);
+  assert.match(admin.text, /id="feedback"/);
+  assert.match(admin.text, /Deploy from GitHub/);
+  assert.match(admin.text, /Deploy &lt;b&gt;hangs&lt;\/b&gt;/, 'messages are escaped');
+});
+
+test('feedback: one address cannot flood it', async () => {
+  let last;
+  for (let i = 0; i < 12; i++) last = await req('POST', base, '/feedback', { headers: FORM, body: form({ kind: 'other', message: 'message ' + i }) });
+  assert.equal(last.status, 429);
+  assert.match(last.text, /a lot of feedback this hour/);
+});

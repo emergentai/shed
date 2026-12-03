@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS teams (
 CREATE TABLE IF NOT EXISTS team_members (
   team_slug TEXT NOT NULL REFERENCES teams(slug) ON DELETE CASCADE, email TEXT NOT NULL, role TEXT NOT NULL, added_at INTEGER NOT NULL,
   PRIMARY KEY (team_slug, email));
+CREATE TABLE IF NOT EXISTS feedback (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, message TEXT NOT NULL, email TEXT, page TEXT, via TEXT NOT NULL,
+  created_at INTEGER NOT NULL, done_at INTEGER);
 `;
 
 export const TEAM_ROLES = ['member', 'admin'];
@@ -330,6 +333,16 @@ export function openStore(file) {
     dataBytes(slug) { return q('SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM records WHERE app_slug = ?').get(slug).n; },
     collections(slug) { return q('SELECT collection AS name, COUNT(*) AS count FROM records WHERE app_slug = ? GROUP BY collection ORDER BY collection').all(slug); },
     countRecords(slug) { return q('SELECT COUNT(*) AS n FROM records WHERE app_slug = ?').get(slug).n; },
+
+    // ---- feedback: feature requests, problems and notes people send from /feedback or `shed feedback`
+    addFeedback({ kind, message, email = null, page = null, via = 'web' }) {
+      const f = { id: randomUUID(), kind, message, email, page, via, created_at: now(), done_at: null };
+      q('INSERT INTO feedback (id, kind, message, email, page, via, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(f.id, kind, message, email, page, via, f.created_at);
+      return f;
+    },
+    recentFeedback(limit = 100) { return q('SELECT * FROM feedback ORDER BY done_at IS NOT NULL, created_at DESC LIMIT ?').all(limit); },
+    feedbackCounts() { return q("SELECT kind, COUNT(*) AS n, SUM(done_at IS NULL) AS open FROM feedback GROUP BY kind").all(); },
+    setFeedbackDone(id, done) { return q('UPDATE feedback SET done_at = ? WHERE id = ?').run(done ? now() : null, id).changes === 1; },
   };
   return store;
 }

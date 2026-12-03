@@ -171,6 +171,17 @@ $ shed rm my-app --yes
 | `shed deploy <folder> --team <team>` | Deploy into a team. The team is remembered in `shed.json`. |
 | `shed share <app> --team none\|viewer\|editor` | What the team can do on one of its apps (default `editor`). |
 
+## Feedback
+
+### `shed feedback "<message>" [--kind idea|problem|other]`
+
+Ask for a feature, report a problem, or say anything else to the people who run your Shed. It's sent as you, so they can reply. The default kind is `idea`. On the web, the same form is at `/feedback`, linked from every page's footer.
+
+```sh
+$ shed feedback "Let me deploy from a GitHub repo"
+$ shed feedback "Deploy hangs at 90% on a 40 MB folder" --kind problem
+```
+
 ## Agents and servers
 
 ### `shed mcp`

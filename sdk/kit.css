@@ -14,9 +14,12 @@
   --sans: "Archivo", ui-sans-serif, sans-serif; --mono: "Plex Mono", ui-monospace, Menlo, monospace;
   color-scheme: light dark;
 }
+/* Dark follows the system unless the page pins a theme: <html data-theme="light"> or <html data-theme="dark">. */
 @media (prefers-color-scheme: dark) {
-  :root { --paper: #12110d; --paper-2: #1c1b16; --ink: #ece9df; --ink-2: #bcb8ac; --mute: #8b877b; --hair: rgba(236, 233, 223, .15); --stop: #ef6a50; --go: #7fc48f; }
+  :root:not([data-theme="light"]) { --paper: #12110d; --paper-2: #1c1b16; --ink: #ece9df; --ink-2: #bcb8ac; --mute: #8b877b; --hair: rgba(236, 233, 223, .15); --stop: #ef6a50; --go: #7fc48f; }
 }
+:root[data-theme="dark"] { --paper: #12110d; --paper-2: #1c1b16; --ink: #ece9df; --ink-2: #bcb8ac; --mute: #8b877b; --hair: rgba(236, 233, 223, .15); --stop: #ef6a50; --go: #7fc48f; color-scheme: dark }
+:root[data-theme="light"] { color-scheme: light }
 
 *, *::before, *::after { box-sizing: border-box }
 [hidden] { display: none !important }

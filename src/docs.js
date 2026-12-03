@@ -396,7 +396,8 @@ kbd { font: 500 11px/1 var(--mono); padding: 3px 5px; border: 1px solid var(--ha
 .tk-c, .tk-out { color: #8d897d } .tk-out { font-style: normal }
 .tk-s { color: #b9d98c } .tk-k { color: #f2c200 } .tk-n { color: #f0a868 } .tk-f { color: #8fc7e8 }
 .tk-tag { color: #f2c200 } .tk-a { color: #8fc7e8 } .tk-p { color: #f2c200; user-select: none }
-@media (prefers-color-scheme: dark) { .code, .code-tabs [role=tab][aria-selected=true] { background: #1f1e18 } .code figcaption { border-bottom-color: #34322a } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .code, :root:not([data-theme=light]) .code-tabs [role=tab][aria-selected=true] { background: #1f1e18 } :root:not([data-theme=light]) .code figcaption { border-bottom-color: #34322a } }
+:root[data-theme=dark] .code, :root[data-theme=dark] .code-tabs [role=tab][aria-selected=true] { background: #1f1e18 } :root[data-theme=dark] .code figcaption { border-bottom-color: #34322a }
 .code-tabs { margin: 18px 0 } .code-tabs .code { margin: 0 }
 .code-tabs [role=tablist] { display: flex; gap: 2px; overflow-x: auto }
 .code-tabs [role=tab] { background: var(--paper-2); color: var(--ink-2); border: 0; padding: 9px 14px; font: 600 13.5px/1 var(--sans); white-space: nowrap }
