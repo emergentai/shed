@@ -10,9 +10,10 @@ description: Every limit Shed enforces, how long sign-ins last, and what each er
 | Deploy size | 50 MB. Self-hosters can change it with `SHED_MAX_DEPLOY_MB`. |
 | Files per deploy | 2,000 |
 | App name | 1 to 40 lowercase letters, digits or `-`, not starting or ending with `-`. Not `www`, `api`, `app`, `apps`, `admin`, `login`, `auth`, `static`, `mail` or `shed`. |
-| Versions kept | All of them. |
+| Versions kept | The newest 20. Older ones are deleted when you deploy. |
 | Record size | 256 KB of JSON. |
 | Records per app | 50,000, across all collections. |
+| Data per app | 100 MB of JSON, across all collections. |
 | Collection name | 1 to 64 letters, digits, `_` or `-`. |
 | Record id | 1 to 128 letters, digits, `_` or `-`. |
 | Records per `list` | 1,000 by default, up to 5,000 with `{ limit }`. |

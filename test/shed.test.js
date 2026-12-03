@@ -274,11 +274,14 @@ test('design kit and fonts are public on every host', async () => {
   assert.equal((await req('GET', base, '/_shed/fonts/../shed.db')).status, 404);
 });
 
-test('an unknown app address gets a styled page with a way back', async () => {
+test('an unknown app address looks like a private one until you sign in', async () => {
   const page = await req('GET', `nope.${base}`, '/');
-  assert.equal(page.status, 404);
-  assert.match(page.text, /no app called &quot;nope&quot;/);
-  assert.match(page.text, /Go to your apps/);
+  assert.equal(page.status, 302, 'same answer as a private app, so app names cannot be probed');
+  assert.match(page.headers.location, /^\/_shed\/login/);
+  assert.equal((await req('GET', `nope.${base}`, '/_shed/me')).status, 401);
+  const signedIn = await req('GET', base, '/auth/app?app=nope&next=/', { headers: { cookie: aliceWeb || await webLogin('alice@acme.com') } });
+  assert.equal(signedIn.status, 404);
+  assert.match(signedIn.text, /No such app/);
   const css = await req('GET', `nope.${base}`, '/_shed/kit.css');
   assert.equal(css.status, 200);
   assert.match(css.headers['content-type'], /text\/css/);
@@ -287,10 +290,10 @@ test('an unknown app address gets a styled page with a way back', async () => {
 test('sign-in that starts from an app names the app', async () => {
   const next = encodeURIComponent('/auth/app?app=standup&next=/');
   const page = await req('GET', base, `/login?next=${next}`);
-  assert.match(page.text, /<h1 class="h-msg">Sign in to open Standup\./);
+  assert.match(page.text, /<h1 class="h-msg">Sign in to open standup\./);
   assert.match((await req('GET', base, '/login')).text, /<h1 class="h-msg">Sign in\.<\/h1>/);
   const sent = await req('POST', base, '/login', { headers: FORM, body: form({ email: 'dan@acme.com', next: '/auth/app?app=standup&next=/' }) });
-  assert.match(sent.text, /takes you straight to <b>Standup<\/b>/);
+  assert.match(sent.text, /takes you straight to <b>standup<\/b>/);
 });
 
 test('risky sharing gets a warning with the undo command', () => {

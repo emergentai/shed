@@ -89,6 +89,8 @@ export function createShed(opts = {}) {
     maxFiles: opts.maxFiles || 2000,
     maxRecordBytes: 256 * 1024,
     maxRecordsPerApp: opts.maxRecordsPerApp || 50000,
+    maxDataBytesPerApp: opts.maxDataBytesPerApp || 100 * 1024 * 1024,
+    keepVersions: opts.keepVersions || 20,
     allowedEmails: opts.allowedEmails || null, // optional (email) => boolean, for invite-only servers
     sendEmail: opts.sendEmail || defaultSendEmail,
     log: opts.log || ((...a) => console.log(...a)),
@@ -143,8 +145,9 @@ export function createShed(opts = {}) {
     // Sign-in that starts from an app link names the app, so people know why they're here.
     const appFor = (next) => {
       const m = String(next || '').match(/^\/auth\/app\?(.*)$/);
-      const a = m && store.app(new URLSearchParams(m[1]).get('app') || '');
-      return a ? a.name : '';
+      // Names the requested address, not the stored app, so the page doesn't reveal which apps exist.
+      const slug = m ? new URLSearchParams(m[1]).get('app') || '' : '';
+      return SLUG_RE.test(slug) ? slug : '';
     };
     if (p === '/login' && req.method === 'GET') {
       const next = safeNext(url.searchParams.get('next'));
@@ -197,9 +200,9 @@ export function createShed(opts = {}) {
     if (p === '/auth/app' && req.method === 'GET') {
       const slug = url.searchParams.get('app') || '';
       const next = safeNext(url.searchParams.get('next'));
+      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(url.pathname + url.search));
       const app = store.app(slug);
       if (!app) return html(res, 404, pages.message('No such app.'));
-      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(url.pathname + url.search));
       const code = store.createAppCode(webUser.id, slug);
       return redirect(res, appUrl(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
     }
@@ -359,6 +362,11 @@ export function createShed(opts = {}) {
       await fsp.mkdir(appDir(slug), { recursive: true });
       await fsp.rename(tmp, path.join(appDir(slug), `v${version}`));
       store.setCurrentVersion(slug, version);
+      // Keep the newest versions; older ones are deleted so deploys can't fill the disk.
+      for (const old of store.versions(slug).slice(cfg.keepVersions)) {
+        store.deleteVersion(slug, old.version);
+        await fsp.rm(path.join(appDir(slug), `v${old.version}`), { recursive: true, force: true });
+      }
       cfg.log(`deploy ${slug} v${version} by ${user.email} (${decoded.length} files, ${bytes} bytes)`);
       return json(res, 200, { ...describe(store.app(slug), user), files: decoded.length, bytes });
     } finally {
@@ -371,6 +379,12 @@ export function createShed(opts = {}) {
     // The design kit is served on every subdomain, so even "no app here" is styled.
     if (serveAsset(res, url.pathname)) return;
     const app = store.app(slug);
+    if (!app && !store.sessionUser(cookies(req).shed_app, 'app', slug) && url.pathname !== '/_shed/login') {
+      // To someone not signed in, a missing app and a private one look the same.
+      if (req.method === 'GET' && !url.pathname.startsWith('/_shed/')) return redirect(res, `/_shed/login?next=${encodeURIComponent(url.pathname + url.search)}`);
+      throw new HttpError(401, 'Sign in to use this app.');
+    }
+    if (!app && url.pathname === '/_shed/login') return redirect(res, platformUrl(`/auth/app?app=${slug}&next=/`));
     if (!app) return html(res, 404, pages.message(`There's no app called "${slug}" here.`, platformUrl(), { home: platformUrl(), linkText: 'Go to your apps', detail: 'Check the address for typos, or ask whoever sent it for a new link.' }));
     const c = cookies(req);
     const user = store.sessionUser(c.shed_app, 'app', slug);
@@ -387,6 +401,9 @@ export function createShed(opts = {}) {
     }
     if (p === '/_shed/login') return redirect(res, platformUrl(`/auth/app?app=${slug}&next=${encodeURIComponent(safeNext(url.searchParams.get('next')))}`));
     if (p === '/_shed/logout') {
+      // Other sites, sibling apps included, can't sign people out by linking here.
+      const site = req.headers['sec-fetch-site'];
+      if (site && site !== 'same-origin' && site !== 'none') throw new HttpError(403, 'Sign out from the app itself.');
       store.deleteSession(c.shed_app);
       res.setHeader('Set-Cookie', cookie('shed_app', '', 0));
       return redirect(res, '/');
@@ -451,6 +468,7 @@ export function createShed(opts = {}) {
     } else if (!(m === 'PUT' && id)) {
       throw new HttpError(405, 'Method not allowed.');
     }
+    if (store.dataBytes(slug) + JSON.stringify(merged).length > cfg.maxDataBytesPerApp) throw new HttpError(413, 'This app has reached its data limit.');
     const rec = store.putRecord(slug, collection, recId, merged, by);
     broadcast(slug, { op: 'put', collection, id: recId, record: rec, by });
     return json(res, m === 'POST' ? 201 : 200, show(rec));
@@ -497,6 +515,8 @@ export function createShed(opts = {}) {
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'Content-Length': st.size, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+      // Other sites can't frame an app to trick people into clicking its buttons.
+      'Content-Security-Policy': "frame-ancestors 'self'",
     });
     if (req.method === 'HEAD') return res.end();
     fs.createReadStream(file).pipe(res);

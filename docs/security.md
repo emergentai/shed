@@ -30,7 +30,9 @@ Viewers read, editors write, and owners deploy and share. The server checks the 
 
 Shed asks before an owner opens an app's data to editing by anyone with the link, or adds an owner from outside the company.
 
-**Public apps don't leak who's on them.** Visitors who haven't signed in never see an email from Shed: the owner is hidden and every `_meta` email becomes a stable pseudonym. Each visitor can hold only a few live-update connections open, so one visitor can't use up the server's.
+**Public apps don't leak who's on them.** Visitors who haven't signed in never see an email from Shed: the owner is hidden and every `_meta` email becomes a stable pseudonym. Each visitor can hold only a few live-update connections open, so one visitor can't use up the server's. To someone who isn't signed in, an app that doesn't exist looks the same as a private one, so app names can't be probed.
+
+**No framing, no drive-by sign-outs.** Other sites can't put an app in a frame to trick people into clicking its buttons (`frame-ancestors 'self'`), and can't sign people out of an app by linking to it. Each app's data is capped at 100 MB and Shed keeps the newest 20 deploys, so nobody can fill the disk.
 
 ## Sign-in
 

@@ -43,7 +43,7 @@ before(async () => {
   port = await freePort();
   base = `localhost:${port}`;
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-sec-'));
-  shed = createShed({ port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {}, maxStreamsPerIp: 2,
+  shed = createShed({ port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {}, maxStreamsPerIp: 2, maxDataBytesPerApp: 4000, keepVersions: 2,
     allowedEmails: (e) => e.endsWith('@acme.com'), clientIpHeader: 'x-test-ip' });
   await shed.listen(port, '127.0.0.1');
 
@@ -127,4 +127,38 @@ test('expired tokens and sessions are purged', () => {
 
 test('the landing page answers HEAD', async () => {
   assert.equal((await req('HEAD', base, '/')).status, 200);
+});
+
+test('other sites cannot sign people out of an app', async () => {
+  const h = (site) => ({ cookie: ownerApp, 'sec-fetch-site': site });
+  assert.equal((await req('GET', `board.${base}`, '/_shed/logout', { headers: h('cross-site') })).status, 403);
+  assert.equal((await req('GET', `board.${base}`, '/_shed/logout', { headers: h('same-site') })).status, 403, 'sibling apps count as other sites');
+  assert.equal((await req('GET', `board.${base}`, '/_shed/me', { headers: { cookie: ownerApp } })).json().role, 'owner', 'still signed in');
+});
+
+test('app data has a size cap', async () => {
+  const big = 'x'.repeat(3000);
+  const ok = await req('POST', `board.${base}`, '/_shed/db/blobs', { headers: { cookie: ownerApp, 'x-shed': '1' }, body: { big } });
+  assert.equal(ok.status, 201);
+  const over = await req('POST', `board.${base}`, '/_shed/db/blobs', { headers: { cookie: ownerApp, 'x-shed': '1' }, body: { big } });
+  assert.equal(over.status, 413);
+  assert.match(over.json().error, /data limit/);
+});
+
+test('deploys keep the newest versions only, and app pages refuse framing', async () => {
+  const { device_code } = (await req('POST', base, '/api/cli/login', { body: { email: 'owner@acme.com' } })).json();
+  const link = new URL(mails.at(-1).link);
+  await req('POST', base, '/login/verify', { headers: FORM, body: new URLSearchParams({ token: link.searchParams.get('token') }).toString() });
+  const { token } = (await req('POST', base, '/api/cli/poll', { body: { device_code } })).json();
+  const auth = { authorization: `Bearer ${token}` };
+  for (let i = 1; i <= 3; i++) {
+    const r = await req('POST', base, '/api/apps/site/deploy', { headers: auth, body: { files: [{ path: 'index.html', data: Buffer.from(`<h1>v${i}</h1>`).toString('base64') }] } });
+    assert.equal(r.status, 200, r.text);
+  }
+  const info = (await req('GET', base, '/api/apps/site', { headers: auth })).json();
+  assert.deepEqual(info.versions.map((v) => v.version), [3, 2]);
+  assert.ok(!fs.existsSync(path.join(dataDir, 'apps', 'site', 'v1')), 'old files are deleted');
+  shed.store.setAccess('site', { public_role: 'viewer' });
+  const page = await req('GET', `site.${base}`, '/');
+  assert.equal(page.headers['content-security-policy'], "frame-ancestors 'self'");
 });
