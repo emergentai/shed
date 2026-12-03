@@ -27,6 +27,7 @@ main { flex: 1 0 auto; width: 100% }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 18px }
 .who { display: flex; align-items: center; gap: 14px }
 .who form { margin: 0 }
+.form-error { margin: 0; padding: 12px 14px; border-left: 3px solid var(--signal); background: var(--paper-2); font-weight: 600 }
 .top-nav { display: flex; gap: 26px; margin-left: auto; margin-right: 22px; font: 500 14px/1 var(--sans) } .top-nav a { text-decoration: none } .top-nav a:hover { text-decoration: underline; background: none; color: inherit }
 @media (max-width: 860px) { .top-nav { display: none } }
 @media (max-width: 560px) { .who .sh-mono { display: none } }
@@ -104,13 +105,14 @@ export const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 
 export { home } from './home.js';
 
-export function login(next) {
+export function login(next, { email = '', error = '' } = {}) {
   return layout('Sign in', `
 <div class="narrow">
   <h1 class="h-msg">Sign in.</h1>
   <p class="lead">No password. We email you a link that works once, for fifteen minutes.</p>
   <form method="post" action="/login" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}">
-    <label>Work email<input type="email" name="email" placeholder="you@company.com" autocomplete="email" required autofocus></label>
+    ${error ? `<p class="form-error" id="login-error" role="alert">${esc(error)}</p>` : ''}
+    <label>Work email<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
     <div><button>Email me a link</button></div>
   </form>
 </div>`);
@@ -140,7 +142,7 @@ export function confirm(token, next, row) {
 }
 
 export function message(text, link, opts = {}) {
-  return layout('Shed', `<div class="narrow"><h1 class="h-msg">${esc(text)}</h1>${link ? `<div style="margin-top:28px"><a class="sh-btn" href="${esc(link)}">Continue</a></div>` : ''}</div>`, null, opts);
+  return layout(text.replace(/\.$/, '').slice(0, 60), `<div class="narrow"><h1 class="h-msg">${esc(text)}</h1>${link ? `<div style="margin-top:28px"><a class="sh-btn" href="${esc(link)}">Continue</a></div>` : ''}</div>`, null, opts);
 }
 
 export function noAccess(email, app, ownerEmail, home) {

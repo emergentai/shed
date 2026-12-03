@@ -237,6 +237,18 @@ test('invite-only allow list', async () => {
   } finally { await s2.close(); fs.rmSync(dir2, { recursive: true, force: true }); }
 });
 
+test('sign-in errors keep the form, the email and say what to do', async () => {
+  const bad = await req('POST', base, '/login', { headers: FORM, body: form({ email: 'not-an-email' }) });
+  assert.equal(bad.status, 400);
+  assert.match(bad.text, /name="email" value="not-an-email"/);
+  assert.match(bad.text, /role="alert"/);
+  for (let i = 0; i < 5; i++) await req('POST', base, '/login', { headers: FORM, body: form({ email: 'spam@acme.com' }) });
+  const limited = await req('POST', base, '/login', { headers: FORM, body: form({ email: 'spam@acme.com' }) });
+  assert.equal(limited.status, 429);
+  assert.match(limited.text, /five links in ten minutes/);
+  assert.match(limited.text, /<form method="post" action="\/login"/);
+});
+
 test('design kit and fonts are public on every host', async () => {
   for (const host of [base, `standup.${base}`]) {
     const css = await req('GET', host, '/_shed/kit.css');
