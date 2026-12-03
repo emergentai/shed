@@ -10,6 +10,7 @@ Hosting
   shed serve [--port 8080] [--data ./shed-data] [--base-url URL] [--org-domain example.com] [--dev]
              [--allow "ann@x.com,@acme.com"] [--max-deploy-mb 50]
              [--free-plan on|"apps=5,deploy_mb=5"] [--admins "you@x.com"]
+             [--alert-emails "you@x.com"] [--alert-webhook URL] [--metrics-port 9091]
 
 Using a Shed
   shed login [--email you@company.com] [--no-wait] [--server URL]   (defaults to Shed Cloud, free)
@@ -35,7 +36,7 @@ SDK reference (sign-in, roles, data, live updates): https://github.com/emergenta
 // The options each command takes. Anything else is an error, so a typo never passes silently.
 const SIGN_IN = ['email', 'server', 'no-wait', 'wait', 'resend'];
 const OPTIONS = {
-  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'admins', 'host'],
+  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port'],
   login: SIGN_IN, deploy: ['name', ...SIGN_IN], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public'],
   rm: ['yes'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
 };
@@ -94,9 +95,24 @@ export async function main(argv) {
         clientIpHeader: args['client-ip-header'] || process.env.SHED_CLIENT_IP_HEADER,
         freePlan: parseFreePlan(args['free-plan'] ?? process.env.SHED_FREE_PLAN),
         adminEmails: allowList(args.admins || process.env.SHED_ADMIN_EMAILS),
+        // Alerts go to SHED_ALERT_EMAILS, or else to the admins listed by address (not by @domain).
+        alertEmails: emailsOnly(args['alert-emails'] || process.env.SHED_ALERT_EMAILS || args.admins || process.env.SHED_ADMIN_EMAILS),
+        alertWebhook: args['alert-webhook'] || process.env.SHED_ALERT_WEBHOOK,
       });
       await shed.listen(port, args.host || process.env.HOST);
+      const metricsPort = Number(args['metrics-port'] || process.env.SHED_METRICS_PORT || 0);
+      if (metricsPort) await shed.listenMetrics(metricsPort, args.host || process.env.HOST);
+      // A crash still reaches someone: log it, alert, then exit so the supervisor (Fly) restarts the process.
+      const crash = (kind) => (err) => {
+        shed.telemetry.log('fatal', kind, { error: String(err?.stack || err) });
+        Promise.race([shed.telemetry.alert('crash', `Shed crashed (${kind}): ${String(err?.message || err).slice(0, 200)}`, { stack: String(err?.stack || '').split('\n').slice(0, 6).join(' | ') }), new Promise((r) => setTimeout(r, 4000))])
+          .finally(() => process.exit(1));
+      };
+      process.on('uncaughtException', crash('uncaughtException'));
+      process.on('unhandledRejection', crash('unhandledRejection'));
       console.log(`Shed is running at ${shed.platformUrl()}  (apps at ${shed.appUrl('<app>')})${shed.cfg.dev ? '  [dev mode]' : ''}`);
+      if (metricsPort) console.log(`Metrics (Prometheus) on port ${metricsPort} at /metrics`);
+      console.log(`Alerts: ${[...shed.cfg.alertEmails, shed.cfg.alertWebhook ? 'webhook' : null].filter(Boolean).join(', ') || 'off (set SHED_ALERT_EMAILS or SHED_ALERT_WEBHOOK)'}`);
       if (shed.cfg.freePlan) console.log(`Cloud Free is on: anyone can sign up and publish ${shed.cfg.freePlan.apps} apps. The allow list gets the server's full limits.`);
       return;
     }
@@ -195,6 +211,11 @@ export async function main(argv) {
     case undefined: case 'help': case '--help': console.log(HELP); return;
     default: throw new Error(`Unknown command "${cmd}".\n\n${HELP}`);
   }
+}
+
+// "ann@x.com,@acme.com" -> ["ann@x.com"]: the addresses in a list, without the domains.
+export function emailsOnly(spec) {
+  return String(spec || '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));
 }
 
 // "ann@x.com,@acme.com" -> invite-only: those emails and anyone at those domains may sign in.

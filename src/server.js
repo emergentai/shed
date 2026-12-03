@@ -16,6 +16,8 @@ import { openStore, rank, token, signinAllows } from './store.js';
 import * as pages from './pages.js';
 import { docsPage, docsMarkdown, llmsTxt } from './docs.js';
 import { startMarkdown, skillMarkdown } from './start.js';
+import { createTelemetry, routeOf } from './telemetry.js';
+import { adminPage } from './admin.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = path.join(HERE, '..', 'sdk');
@@ -103,9 +105,16 @@ export function createShed(opts = {}) {
     freePlan: opts.freePlan || null,
     admins: opts.adminEmails || null, // optional (email) => boolean: may delete any app, to take down abuse
     contact: opts.contact || 'https://emergentai.ca',
+    // Telemetry: JSON log lines, and where alerts go (admin inboxes and/or a Slack or Discord webhook).
+    logLine: opts.logLine || opts.log || ((line) => console.log(line)),
+    alertEmails: opts.alertEmails || [],
+    alertWebhook: opts.alertWebhook || null,
+    requestLog: opts.requestLog ?? true,
   };
   fs.mkdirSync(path.join(cfg.dataDir, 'apps'), { recursive: true });
   const store = openStore(path.join(cfg.dataDir, 'shed.db'));
+  const tel = createTelemetry({ db: store.db, cfg });
+  tel.checkDisk();
   const subscribers = new Map(); // slug -> Map<res, anonymous?>
   const hits = new Map(); // rate-limit key -> [timestamps]
   const streamsByIp = new Map(); // ip -> open live-update streams
@@ -125,11 +134,14 @@ export function createShed(opts = {}) {
   // Expired sign-in links, device codes, handoff codes and sessions are deleted, and old rate-limit entries dropped.
   const sweep = setInterval(() => {
     store.purgeExpired();
+    tel.purge();
+    tel.checkDisk();
     const cutoff = Date.now() - 60 * 60e3;
     for (const [k, v] of hits) if (!v.some((t) => t > cutoff)) hits.delete(k);
   }, 10 * 60e3);
   sweep.unref();
 
+  const limitHit = (limit, user, app, status, message) => { tel.track('limit_hit', { user, app, meta: { limit } }); return new HttpError(status, message); };
   const platformUrl = (p = '/') => `${cfg.proto}//${cfg.baseHost}${p}`;
   const appUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.baseHost}${p}`;
   const appDir = (slug) => path.join(cfg.dataDir, 'apps', slug);
@@ -208,7 +220,11 @@ export function createShed(opts = {}) {
       url.searchParams.set('next', form.get('next') || '/');
       const row = store.consumeLoginToken(form.get('token'));
       if (!row) return html(res, 400, pages.message('That sign-in link has expired or was already used.', '/login'));
+      const isNew = !store.userByEmail(row.email);
       const user = store.ensureUser(row.email);
+      const via = row.device_code ? 'cli' : appFromNext(form.get('next') || '') ? 'app_link' : 'web';
+      if (isNew) tel.track('signup', { user, meta: { via } });
+      tel.track('login', { user, meta: { via } });
       const t = store.createSession(user.id, 'web');
       res.setHeader('Set-Cookie', cookie('shed_session', t, 30 * 86400));
       if (row.device_code) {
@@ -234,6 +250,19 @@ export function createShed(opts = {}) {
       if (!app) return html(res, 404, pages.message('No such app.'));
       const code = store.createAppCode(webUser.id, slug);
       return redirect(res, appUrl(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
+    }
+    // For uptime checks and Fly: the database answers and the disk isn't full.
+    if (p === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) {
+      let ok = true, db = 'ok';
+      try { store.db.prepare('SELECT 1').get(); } catch (e) { ok = false; db = e.message; }
+      const disk = tel.diskUsage();
+      if (disk && disk.ratio > 0.97) ok = false;
+      return send(res, ok ? 200 : 503, JSON.stringify({ ok, db, disk_used: disk ? Math.round(disk.ratio * 100) / 100 : null }), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    }
+    if (p === '/admin' && req.method === 'GET') {
+      if (!webUser) return redirect(res, '/login?next=/admin');
+      if (!cfg.admins?.(webUser.email)) return html(res, 404, pages.message('Not found.'));
+      return html(res, 200, adminPage(tel.usage({ days: 14 }), webUser, cfg));
     }
     if (p.startsWith('/api/')) return api(req, res, url, webUser);
     // Getting started: a page for people, and the same steps written for coding agents.
@@ -294,6 +323,10 @@ export function createShed(opts = {}) {
       : req.headers['x-shed-csrf'] ? webUser : null;
     if (!user) throw new HttpError(401, `Sign in first: npx shedcloud login --server ${platformUrl().replace(/\/$/, '')}`);
 
+    if (p === '/api/admin/usage' && m === 'GET') {
+      if (!cfg.admins?.(user.email)) throw new HttpError(404, 'Not found.');
+      return json(res, 200, tel.usage({ days: Number(url.searchParams.get('days')) || 14 }));
+    }
     if (p === '/api/me' && m === 'GET') return json(res, 200, { email: user.email, server: platformUrl(), org_domain: cfg.orgDomain, plan: planInfo(user) });
     // The dashboard's getting-started checklist: what this person has done so far.
     if (p === '/api/onboarding' && m === 'GET') {
@@ -347,6 +380,8 @@ export function createShed(opts = {}) {
         store.setAccess(slug, body);
       });
       const updated = store.app(slug);
+      tel.track('share', { user, app: slug, meta: { added: changes.filter((c) => c.role !== 'none').length, invite: !!body.invite,
+        ...Object.fromEntries(['org_role', 'signin_role', 'public_role'].filter((k) => body[k] !== undefined).map((k) => [k, body[k]])), domain: !!body.signin_domain } });
       const invited = [], devLinks = {}, failed = [];
       if (body.invite) {
         for (const c of changes) {
@@ -364,8 +399,12 @@ export function createShed(opts = {}) {
               text: `${user.email} shared "${updated.name}" with you on Shed. You can ${can} it.\n\nOpen it:\n${link}\n\nThe link signs you in as ${email} and works once, for 7 days. After that, open ${appUrl(slug)} and sign in with this address.\n\nNot expecting this? Ignore it: nothing happens unless you click.` }) === false && !cfg.dev) throw new Error('no email');
             invited.push(email);
             if (cfg.dev) devLinks[email] = link;
-          } catch { failed.push(email); }
+          } catch (e) {
+            failed.push(email);
+            if (e.message !== 'no email') tel.alert('email:invite', 'Invite emails are failing', { error: e.message }).catch(() => {});
+          }
         }
+        if (invited.length) tel.track('invite', { user, app: slug, meta: { count: invited.length } });
       }
       return json(res, 200, { ...describe(updated, user), members: store.members(slug), ...(body.invite ? { invited, invite_failed: failed } : {}), ...(cfg.dev && invited.length ? { dev_invite_links: devLinks } : {}) });
     }
@@ -375,11 +414,13 @@ export function createShed(opts = {}) {
       const all = store.versions(slug).map((v) => v.version);
       if (!all.includes(version)) throw new HttpError(400, `No version ${raw ?? ''} of "${slug}". It has ${all.map((n) => 'v' + n).join(', ')}.`);
       store.setCurrentVersion(slug, version);
+      tel.track('rollback', { user, app: slug, meta: { version } });
       return json(res, 200, describe(store.app(slug), user));
     }
     if (action === '' && m === 'DELETE') {
       if (app.owner_id !== user.id && !cfg.admins?.(user.email)) throw new HttpError(403, 'Only the creator can delete an app.');
       store.deleteApp(slug);
+      tel.track('app_deleted', { user, app: slug, meta: { by_admin: app.owner_id !== user.id } });
       await fsp.rm(appDir(slug), { recursive: true, force: true });
       return json(res, 200, { deleted: slug });
     }
@@ -417,7 +458,7 @@ export function createShed(opts = {}) {
       const have = store.appsOwnedBy(user.id);
       if (have >= lim.apps) {
         const mine = store.appsFor(user, null).filter((a) => a.owner_id === user.id).map((a) => a.slug);
-        throw new HttpError(402, `Cloud Free includes ${lim.apps} apps, and you have ${have} (${mine.join(', ')}). Deploy a new version of one of them, or delete one you no longer need with: npx shedcloud rm <app> --yes.${freeNote(user)}`);
+        throw limitHit('apps', user, slug, 402, `Cloud Free includes ${lim.apps} apps, and you have ${have} (${mine.join(', ')}). Deploy a new version of one of them, or delete one you no longer need with: npx shedcloud rm <app> --yes.${freeNote(user)}`);
       }
     }
     // Read up to the server's own cap (base64 adds a third), so a deploy over the plan's limit gets a clear message, not a dropped connection.
@@ -429,7 +470,7 @@ export function createShed(opts = {}) {
     const decoded = files.map((f) => ({ path: safeRelPath(f.path), data: Buffer.from(String(f.data || ''), 'base64') }));
     const bytes = decoded.reduce((n, f) => n + f.data.length, 0);
     if (bytes > lim.deployBytes) {
-      throw new HttpError(413, `Deploy is too large: ${(bytes / 1048576).toFixed(1)} MB, and the limit is ${Math.round(lim.deployBytes / 1048576)} MB. Deploy only the built output (for example dist/), without source maps, videos or data files.${freeNote(owner)}`);
+      throw limitHit('deploy_size', user, slug, 413, `Deploy is too large: ${(bytes / 1048576).toFixed(1)} MB, and the limit is ${Math.round(lim.deployBytes / 1048576)} MB. Deploy only the built output (for example dist/), without source maps, videos or data files.${freeNote(owner)}`);
     }
 
     const tmp = path.join(cfg.dataDir, 'apps', `.tmp-${randomUUID()}`);
@@ -454,7 +495,8 @@ export function createShed(opts = {}) {
         store.deleteVersion(slug, old.version);
         await fsp.rm(path.join(appDir(slug), `v${old.version}`), { recursive: true, force: true });
       }
-      cfg.log(`deploy ${slug} v${version} by ${user.email} (${decoded.length} files, ${bytes} bytes)`);
+      tel.track('deploy', { user, app: slug, meta: { version, files: decoded.length, bytes, first: version === 1 } });
+      tel.log('info', 'deploy', { app: slug, version, files: decoded.length, bytes });
       return json(res, 200, { ...describe(store.app(slug), user), files: decoded.length, bytes });
     } finally {
       await fsp.rm(tmp, { recursive: true, force: true });
@@ -508,6 +550,7 @@ export function createShed(opts = {}) {
     if (p === '/_shed/events') return events(req, res, slug, !user);
     if (p.startsWith('/_shed/db/')) return data(req, res, url, app, user, role);
     if (p.startsWith('/_shed/')) throw new HttpError(404, 'Not found.');
+    if (req.method === 'GET' && (p === '/' || p.endsWith('.html') || !path.extname(p))) tel.appOpen(user, app, role);
     return serveFile(req, res, app, p);
   }
 
@@ -554,7 +597,7 @@ export function createShed(opts = {}) {
     let recId = id, merged = fields;
     if (m === 'POST' && !id) {
       if (rule === 'author' && bodyId && store.getRecord(slug, collection, String(bodyId))) throw new HttpError(409, `A record with id "${bodyId}" already exists in "${collection}".`);
-      if (store.countRecords(slug) >= lim.recordsPerApp) throw new HttpError(413, `This app has reached its record limit (${lim.recordsPerApp.toLocaleString('en-US')}). Delete records it no longer needs.`);
+      if (store.countRecords(slug) >= lim.recordsPerApp) throw limitHit('records', user, slug, 413, `This app has reached its record limit (${lim.recordsPerApp.toLocaleString('en-US')}). Delete records it no longer needs.`);
       recId = bodyId && ID_RE.test(String(bodyId)) ? String(bodyId) : randomUUID();
     } else if (m === 'PATCH' && id) {
       const cur = store.getRecord(slug, collection, id);
@@ -567,7 +610,7 @@ export function createShed(opts = {}) {
     } else {
       throw new HttpError(405, 'Method not allowed.');
     }
-    if (store.dataBytes(slug) + JSON.stringify(merged).length > lim.dataBytesPerApp) throw new HttpError(413, `This app has reached its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB). Delete records it no longer needs.`);
+    if (store.dataBytes(slug) + JSON.stringify(merged).length > lim.dataBytesPerApp) throw limitHit('data', user, slug, 413, `This app has reached its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB). Delete records it no longer needs.`);
     const rec = store.putRecord(slug, collection, recId, merged, by);
     broadcast(slug, { op: 'put', collection, id: recId, record: rec, by });
     return json(res, m === 'POST' ? 201 : 200, show(rec));
@@ -623,8 +666,17 @@ export function createShed(opts = {}) {
 
   // -------------------------------------------------------------------- server
   async function handle(req, res) {
+    const t0 = process.hrtime.bigint();
+    const host = String(req.headers.host || '').toLowerCase();
+    let route = 'unknown';
+    try { route = routeOf(host, cfg.baseHost, req.method, new URL(req.url, 'http://x').pathname); } catch { /* bad URL: stays unknown */ }
+    res.on('close', () => {
+      const s = Number(process.hrtime.bigint() - t0) / 1e9;
+      tel.observe(route, res.statusCode, s);
+      // Paths can hold tokens (/login/verify?token=...), so logs get the route name, never the URL.
+      if (cfg.requestLog && route !== 'asset' && route !== 'health') tel.log('info', 'request', { method: req.method, route, status: res.statusCode, ms: Math.round(s * 1000) });
+    });
     try {
-      const host = String(req.headers.host || '').toLowerCase();
       const url = new URL(req.url, `${cfg.proto}//${host || cfg.baseHost}`);
       if (cfg.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
       if (host === cfg.baseHost) return await platform(req, res, url);
@@ -635,7 +687,7 @@ export function createShed(opts = {}) {
       return html(res, 404, pages.message(`Unknown host. Expected ${cfg.baseHost} or <app>.${cfg.baseHost}.`));
     } catch (err) {
       const status = err.status || 500;
-      if (status === 500) cfg.log('error', err);
+      if (status >= 500) tel.serverError(err, { route, method: req.method, status });
       if (res.headersSent) return res.end();
       const wantsJson = (req.url || '').includes('/api/') || (req.url || '').includes('/_shed/') || req.headers.accept?.includes('json');
       return wantsJson ? json(res, status, { error: status === 500 ? 'Internal error.' : err.message })
@@ -645,10 +697,19 @@ export function createShed(opts = {}) {
   }
 
   const server = http.createServer(handle);
+  let metricsServer = null;
   return {
-    server, store, cfg, platformUrl, appUrl,
+    server, store, cfg, platformUrl, appUrl, telemetry: tel,
+    // Prometheus metrics on their own port, so they're never public (Fly scrapes it privately).
+    listenMetrics: (port, host) => new Promise((r) => {
+      metricsServer = http.createServer((req, res) => {
+        if (req.url !== '/metrics') return send(res, 404, 'Not found.');
+        send(res, 200, tel.prometheus({ live_streams: streamCount }), { 'Content-Type': 'text/plain; version=0.0.4' });
+      });
+      metricsServer.listen(port, host, () => r(metricsServer.address().port));
+    }),
     listen: (port = opts.port || 8080, host) => new Promise((r) => server.listen(port, host, () => r(server.address().port))),
-    close: () => new Promise((r) => { clearInterval(sweep); for (const s of subscribers.values()) for (const res of s.keys()) res.end(); server.closeAllConnections?.(); server.close(() => { store.db.close(); r(); }); }),
+    close: () => new Promise((r) => { clearInterval(sweep); for (const s of subscribers.values()) for (const res of s.keys()) res.end(); metricsServer?.close(); server.closeAllConnections?.(); server.close(() => { store.db.close(); r(); }); }),
   };
 }
 
@@ -757,6 +818,7 @@ async function defaultSendEmail({ to, subject, text, link, cfg, kind }) {
     if (!r.ok) throw new HttpError(502, 'Could not send the sign-in email.');
     return;
   }
+  if (kind === 'alert') return false; // already in the log as level "alert"
   cfg.log(`${kind === 'invite' ? 'invite' : 'sign-in'} link for ${to}: ${link}${cfg.dev ? '' : '  (set RESEND_API_KEY to email it)'}`);
   return false;
 }

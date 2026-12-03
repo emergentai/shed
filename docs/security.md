@@ -48,6 +48,10 @@ An app's code runs in the visitor's browser like any web page, so it can call ot
 
 Treat an app like a shared doc from its author: open the ones you trust, and give edit access to people, not links.
 
+## What Shed records about use
+
+To run the service, Shed keeps a log of actions in its own database: sign-ups, sign-ins, deploys, shares, invites, deletions, limits reached, server errors, and the first time each day someone opens an app shared with them. Each entry has the person's account, the app's name and a few numbers (such as a deploy's size). It never includes what's inside an app or its records, and no IP addresses. Entries are deleted after about 13 months. Request logs and metrics name the kind of request, never its full address, so sign-in tokens never reach a log. Nothing is sent to analytics or tracking services. Details are in [Operations](operations.md).
+
 ## Running your own
 
 If you self-host, serve Shed only over HTTPS, set who may publish, never run it with `--dev` where others can reach it, and keep backups off the server. The [self-host guide](self-host.md) has the full checklist.

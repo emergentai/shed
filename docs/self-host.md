@@ -45,7 +45,12 @@ Put any TLS-terminating proxy or load balancer in front that sends both `shed.ex
 | `PORT`, `HOST` | `--port`, `--host` | Where to listen (8080). |
 | `SHED_MAX_DEPLOY_MB` | `--max-deploy-mb` | Largest deploy accepted (50). |
 | `SHED_CLIENT_IP_HEADER` | `--client-ip-header` | Behind a proxy, the header holding the visitor's IP, such as `fly-client-ip` or `x-real-ip`, for per-visitor limits. Only set it if your proxy overwrites that header. |
+| `SHED_ALERT_EMAILS` | `--alert-emails` | Who gets alert emails (server errors, failing sign-in emails, crashes, a filling disk). Defaults to the addresses in `SHED_ADMIN_EMAILS`. Needs `RESEND_API_KEY`. |
+| `SHED_ALERT_WEBHOOK` | `--alert-webhook` | A Slack or Discord incoming-webhook URL that also gets alerts. |
+| `SHED_METRICS_PORT` | `--metrics-port` | Serve Prometheus metrics at `/metrics` on this port. Keep the port private. |
 | `SHED_DEV=1` | `--dev` | Shows sign-in links on screen instead of emailing them. Never use it on a server other people can reach. |
+
+Monitoring, alerts and the admin page are covered in [Operations](operations.md).
 
 ## DNS
 
