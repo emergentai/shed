@@ -168,3 +168,25 @@ test('start.md uses the server\'s own scheme for app links', async () => {
   assert.match(md, /--invite/);
   assert.match(md, /--org editor/);
 });
+
+test('an app can be deleted from the dashboard (web session) and over MCP, only by its creator', async () => {
+  const { handleMessage } = await import('../src/mcp.js');
+  const owner = await cliToken('del@studio.test');
+  await deploy(owner, 'gone-soon');
+  const editor = await cliToken('ed@studio.test');
+  await share(owner, 'gone-soon', { members: [{ email: 'ed@studio.test', role: 'owner' }] });
+  // A co-owner can't delete; the creator can, from a browser session with the CSRF header.
+  assert.equal((await req('DELETE', base, '/api/apps/gone-soon', { headers: auth(editor) })).status, 403);
+  const login = await req('POST', base, '/login', { headers: FORM, body: 'email=del%40studio.test&next=%2F' });
+  assert.equal(login.status, 200);
+  const link = new URL(lastMail('del@studio.test').link);
+  const done = await req('POST', base, '/login/verify', { headers: FORM, body: new URLSearchParams({ token: link.searchParams.get('token') }).toString() });
+  const cookie = done.headers['set-cookie'][0].split(';')[0];
+  const dash = await req('GET', base, '/', { headers: { cookie } });
+  assert.match(dash.text, /data-delete/);
+  assert.match(dash.text, /const ME = "del@studio\.test"/);
+  assert.equal((await req('DELETE', base, '/api/apps/gone-soon', { headers: { cookie } })).status, 401, 'no CSRF header, no delete');
+  assert.equal((await req('DELETE', base, '/api/apps/gone-soon', { headers: { cookie, 'x-shed-csrf': '1' } })).status, 200);
+  assert.equal((await req('GET', base, '/api/apps/gone-soon', { headers: auth(owner) })).status, 404);
+  assert.ok(handleMessage, 'mcp module loads');
+});

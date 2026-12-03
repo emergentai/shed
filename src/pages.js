@@ -69,14 +69,18 @@ main { flex: 1 0 auto; width: 100% }
 .apps .access-m { display: none }
 .inv { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink-2); margin-top: 10px; text-transform: none; letter-spacing: 0; font-weight: 400 }
 .inv input { width: auto; margin: 0 }
+button.is-danger.is-quiet { color: var(--stop); border-color: var(--stop) }
+button.is-danger.is-quiet:hover { background: var(--stop); color: #fff }
 .apps tr.is-open td { background: var(--paper-2) }
+/* Inset every row, so text never touches the edge of the open row's shaded band. */
+.apps th:first-child, .apps td:first-child { padding-left: 18px } .apps th:last-child, .apps td:last-child { padding-right: 18px }
 .drawer td { background: var(--paper-2); padding: 4px 18px 22px !important }
 .drawer .split { gap: 36px }
 .people > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--hair) }
 .people .sh-mono { overflow: hidden; text-overflow: ellipsis }
 .people select { padding: 6px 28px 6px 8px; font-size: 14px }
 .add { display: grid; grid-template-columns: 1fr auto auto; gap: 8px }
-@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 60% } .apps col.c-you { width: 20% } .apps col.c-act { width: 20% } }
+@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 50% } .apps col.c-you { width: 24% } .apps col.c-act { width: 26% } .apps th:first-child, .apps td:first-child { padding-left: 12px } .apps th:last-child, .apps td:last-child { padding-right: 12px } .drawer td { padding: 4px 12px 22px !important } }
 .access-grid { display: grid; gap: 14px; margin-top: 18px }
 .empty { padding: 34px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
 `;
@@ -221,13 +225,22 @@ export function dashboard(user, cfg) {
 
 <script>
 const ORG = ${JSON.stringify(cfg.orgDomain)};
+const ME = ${JSON.stringify(user.email).replace(/</g, '\\u003c')};
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const api = async (p, body) => {
-  const r = await fetch(p, { method: body ? 'POST' : 'GET', headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+const api = async (p, body, method) => {
+  const r = await fetch(p, { method: method || (body ? 'POST' : 'GET'), headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
   const j = await r.json(); if (!r.ok) throw new Error(j.error); return j;
 };
 const sel = (cur, list, attrs) => '<select ' + attrs + '>' + list.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
-const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+const ago = (t) => {
+  const m = Math.round((Date.now() - t) / 60000), h = Math.round(m / 60), d = Math.round(m / 1440);
+  if (m < 1) return 'just now';
+  if (m < 60) return m + ' min ago';
+  if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+  if (d === 1) return 'yesterday';
+  if (d < 30) return d + ' days ago';
+  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d > 300 ? 'numeric' : undefined });
+};
 function access(a) {
   const can = (r) => (r === 'editor' ? 'edit' : 'view');
   const wide = [];
@@ -288,7 +301,9 @@ async function fillDrawer(slug) {
     a.versions.slice(0, 6).map((v) => '<div><span class="sh-mono">v' + v.version + ' <span class="sh-mute">' + ago(v.created_at) + ' · ' + esc(v.created_by) + '</span></span>' +
       (v.version === a.version ? '<span class="sh-tape is-signal">Live</span>' : '<button class="is-quiet is-small" data-restore="' + v.version + '">Restore</button>') + '</div>').join('') + '</div>' +
     (a.versions.length > 6 ? '<p class="sh-mute" style="font-size:14px;margin-top:8px">' + (a.versions.length - 6) + ' older versions: <code>npx shedcloud info ' + esc(slug) + '</code></p>' : '') +
-    '<p class="sh-mute" style="font-size:14px;margin-top:8px">Restoring changes the code people see. Data stays as it is.</p></div></div>';
+    '<p class="sh-mute" style="font-size:14px;margin-top:8px">Restoring changes the code people see. Data stays as it is.</p>' +
+    (a.owner === ME ? '<div class="sh-label" style="margin:22px 0 6px">Delete</div><p class="sh-mute" style="font-size:14px;margin:0 0 10px">Removes the app, its ' + a.versions.length + (a.versions.length === 1 ? ' version' : ' versions') + ' and ' + a.records + (a.records === 1 ? ' record' : ' records') + ' for good, and frees its name. Nobody can open it after this.</p><button class="is-quiet is-small is-danger" data-delete="' + esc(slug) + '">Delete app…</button>' : '') +
+    '</div></div>';
 }
 const share = async (slug, body) => {
   try {
@@ -301,6 +316,16 @@ const share = async (slug, body) => {
 document.addEventListener('click', async (e) => {
   const c = e.target.closest('[data-copy-link]');
   if (c) { await navigator.clipboard.writeText(c.dataset.copyLink); c.textContent = 'Copied'; setTimeout(() => (c.textContent = 'Copy link'), 1400); return; }
+  const del = e.target.closest('[data-delete]');
+  if (del) {
+    const slug = del.dataset.delete;
+    const typed = prompt('This deletes ' + slug + ', every version and all its data. There is no undo.\\n\\nType the app name to confirm:');
+    if (typed === null) return;
+    if (typed.trim() !== slug) { alert('That isn\\'t "' + slug + '", so nothing was deleted.'); return; }
+    del.disabled = true; del.textContent = 'Deleting…';
+    try { await api('/api/apps/' + slug, null, 'DELETE'); open = null; } catch (err) { alert(err.message); }
+    await onboarding().catch(() => {}); return load();
+  }
   const r = e.target.closest('[data-restore]');
   if (r) {
     r.disabled = true; r.textContent = 'Restoring…';

@@ -82,8 +82,9 @@ Ask for changes the same way. Deploying the same folder again updates the same a
 | `shed_list` | The apps you can open, with version, role and address. | none |
 | `shed_info` | An app's sharing, versions and record count. | `app` |
 | `shed_init` | Write the starter app into a folder. | `folder` |
+| `shed_delete` | Delete an app, its versions and its data for good. Agents are told to use it only when you ask to delete that app by name. | `app`, `confirm` (the app name again) |
 
-The MCP server has no tool to roll back or delete. Do those from the [CLI](cli.md) yourself.
+The MCP server has no tool to roll back. Do that from the [CLI](cli.md) or the dashboard.
 
 ## Troubleshooting
 
