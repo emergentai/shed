@@ -120,7 +120,7 @@ test('refused CLI sign-ins store nothing; sign-in emails are limited per IP', as
 
 test('expired tokens and sessions are purged', () => {
   const { db } = shed.store;
-  db.prepare('INSERT INTO login_tokens VALUES (?, ?, NULL, ?)').run('old', 'x@acme.com', 1);
+  db.prepare('INSERT INTO login_tokens (token_hash, email, device_code, expires_at) VALUES (?, ?, NULL, ?)').run('old', 'x@acme.com', 1);
   shed.store.purgeExpired();
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM login_tokens WHERE token_hash = 'old'").get().n, 0);
 });

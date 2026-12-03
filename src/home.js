@@ -215,8 +215,9 @@ export function home(cfg) {
   <div class="hero-grid">
     <div>
       <p class="lead">Your team builds tools with agents every week. Shed is where they live: one command gives a folder an address, sign-in, a database and a share button.</p>
-      <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a href="#demos">See the demos</a><a href="${REPO}">View on GitHub</a></div>
+      <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/connect">I use Claude or ChatGPT</a><a href="#demos">See the demos</a></div>
       <p class="note">Free plan, no card · Works with any agent · Open source</p>
+      <a class="chat-cta" href="/connect"><span class="sh-tape is-signal">New</span> Made something in Claude or ChatGPT? Give it a link →</a>
     </div>
     ${demo(cfg)}
   </div>
@@ -326,7 +327,7 @@ ${shelf()}
   return layout('A cloud for small software', body, null, {
     after: band,
     description: 'Shed hosts the small tools your team builds with agents: one command gives a folder an address, sign-in, a database and a share button.',
-    head: `<style>${CSS}${PROMPT_CSS}</style>`,
-    nav: [['#start', 'How it works'], ['#demos', 'Demos'], ['#agents', 'Agents'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']],
+    head: `<style>${CSS}${PROMPT_CSS}.chat-cta { display: inline-flex; gap: 10px; align-items: center; margin-top: 22px; padding: 10px 14px; border: 2px solid var(--ink); color: var(--ink); text-decoration: none; font-weight: 600; background: var(--paper) } .chat-cta:hover { box-shadow: 4px 4px 0 var(--signal) }</style>`,
+    nav: [['#start', 'How it works'], ['#demos', 'Demos'], ['/connect', 'Claude & ChatGPT'], ['#agents', 'Agents'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']],
   });
 }

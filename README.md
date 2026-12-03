@@ -52,11 +52,13 @@ Every app gets, with no backend code:
 - **Live updates**: every open tab re-renders when anyone changes something.
 - **Versions**: every deploy is kept, and any one can be restored. Data is kept.
 - **Agent-native deploys**: Claude Code, Cursor or any MCP client can deploy and share what it just built.
+- **A connector for Claude and ChatGPT**: add `https://shedcloud.dev/mcp` once, then say "put this on Shed". No code or terminal.
 
 ## Get started
 
 | | |
 |---|---|
+| **Made it in Claude or ChatGPT?** | Connect Shed to your chat once and say "put this on Shed", or paste the code in. [Connect](https://shedcloud.dev/connect). |
 | **Use Shed Cloud, free** | `npx shedcloud deploy ./folder`, or paste one sentence into your agent. [Start](https://shedcloud.dev/start). |
 | **Try it on your laptop** | One command, no accounts, no DNS. [Below](#try-it-locally-60-seconds). |
 | **Run it for your company** | One Node process and one SQLite file, free under AGPL-3.0. [Self-host guide](https://shedcloud.dev/docs/self-host). |
@@ -106,6 +108,10 @@ claude mcp add shed -- npx shedcloud mcp
 ```
 
 Ask *"build us a retro board and share it with the design team"* and you get a link back. The [CLI reference](https://shedcloud.dev/docs/cli) covers every command, for people and agents.
+
+## From Claude or ChatGPT
+
+Shed is also a hosted MCP server with OAuth, so it works as a custom connector in Claude (every plan, web, desktop and mobile) and as an app in ChatGPT (Business, Enterprise and Edu). Add `https://shedcloud.dev/mcp`, sign in, click **Allow**, then ask: *"make a sign-up sheet for Saturday and put it on Shed; anyone with the link can add their name"*. The chat publishes HTML or a React component (Claude artifacts work as they are, `window.storage` included), shares it, reads the data people enter, changes it and rolls it back. No connector? [Paste it in](https://shedcloud.dev/new). Details: [Use it from Claude or ChatGPT](https://shedcloud.dev/docs/ai-apps).
 
 ## How it works
 

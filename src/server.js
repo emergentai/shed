@@ -20,6 +20,11 @@ import { docsPage, docsMarkdown, llmsTxt } from './docs.js';
 import { startMarkdown, skillMarkdown } from './start.js';
 import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage } from './admin.js';
+import { HttpError } from './errors.js';
+import { createOAuth } from './oauth.js';
+import { createRemoteMcp } from './remote.js';
+import { STORAGE_JS, SHARED_STORAGE_JS, filesFromChat, slugFromTitle } from './wrap.js';
+import { clientLabel } from './oauth.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = path.join(HERE, '..', 'sdk');
@@ -27,6 +32,9 @@ const SDK = fs.readFileSync(path.join(SDK_DIR, 'shed.js'));
 const DEMO_DIR = path.join(HERE, '..', 'site', 'demos');
 // Public, cacheable design assets served on every host, so apps and Shed's own pages share one look.
 const ASSETS = new Map([
+  // window.storage for pages made as Claude artifacts (see wrap.js).
+  ['/_shed/storage.js', { body: Buffer.from(STORAGE_JS), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
+  ['/_shed/shared-storage.js', { body: Buffer.from(SHARED_STORAGE_JS), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
   ['/_shed/kit.css', { body: fs.readFileSync(path.join(SDK_DIR, 'kit.css')), type: 'text/css; charset=utf-8', cache: 'public, max-age=300' }],
   // Shed's icon, for its own pages on any host. The platform host also answers the root paths browsers ask for.
   ['/_shed/favicon.svg', { body: fs.readFileSync(path.join(SDK_DIR, 'favicon.svg')), type: 'image/svg+xml', cache: 'public, max-age=86400' }],
@@ -82,9 +90,7 @@ const LOGIN_HELP = {
   429: 'That\'s five links in ten minutes. Use the newest email, or wait a few minutes and try again.',
 };
 
-export class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
-}
+export { HttpError };
 
 export function createShed(opts = {}) {
   const base = new URL(opts.baseUrl || `http://localhost:${opts.port || 8080}`);
@@ -162,6 +168,116 @@ export function createShed(opts = {}) {
   const platformUrl = (p = '/') => `${cfg.proto}//${cfg.baseHost}${p}`;
   const appUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.baseHost}${p}`;
   const appDir = (slug) => path.join(cfg.dataDir, 'apps', slug);
+
+  // ------------------------------------------------- AI apps: Claude, ChatGPT (oauth.js, remote.js)
+  const origin = `${cfg.proto}//${cfg.baseHost}`;
+  const mcpUrl = `${origin}/mcp`;
+  const oauth = createOAuth({ store, cfg, origin, mcpUrl, html, json, send, redirect, readBody, limit, clientIp, tel, pages });
+  // What the connector can do, as the person who connected it. Same checks as the API.
+  const ops = {
+    me: (user) => ({ email: user.email, plan: planInfo(user) }),
+    apps: (user) => appsFor(user),
+    app(user, slug, { owner = false } = {}) {
+      const s = String(slug || '').trim().toLowerCase();
+      const app = SLUG_RE.test(s) ? store.app(s) : null;
+      const role = app ? store.roleFor(app, user, cfg.orgDomain) : 'none';
+      if (!app || rank(role) < rank('viewer')) throw new HttpError(404, `There's no app called "${slug}" that you can open. list_apps shows the user's apps.`);
+      if (owner && role !== 'owner') throw new HttpError(403, `Only an owner of "${app.slug}" can do that, and the user is ${role === 'editor' ? 'an editor' : 'a viewer'}. Its owner is ${store.userById(app.owner_id)?.email || 'someone else'}.`);
+      return app;
+    },
+    // A new app's address: the title's slug, or slug-2, slug-3... never someone else's (or the user's own) existing app.
+    freeSlug(base) {
+      const b = RESERVED.has(base) ? base + '-app' : base;
+      for (let i = 1; i < 1000; i++) {
+        const s = i === 1 ? b : `${b.slice(0, 36).replace(/-+$/, '')}-${i}`;
+        if (!store.app(s) && !store.team(s) && !RESERVED.has(s)) return s;
+      }
+      throw new HttpError(409, 'Pick a different title: that address is taken.');
+    },
+    deploy: (user, slug, body) => deployFiles(user, slug, body),
+    share: (user, app, body) => shareApp(user, app, body),
+    info: (user, app) => ({ ...describe(app, user), members: store.members(app.slug), versions: store.versions(app.slug), records: store.countRecords(app.slug) }),
+    async code(app) {
+      const root = path.join(appDir(app.slug), `v${app.current_version}`);
+      const TEXT = /\.(html?|css|m?js|jsx|tsx?|json|svg|txt|md|csv)$/i;
+      const files = [], skipped = [];
+      const walk = async (dir, rel) => {
+        for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+          const r = rel ? `${rel}/${e.name}` : e.name;
+          if (e.isDirectory()) await walk(path.join(dir, e.name), r);
+          else if (TEXT.test(e.name)) files.push({ path: r, text: await fsp.readFile(path.join(dir, e.name), 'utf8') });
+          else skipped.push(r);
+        }
+      };
+      await walk(root, '');
+      files.sort((a, b) => (a.path === 'index.html' ? -1 : b.path === 'index.html' ? 1 : a.path.localeCompare(b.path)));
+      // A page Shed made from a React component carries the component: hand that back, not the wrapper.
+      const index = files.find((f) => f.path === 'index.html');
+      const m = index?.text.match(/<script type="application\/json" id="shed-source">([\s\S]*?)<\/script>/);
+      let react = null;
+      if (m) try { react = JSON.parse(m[1]); } catch { /* not ours after all */ }
+      return { files, react, skipped };
+    },
+    // What this person could read in the browser: private and anonymous collections follow their rules.
+    data(user, app, collection, max) {
+      const rules = app.rules ? JSON.parse(app.rules) : {};
+      const owner = store.roleFor(app, user, cfg.orgDomain) === 'owner';
+      const cols = store.collections(app.slug).filter((c) => !collection || c.name === collection);
+      return cols.map((c) => {
+        const rule = rules[c.name] || null;
+        const records = owner || !rule || rule === 'author' ? store.listRecords(app.slug, c.name, 5000)
+          : rule === 'private' ? store.listRecordsBy(app.slug, c.name, user.email, 5000) : [];
+        return { ...c, rule, hidden: !owner && (rule === 'private' || rule === 'anonymous'), count: owner || !rule || rule === 'author' ? c.count : records.length, records: records.slice(-max) };
+      });
+    },
+    // Owners take entries out: a mistaken sign-up, a duplicate, something rude.
+    removeEntries(user, app, collection, ids) {
+      if (!NAME_RE.test(collection || '')) throw new HttpError(400, `"${collection}" isn't a collection in ${app.slug}.`);
+      const removed = [], missing = [];
+      for (const id of ids.map(String)) {
+        if (ID_RE.test(id) && store.deleteRecord(app.slug, collection, id)) { removed.push(id); broadcast(app.slug, { op: 'delete', collection, id, by: user.email, author: user.email }); }
+        else missing.push(id);
+      }
+      if (removed.length) tel.track('entries_removed', { user, app: app.slug, meta: { count: removed.length } });
+      return { removed, missing };
+    },
+    rollback(user, app, raw) {
+      const version = Number(String(raw ?? '').replace(/^v/i, ''));
+      const all = store.versions(app.slug).map((v) => v.version);
+      if (!all.includes(version)) throw new HttpError(400, `There's no version ${raw ?? ''} of "${app.slug}". It has ${all.map((n) => 'v' + n).join(', ')}.`);
+      store.setCurrentVersion(app.slug, version);
+      tel.track('rollback', { user, app: app.slug, meta: { version, via: 'ai' } });
+      return describe(store.app(app.slug), user);
+    },
+    async remove(user, app) {
+      if (app.owner_id !== user.id && store.teamRole(app.team_slug, user.email) !== 'admin') throw new HttpError(403, 'Only the person who made an app (or a team admin) can delete it.');
+      const out = { slug: app.slug, versions: store.versions(app.slug).length, records: store.countRecords(app.slug) };
+      store.deleteApp(app.slug);
+      tel.track('app_deleted', { user, app: app.slug, meta: { via: 'ai' } });
+      await fsp.rm(appDir(app.slug), { recursive: true, force: true });
+      return out;
+    },
+  };
+  const remote = createRemoteMcp({ ops, origin, tel });
+  const MCP_CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Expose-Headers': 'www-authenticate' };
+  async function mcpEndpoint(req, res) {
+    if (req.method === 'OPTIONS') return send(res, 204, '', MCP_CORS);
+    // No server-to-client stream: every answer comes back on the POST that asked.
+    if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'Use POST.' }), { Allow: 'POST', 'Content-Type': 'application/json', ...MCP_CORS });
+    const bearer = (req.headers.authorization || '').match(/^Bearer (.+)$/)?.[1];
+    const user = bearer ? store.sessionUser(bearer, 'mcp') : null;
+    if (!user) {
+      return send(res, 401, JSON.stringify({ error: 'Connect Shed first: sign in to give this app access.' }), { 'Content-Type': 'application/json', ...MCP_CORS,
+        'WWW-Authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"${bearer ? ', error="invalid_token"' : ''}, scope="shed"` });
+    }
+    let body;
+    try { body = JSON.parse((await readBody(req, Math.max(teamLimits().deployBytes, cfg.maxDeployBytes) * 1.4)).toString()); }
+    catch (e) { if (e.status === 413) throw e; return send(res, 400, JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }), { 'Content-Type': 'application/json', ...MCP_CORS }); }
+    const batch = Array.isArray(body);
+    const replies = (await Promise.all((batch ? body : [body]).map((m) => remote.message(user, m)))).filter(Boolean);
+    if (!replies.length) return send(res, 202, '', MCP_CORS);
+    return send(res, 200, JSON.stringify(batch ? replies : replies[0]), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...MCP_CORS });
+  }
 
   // ---------------------------------------------------------------- plans
   // A person's own apps are on 'free' (Cloud Free limits), 'unlimited' (the server's limits) or
@@ -282,13 +398,28 @@ export function createShed(opts = {}) {
       const email = normEmail(form.get('email'));
       const next = safeNext(form.get('next'));
       try {
-        const { link } = await startLogin(email, clientIp(req), { next });
-        return html(res, 200, pages.sent(email, cfg.dev ? link : null, appFor(next)));
+        const { link, code } = await startLogin(email, clientIp(req), { next });
+        return html(res, 200, pages.sent(email, cfg.dev ? link : null, appFor(next), next, { devCode: cfg.dev ? code : null }));
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
         // Keep the person on the form, with what they typed and what to do next.
         return html(res, e.status, pages.login(next, { appName: appFor(next), email: form.get('email') || '', error: LOGIN_HELP[e.status] || e.message }));
       }
+    }
+    // The six-digit code from the sign-in email, typed into the window that's waiting.
+    if (p === '/login/code' && req.method === 'POST') {
+      const form = new URLSearchParams((await readBody(req, 4096)).toString());
+      const email = normEmail(form.get('email'));
+      const next = safeNext(form.get('next'));
+      limit('login-code:' + (email || clientIp(req)), 8, 15 * 60e3, 'Too many tries. Use the link in the email, or ask for a new one.');
+      const row = email && store.consumeLoginCode(email, form.get('code') || '');
+      if (!row) return html(res, 400, pages.sent(email || '', null, appFor(next), next, { codeError: 'That code didn\'t work. Check the newest email from Shed, or use its link.' }));
+      const isNew = !store.userByEmail(row.email);
+      const user = store.ensureUser(row.email);
+      if (isNew) tel.track('signup', { user, meta: { via: 'code' } });
+      tel.track('login', { user, meta: { via: 'code' } });
+      res.setHeader('Set-Cookie', cookie('shed_session', store.createSession(user.id, 'web'), 30 * 86400));
+      return redirect(res, next);
     }
     // GET only shows a confirm button, so link scanners in mail clients cannot
     // burn the token, and a terminal sign-in is approved deliberately.
@@ -315,8 +446,12 @@ export function createShed(opts = {}) {
         store.approveDevice(row.device_code, row.email, store.createSession(user.id, 'cli', null, 365 * 864e5));
         return html(res, 200, pages.terminalDone(user));
       }
+      // Connecting an AI app: its sign-in window is waiting (see pages.sent), so send people back to it.
+      if (safeNext(url.searchParams.get('next')).startsWith('/oauth/authorize')) return html(res, 200, pages.connectSignedIn(user, safeNext(url.searchParams.get('next'))));
       return redirect(res, safeNext(url.searchParams.get('next')));
     }
+    // The waiting sign-in window asks whether this browser is signed in yet.
+    if (p === '/login/status' && req.method === 'GET') return send(res, 200, JSON.stringify({ signed_in: !!webUser }), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     if (p === '/logout' && req.method === 'POST') {
       store.deleteSession(cookies(req).shed_session);
       // App sessions live on other origins, so their cookies can't be cleared from here.
@@ -368,7 +503,15 @@ export function createShed(opts = {}) {
         return html(res, e.status, pages.feedbackPage(webUser, { ...fields, error: e.message, contact: cfg.contact }));
       }
     }
+    if (p === '/mcp') return mcpEndpoint(req, res);
+    if (await oauth(req, res, url, webUser)) return;
     if (p.startsWith('/api/')) return api(req, res, url, webUser);
+    // For people in Claude or ChatGPT: connect Shed, or paste what the chat made.
+    if (p === '/connect' && req.method === 'GET') return html(res, 200, pages.connect(cfg, webUser, webUser ? connectionsFor(webUser) : []));
+    if (p === '/new' && req.method === 'GET') {
+      if (!webUser) return redirect(res, '/login?next=/new');
+      return html(res, 200, pages.newApp(webUser, cfg));
+    }
     // Getting started: a page for people, and the same steps written for coding agents.
     if (p === '/start' && req.method === 'GET') return html(res, 200, pages.start(cfg, webUser));
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
@@ -403,8 +546,11 @@ export function createShed(opts = {}) {
     const deviceCode = device ? store.createDevice(email) : null;
     const t = store.createLoginToken(email, deviceCode);
     const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(next)}`);
-    await cfg.sendEmail({ to: email, subject: 'Sign in to Shed', text: `Sign in to Shed:\n\n${link}\n\nThis link expires in 15 minutes.`, link, cfg });
-    return { link, deviceCode };
+    // Browser sign-ins also get a code, for when the email opens somewhere else (a phone's Mail app, say).
+    const code = device ? null : store.addLoginCode(t, email);
+    await cfg.sendEmail({ to: email, subject: code ? `Sign in to Shed: ${code.slice(0, 3)} ${code.slice(3)}` : 'Sign in to Shed',
+      text: `Sign in to Shed:\n\n${link}\n\n${code ? `Or type this code in the sign-in window: ${code.slice(0, 3)} ${code.slice(3)}\n\n` : ''}This link${code ? ' and code expire' : ' expires'} in 15 minutes.`, link, code, cfg });
+    return { link, deviceCode, code };
   }
 
   // One path for the web form and `shed feedback`: check it, keep it, and tell whoever gets alerts.
@@ -468,8 +614,34 @@ export function createShed(opts = {}) {
       return json(res, 200, onboardingFor(user));
     }
     if (p === '/api/apps' && m === 'GET') return json(res, 200, { apps: appsFor(user) });
+    // AI apps this person connected, and disconnecting one.
+    if (p === '/api/connections' && m === 'GET') return json(res, 200, { connections: connectionsFor(user) });
+    const conn = p.match(/^\/api\/connections\/(.+)$/);
+    if (conn && m === 'DELETE') {
+      if (!store.disconnect(user.id, decodeURIComponent(conn[1]))) throw new HttpError(404, 'No such connection.');
+      tel.track('ai_disconnect', { user });
+      return json(res, 200, { ok: true });
+    }
+    // Publish from the browser: code pasted from a chat, or files dropped on the page. Always a new app.
+    if (p === '/api/publish' && m === 'POST') {
+      const body = await readJson(req, Math.max(teamLimits().deployBytes, cfg.maxDeployBytes) * 1.4);
+      const title = String(body.title || '').trim().slice(0, 80) || 'My app';
+      const files = filesFromChat({ html: body.html, react: body.react, files: body.files, title, shareSaved: !!body.share_saved_data });
+      const slug = body.app ? ops.app(user, body.app, { owner: true }).slug : ops.freeSlug(slugFromTitle(title));
+      const r = await deployFiles(user, slug, { name: title, files });
+      tel.track('web_publish', { user, app: slug, meta: { kind: body.react != null ? 'react' : 'html' } });
+      return json(res, 200, r);
+    }
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return teamsApi(req, res, url, user);
 
+    // An app's entries, for its settings page: read what people entered, and remove one.
+    const entries = p.match(/^\/api\/apps\/([^/]+)\/entries(?:\/([^/]+)\/([^/]+))?$/);
+    if (entries) {
+      const app = ops.app(user, entries[1], { owner: m === 'DELETE' });
+      if (m === 'GET' && !entries[2]) return json(res, 200, { collections: ops.data(user, app, null, 1000) });
+      if (m === 'DELETE' && entries[2]) return json(res, 200, ops.removeEntries(user, app, decodeURIComponent(entries[2]), [decodeURIComponent(entries[3])]));
+      throw new HttpError(405, 'Method not allowed.');
+    }
     const match = p.match(/^\/api\/apps\/([^/]+)(\/[a-z]+)?$/);
     if (!match) throw new HttpError(404, 'Not found.');
     const [, slug, action = ''] = match;
@@ -490,64 +662,7 @@ export function createShed(opts = {}) {
       const t = (await readJson(req)).team;
       return json(res, 200, describe(moveApp(app, user, t === null || t === undefined || t === '' ? null : String(t).trim().toLowerCase()), user));
     }
-    if (action === '/share' && m === 'POST') {
-      const body = await readJson(req);
-      const changes = Array.isArray(body.members) ? body.members : [];
-      for (const c of changes) {
-        const email = normEmail(c.email);
-        if (!email) throw new HttpError(400, `Not an email: ${c.email}`);
-        if (!MEMBER_ROLES.includes(c.role)) throw new HttpError(400, `Role must be one of ${MEMBER_ROLES.join(', ')}.`);
-      }
-      for (const k of ['org_role', 'public_role', 'signin_role', 'team_role']) {
-        if (body[k] !== undefined && !ACCESS_ROLES.includes(body[k])) throw new HttpError(400, `${k} must be one of ${ACCESS_ROLES.join(', ')}.`);
-      }
-      if (body.team_role !== undefined && !app.team_slug) throw new HttpError(400, `${slug} isn't in a team. Move it into one first: npx shedcloud team move ${slug} <team>`);
-      if (body.signin_domain !== undefined) body.signin_domain = checkDomain(body.signin_domain);
-      // No company domain on this server (Shed Cloud): "everyone at my company" is signed-in
-      // access for the creator's email domain, unless that's a personal one like gmail.com.
-      if (body.org_role !== undefined && !cfg.orgDomain) {
-        const role = body.org_role;
-        delete body.org_role;
-        if (role !== 'none') {
-          const d = store.userById(app.owner_id).email.split('@')[1];
-          if (PERSONAL_DOMAINS.has(d)) throw new HttpError(400, `"Everyone at your company" uses the app creator's email domain, and ${d} is a personal one: anyone can get an address there. Add people by email instead, or let anyone signed in with the link in (--signed-in ${role}).`);
-          Object.assign(body, { signin_role: role, signin_domain: d });
-        } else if (app.signin_domain) Object.assign(body, { signin_role: 'none', signin_domain: '' });
-      }
-      store.tx(() => {
-        for (const c of changes) store.setMember(slug, normEmail(c.email), c.role);
-        store.setAccess(slug, body);
-        if (body.team_role !== undefined) store.setTeamRole(slug, body.team_role);
-      });
-      const updated = store.app(slug);
-      tel.track('share', { user, app: slug, meta: { added: changes.filter((c) => c.role !== 'none').length, invite: !!body.invite,
-        ...Object.fromEntries(['org_role', 'signin_role', 'public_role', 'team_role'].filter((k) => body[k] !== undefined).map((k) => [k, body[k]])), domain: !!body.signin_domain } });
-      const invited = [], devLinks = {}, failed = [];
-      if (body.invite) {
-        for (const c of changes) {
-          const email = normEmail(c.email);
-          if (c.role === 'none' || email === user.email) continue;
-          limit('invite-sender:' + user.id, 50, 864e5, 'That\'s 50 invite emails today. Send the link yourself, or try again tomorrow.');
-          limit(`invite:${slug}:${email}`, 3, 864e5, `${email} already got three invites to ${slug} today. Send them the link yourself.`);
-          // A sign-in link for that address, good for a week, that ends inside the app.
-          const t = store.createLoginToken(email, null, 7 * 864e5);
-          const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(`/auth/app?app=${slug}&next=/`)}`);
-          const can = c.role === 'viewer' ? 'view' : 'view and edit';
-          try {
-            // false: this server has no email set up, so nothing went out.
-            if (await cfg.sendEmail({ to: email, subject: `${user.email} shared "${updated.name}" with you`, link, cfg, kind: 'invite',
-              text: `${user.email} shared "${updated.name}" with you on Shed. You can ${can} it.\n\nOpen it:\n${link}\n\nThe link signs you in as ${email} and works once, for 7 days. After that, open ${appUrl(slug)} and sign in with this address.\n\nNot expecting this? Ignore it: nothing happens unless you click.` }) === false && !cfg.dev) throw new Error('no email');
-            invited.push(email);
-            if (cfg.dev) devLinks[email] = link;
-          } catch (e) {
-            failed.push(email);
-            if (e.message !== 'no email') tel.alert('email:invite', 'Invite emails are failing', { error: e.message }).catch(() => {});
-          }
-        }
-        if (invited.length) tel.track('invite', { user, app: slug, meta: { count: invited.length } });
-      }
-      return json(res, 200, { ...describe(updated, user), members: store.members(slug), ...(body.invite ? { invited, invite_failed: failed } : {}), ...(cfg.dev && invited.length ? { dev_invite_links: devLinks } : {}) });
-    }
+    if (action === '/share' && m === 'POST') return json(res, 200, await shareApp(user, app, await readJson(req)));
     if (action === '/rollback' && m === 'POST') {
       const raw = (await readJson(req)).version;
       const version = Number(String(raw ?? '').replace(/^v/i, ''));
@@ -568,8 +683,71 @@ export function createShed(opts = {}) {
     throw new HttpError(404, 'Not found.');
   }
 
+  // Change who can open an app. The caller has checked that user owns it. Shared by the API and the AI-app connector.
+  async function shareApp(user, app, body) {
+    const slug = app.slug;
+    const changes = Array.isArray(body.members) ? body.members : [];
+    for (const c of changes) {
+      const email = normEmail(c.email);
+      if (!email) throw new HttpError(400, `Not an email: ${c.email}`);
+      if (!MEMBER_ROLES.includes(c.role)) throw new HttpError(400, `Role must be one of ${MEMBER_ROLES.join(', ')}.`);
+    }
+    for (const k of ['org_role', 'public_role', 'signin_role', 'team_role']) {
+      if (body[k] !== undefined && !ACCESS_ROLES.includes(body[k])) throw new HttpError(400, `${k} must be one of ${ACCESS_ROLES.join(', ')}.`);
+    }
+    if (body.team_role !== undefined && !app.team_slug) throw new HttpError(400, `${slug} isn't in a team. Move it into one first: npx shedcloud team move ${slug} <team>`);
+    if (body.signin_domain !== undefined) body.signin_domain = checkDomain(body.signin_domain);
+    // No company domain on this server (Shed Cloud): "everyone at my company" is signed-in
+    // access for the creator's email domain, unless that's a personal one like gmail.com.
+    if (body.org_role !== undefined && !cfg.orgDomain) {
+      const role = body.org_role;
+      delete body.org_role;
+      if (role !== 'none') {
+        const d = store.userById(app.owner_id).email.split('@')[1];
+        if (PERSONAL_DOMAINS.has(d)) throw new HttpError(400, `"Everyone at your company" uses the app creator's email domain, and ${d} is a personal one: anyone can get an address there. Add people by email instead, or let anyone signed in with the link in (--signed-in ${role}).`);
+        Object.assign(body, { signin_role: role, signin_domain: d });
+      } else if (app.signin_domain) Object.assign(body, { signin_role: 'none', signin_domain: '' });
+    }
+    store.tx(() => {
+      for (const c of changes) store.setMember(slug, normEmail(c.email), c.role);
+      store.setAccess(slug, body);
+      if (body.team_role !== undefined) store.setTeamRole(slug, body.team_role);
+    });
+    const updated = store.app(slug);
+    tel.track('share', { user, app: slug, meta: { added: changes.filter((c) => c.role !== 'none').length, invite: !!body.invite,
+      ...Object.fromEntries(['org_role', 'signin_role', 'public_role', 'team_role'].filter((k) => body[k] !== undefined).map((k) => [k, body[k]])), domain: !!body.signin_domain } });
+    const invited = [], devLinks = {}, failed = [];
+    if (body.invite) {
+      for (const c of changes) {
+        const email = normEmail(c.email);
+        if (c.role === 'none' || email === user.email) continue;
+        limit('invite-sender:' + user.id, 50, 864e5, 'That\'s 50 invite emails today. Send the link yourself, or try again tomorrow.');
+        limit(`invite:${slug}:${email}`, 3, 864e5, `${email} already got three invites to ${slug} today. Send them the link yourself.`);
+        // A sign-in link for that address, good for a week, that ends inside the app.
+        const t = store.createLoginToken(email, null, 7 * 864e5);
+        const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(`/auth/app?app=${slug}&next=/`)}`);
+        const can = c.role === 'viewer' ? 'view' : 'view and edit';
+        try {
+          // false: this server has no email set up, so nothing went out.
+          if (await cfg.sendEmail({ to: email, subject: `${user.email} shared "${updated.name}" with you`, link, cfg, kind: 'invite',
+            text: `${user.email} shared "${updated.name}" with you on Shed. You can ${can} it.\n\nOpen it:\n${link}\n\nThe link signs you in as ${email} and works once, for 7 days. After that, open ${appUrl(slug)} and sign in with this address.\n\nNot expecting this? Ignore it: nothing happens unless you click.` }) === false && !cfg.dev) throw new Error('no email');
+          invited.push(email);
+          if (cfg.dev) devLinks[email] = link;
+        } catch (e) {
+          failed.push(email);
+          if (e.message !== 'no email') tel.alert('email:invite', 'Invite emails are failing', { error: e.message }).catch(() => {});
+        }
+      }
+      if (invited.length) tel.track('invite', { user, app: slug, meta: { count: invited.length } });
+    }
+    return { ...describe(updated, user), members: store.members(slug), ...(body.invite ? { invited, invite_failed: failed } : {}), ...(cfg.dev && invited.length ? { dev_invite_links: devLinks } : {}) };
+  }
+
+  function connectionsFor(user) {
+    return store.connections(user.id).map((c) => ({ id: c.client_id, name: clientLabel({ name: c.name, redirect_uris: c.redirect_uris ? JSON.parse(c.redirect_uris) : [] }), expires_at: c.expires_at }));
+  }
   function onboardingFor(user) {
-    return { terminal: store.hasSession(user.id, 'cli'), deployed: store.appsOwnedBy(user.id) > 0, shared: store.sharedCount(user.id) > 0, plan: planInfo(user) };
+    return { terminal: store.hasSession(user.id, 'cli'), connected: store.hasSession(user.id, 'mcp_refresh'), deployed: store.appsOwnedBy(user.id) > 0, shared: store.sharedCount(user.id) > 0, plan: planInfo(user) };
   }
   function appsFor(user) {
     return store.appsFor(user, cfg.orgDomain).map((a) => ({ ...describe(a, user), members: store.members(a.slug).length }));
@@ -716,12 +894,17 @@ export function createShed(opts = {}) {
   }
 
   async function deploy(req, res, slug, user) {
+    // Read up to the server's own cap (base64 adds a third), so a deploy over the plan's limit gets a clear message, not a dropped connection.
+    const body = await readJson(req, Math.max(teamLimits().deployBytes, cfg.maxDeployBytes) * 1.4);
+    return json(res, 200, await deployFiles(user, slug, body));
+  }
+
+  // A deploy: { files: [{ path, data (base64) }], name?, team?, rules? }. Shared by the API and the AI-app connector.
+  async function deployFiles(user, slug, body) {
     if (!SLUG_RE.test(slug) || RESERVED.has(slug)) {
       throw new HttpError(400, 'App names are 1-40 lowercase letters, digits or dashes, and not a reserved word.');
     }
     if (!store.app(slug) && store.team(slug)) throw new HttpError(403, `"${slug}" is a team's address. Pick another name with --name.`);
-    // Read up to the server's own cap (base64 adds a third), so a deploy over the plan's limit gets a clear message, not a dropped connection.
-    const body = await readJson(req, Math.max(teamLimits().deployBytes, cfg.maxDeployBytes) * 1.4);
     // A deploy may name a team (--team, or "team" in shed.json): new apps are made there, and an
     // existing app of yours moves there. Members of the team may publish even on an invite-only server.
     const teamSlug = body.team ? String(body.team).trim().toLowerCase() : null;
@@ -789,7 +972,7 @@ export function createShed(opts = {}) {
       }
       tel.track('deploy', { user, app: slug, meta: { version, files: decoded.length, bytes, first: version === 1 } });
       tel.log('info', 'deploy', { app: slug, version, files: decoded.length, bytes });
-      return json(res, 200, { ...describe(store.app(slug), user), files: decoded.length, bytes });
+      return { ...describe(store.app(slug), user), files: decoded.length, bytes };
     } finally {
       await fsp.rm(tmp, { recursive: true, force: true });
     }
@@ -849,7 +1032,7 @@ export function createShed(opts = {}) {
 
     const owner = store.userById(app.owner_id)?.email || null;
     if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name, owner: user ? owner : null, rules: app.rules ? JSON.parse(app.rules) : {} } });
-    if (p === '/_shed/events') return events(req, res, slug, !user);
+    if (p === '/_shed/events') return events(req, res, slug, { anonymous: !user, email: user?.email || null, owner: role === 'owner' });
     if (p.startsWith('/_shed/db/')) return data(req, res, url, app, user, role);
     if (p.startsWith('/_shed/')) throw new HttpError(404, 'Not found.');
     if (req.method === 'GET' && (p === '/' || p.endsWith('.html') || !path.extname(p))) tel.appOpen(user, app, role);
@@ -901,24 +1084,31 @@ export function createShed(opts = {}) {
     const needEdit = () => { if (rank(role) < rank('editor')) throw new HttpError(403, 'You can view this app but not change it.'); };
     // "author" rule: editors add records; only whoever created one (or an owner) changes or deletes it.
     const rule = app.rules ? JSON.parse(app.rules)[collection] : null;
+    const owner = role === 'owner';
+    // private: people only see what they added. anonymous: only owners see anything.
+    const mayRead = (rec) => owner || (rule === 'private' ? !!user && rec._meta.created_by === user.email : rule !== 'anonymous');
     const needAuthor = (rec) => {
-      if (rule !== 'author' || !rec || role === 'owner') return;
+      if (rule === 'anonymous' && !owner && rec) throw new HttpError(403, `In "${collection}", answers can't be changed once they're sent.`);
+      if ((rule !== 'author' && rule !== 'private') || !rec || owner) return;
       if (!user || rec._meta.created_by !== user.email) throw new HttpError(403, `In "${collection}", only the person who added a record can change it.`);
     };
 
     if (m === 'GET' && !id) {
       const n = Math.trunc(Number(url.searchParams.get('limit')) || 1000);
-      return json(res, 200, { records: store.listRecords(slug, collection, Math.max(1, Math.min(n, 5000))).map(show) });
+      if (rule === 'anonymous' && !owner) return json(res, 200, { records: [] });
+      const all = rule === 'private' && !owner ? (user ? store.listRecordsBy(slug, collection, user.email, Math.max(1, Math.min(n, 5000))) : [])
+        : store.listRecords(slug, collection, Math.max(1, Math.min(n, 5000)));
+      return json(res, 200, { records: all.map(show) });
     }
     if (m === 'GET') {
       const r = store.getRecord(slug, collection, id);
-      return r ? json(res, 200, show(r)) : json(res, 404, { error: 'Not found.' });
+      return r && mayRead(r) ? json(res, 200, show(r)) : json(res, 404, { error: 'Not found.' });
     }
     needEdit();
     if (m === 'DELETE' && id) {
       needAuthor(store.getRecord(slug, collection, id));
       const ok = store.deleteRecord(slug, collection, id);
-      if (ok) broadcast(slug, { op: 'delete', collection, id, by });
+      if (ok) broadcast(slug, { op: 'delete', collection, id, by, author: by }, rule);
       return json(res, ok ? 200 : 404, ok ? { deleted: id } : { error: 'Not found.' });
     }
     const body = await readJson(req, cfg.maxRecordBytes);
@@ -926,7 +1116,7 @@ export function createShed(opts = {}) {
     const { id: bodyId, _meta, ...fields } = body;
     let recId = id, merged = fields;
     if (m === 'POST' && !id) {
-      if (rule === 'author' && bodyId && store.getRecord(slug, collection, String(bodyId))) throw new HttpError(409, `A record with id "${bodyId}" already exists in "${collection}".`);
+      if (rule && bodyId && store.getRecord(slug, collection, String(bodyId))) throw new HttpError(409, `A record with id "${bodyId}" already exists in "${collection}".`);
       if (store.countRecords(slug) >= lim.recordsPerApp) throw limitHit('records', user, slug, 413, `This app has reached its record limit (${lim.recordsPerApp.toLocaleString('en-US')}). Delete records it no longer needs.`);
       recId = bodyId && ID_RE.test(String(bodyId)) ? String(bodyId) : randomUUID();
     } else if (m === 'PATCH' && id) {
@@ -941,13 +1131,14 @@ export function createShed(opts = {}) {
       throw new HttpError(405, 'Method not allowed.');
     }
     if (store.dataBytes(slug) + JSON.stringify(merged).length > lim.dataBytesPerApp) throw limitHit('data', user, slug, 413, `This app has reached its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB). Delete records it no longer needs.`);
-    const rec = store.putRecord(slug, collection, recId, merged, by);
-    broadcast(slug, { op: 'put', collection, id: recId, record: rec, by });
+    // Anonymous answers are stored without anyone's email.
+    const rec = store.putRecord(slug, collection, recId, merged, rule === 'anonymous' ? null : by);
+    broadcast(slug, { op: 'put', collection, id: recId, record: rec, by: rule === 'anonymous' ? null : by, author: by }, rule);
     return json(res, m === 'POST' ? 201 : 200, show(rec));
   }
 
   // Each open stream holds a connection, so a visitor gets a few and the server a fixed number.
-  function events(req, res, slug, anonymous) {
+  function events(req, res, slug, viewer) {
     const ip = clientIp(req);
     if (streamCount >= cfg.maxStreams || (streamsByIp.get(ip) || 0) >= cfg.maxStreamsPerIp) throw new HttpError(429, 'Too many live connections. Close some tabs and reload.');
     streamCount++; streamsByIp.set(ip, (streamsByIp.get(ip) || 0) + 1);
@@ -955,7 +1146,7 @@ export function createShed(opts = {}) {
     res.write(': connected\n\n');
     if (!subscribers.has(slug)) subscribers.set(slug, new Map());
     const subs = subscribers.get(slug);
-    subs.set(res, anonymous);
+    subs.set(res, viewer);
     const ping = setInterval(() => res.write(': ping\n\n'), 25000);
     req.on('close', () => {
       clearInterval(ping); subs.delete(res);
@@ -964,12 +1155,17 @@ export function createShed(opts = {}) {
     });
   }
 
-  function broadcast(slug, event) {
+  // rule: the collection's rule. Private and anonymous records only go to owners (and, if private, their author).
+  function broadcast(slug, event, rule = null) {
     const subs = subscribers.get(slug);
     if (!subs?.size) return;
     const full = `data: ${JSON.stringify(event)}\n\n`;
     let anon;
-    for (const [res, anonymous] of subs) res.write(anonymous ? (anon ??= `data: ${JSON.stringify(redactEvent(event))}\n\n`) : full);
+    for (const [res, v] of subs) {
+      if (rule === 'anonymous' && !v.owner) continue;
+      if (rule === 'private' && !v.owner && (!v.email || v.email !== event.author)) continue;
+      res.write(v.anonymous ? (anon ??= `data: ${JSON.stringify(redactEvent(event))}\n\n`) : full);
+    }
   }
 
   async function serveFile(req, res, app, pathname) {
@@ -1095,13 +1291,18 @@ export function safeNext(next) {
 }
 
 // shed.json "rules": { "<collection>": "author" }. The only rule so far: editors add, authors change their own.
+// Who may see and change a collection's records, beyond viewer/editor:
+//   author     everyone reads; editors add; only a record's author (or an owner) changes it
+//   private    each person reads and changes only what they added; owners read all (forms, sign-ups)
+//   anonymous  people add; only owners read; no email is stored with the record (surveys)
+export const RULES = ['author', 'private', 'anonymous'];
 export function parseRules(r) {
   if (r === null) return null;
   if (typeof r !== 'object' || Array.isArray(r)) throw new HttpError(400, 'rules in shed.json is an object: { "collection": "author" }.');
   const out = {};
   for (const [k, v] of Object.entries(r)) {
     if (!NAME_RE.test(k)) throw new HttpError(400, `rules: "${k}" isn't a collection name.`);
-    if (v !== 'author') throw new HttpError(400, `rules: "${k}" is "${v}"; the only rule is "author" (editors add records, only their author or an owner changes them).`);
+    if (!RULES.includes(v)) throw new HttpError(400, `rules: "${k}" is "${v}". Rules are "author" (editors add records; only their author or an owner changes them), "private" (people see only the records they added; owners see all) or "anonymous" (people add records; only owners see them, and no one's email is kept).`);
     out[k] = v;
   }
   return Object.keys(out).length ? out : null;
