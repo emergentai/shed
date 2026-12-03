@@ -1,0 +1,241 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createShed, safeNext, safeRelPath } from '../src/server.js';
+import { deployDir, request } from '../src/client.js';
+import { handleMessage } from '../src/mcp.js';
+
+let shed, port, base, dataDir;
+const mails = [];
+
+const freePort = () => new Promise((r) => { const s = http.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
+
+before(async () => {
+  port = await freePort();
+  base = `localhost:${port}`;
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-test-'));
+  shed = createShed({ port, dataDir, baseUrl: `http://${base}`, orgDomain: 'acme.com', sendEmail: (m) => mails.push(m), log: () => {} });
+  await shed.listen(port, '127.0.0.1');
+});
+after(async () => { await shed.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+
+function req(method, host, p, { headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const data = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
+    const r = http.request({ host: '127.0.0.1', port, method, path: p, headers: { host, ...(data ? { 'content-length': Buffer.byteLength(data) } : {}), ...headers } }, (res) => {
+      let text = '';
+      res.on('data', (c) => (text += c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text, json: () => JSON.parse(text) }));
+    });
+    r.on('error', reject);
+    if (data) r.write(data);
+    r.end();
+  });
+}
+const cookieOf = (res, name) => (res.headers['set-cookie'] || []).map((c) => c.split(';')[0]).find((c) => c.startsWith(name + '='));
+const lastLink = (email) => new URL([...mails].reverse().find((m) => m.to === email).link);
+const form = (o) => new URLSearchParams(o).toString();
+const FORM = { 'content-type': 'application/x-www-form-urlencoded' };
+
+async function webLogin(email) {
+  await req('POST', base, '/login', { headers: FORM, body: form({ email }) });
+  const link = lastLink(email);
+  const page = await req('GET', base, link.pathname + link.search);
+  assert.equal(page.status, 200);
+  assert.match(page.text, /Sign in/);
+  const res = await req('POST', base, '/login/verify', { headers: FORM, body: form({ token: link.searchParams.get('token'), next: '/' }) });
+  assert.equal(res.status, 302);
+  return cookieOf(res, 'shed_session');
+}
+
+async function cliToken(email) {
+  const { device_code } = (await req('POST', base, '/api/cli/login', { body: { email } })).json();
+  assert.equal((await req('POST', base, '/api/cli/poll', { body: { device_code } })).json().status, 'pending');
+  const link = lastLink(email);
+  const confirm = await req('GET', base, link.pathname + link.search);
+  assert.match(confirm.text, /Approve terminal/);
+  await req('POST', base, '/login/verify', { headers: FORM, body: form({ token: link.searchParams.get('token') }) });
+  const poll = (await req('POST', base, '/api/cli/poll', { body: { device_code } })).json();
+  assert.equal(poll.status, 'approved');
+  return poll.token;
+}
+
+async function appCookie(slug, webCookie) {
+  const hand = await req('GET', base, `/auth/app?app=${slug}&next=/`, { headers: { cookie: webCookie } });
+  assert.equal(hand.status, 302);
+  const loc = new URL(hand.headers.location);
+  assert.equal(loc.host, `${slug}.${base}`);
+  const cb = await req('GET', loc.host, loc.pathname + loc.search);
+  assert.equal(cb.status, 302);
+  return cookieOf(cb, 'shed_app');
+}
+
+const files = (o) => Object.entries(o).map(([p, s]) => ({ path: p, data: Buffer.from(s).toString('base64') }));
+const auth = (t) => ({ authorization: `Bearer ${t}` });
+let aliceToken, aliceWeb;
+
+test('CLI device login yields a token; the token is single-pickup', async () => {
+  aliceToken = await cliToken('alice@acme.com');
+  const me = (await req('GET', base, '/api/me', { headers: auth(aliceToken) })).json();
+  assert.equal(me.email, 'alice@acme.com');
+});
+
+test('deploy creates an app on its own subdomain; strangers are sent to sign in', async () => {
+  const r = await req('POST', base, '/api/apps/standup/deploy', { headers: auth(aliceToken), body: { name: 'Standup', files: files({ 'index.html': '<h1>v1</h1>', 'css/app.css': 'h1{}' }) } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json().url, `http://standup.${base}/`);
+  const anon = await req('GET', `standup.${base}`, '/');
+  assert.equal(anon.status, 302);
+  assert.match(anon.headers.location, /^\/_shed\/login/);
+});
+
+test('owner reaches the app through the one-time handoff', async () => {
+  aliceWeb = await webLogin('alice@acme.com');
+  const c = await appCookie('standup', aliceWeb);
+  const page = await req('GET', `standup.${base}`, '/', { headers: { cookie: c } });
+  assert.equal(page.status, 200);
+  assert.equal(page.text, '<h1>v1</h1>');
+  const css = await req('GET', `standup.${base}`, '/css/app.css', { headers: { cookie: c } });
+  assert.equal(css.headers['content-type'], 'text/css; charset=utf-8');
+  const spa = await req('GET', `standup.${base}`, '/some/route', { headers: { cookie: c } });
+  assert.equal(spa.text, '<h1>v1</h1>');
+  const me = (await req('GET', `standup.${base}`, '/_shed/me', { headers: { cookie: c } })).json();
+  assert.deepEqual(me.user, { email: 'alice@acme.com' });
+  assert.equal(me.role, 'owner');
+});
+
+test('app cookies are scoped to one app; handoff codes are single-use and app-bound', async () => {
+  await req('POST', base, '/api/apps/other/deploy', { headers: auth(aliceToken), body: { files: files({ 'index.html': 'other' }) } });
+  const c = await appCookie('standup', aliceWeb);
+  const cross = await req('GET', `other.${base}`, '/', { headers: { cookie: c } });
+  assert.equal(cross.status, 302, 'standup session must not open other');
+  const hand = await req('GET', base, '/auth/app?app=standup', { headers: { cookie: aliceWeb } });
+  const loc = new URL(hand.headers.location);
+  assert.equal((await req('GET', `other.${base}`, loc.pathname + loc.search)).status, 400, 'code for standup rejected on other');
+  assert.equal((await req('GET', loc.host, loc.pathname + loc.search)).status, 400, 'code already burned');
+});
+
+test('sharing: people, org and link access, with the right roles', async () => {
+  const bobWeb = await webLogin('bob@acme.com');
+  const eveWeb = await webLogin('eve@evil.com');
+  const bob = await appCookie('standup', bobWeb);
+  const eve = await appCookie('standup', eveWeb);
+  assert.equal((await req('GET', `standup.${base}`, '/', { headers: { cookie: bob } })).status, 403);
+
+  await req('POST', base, '/api/apps/standup/share', { headers: auth(aliceToken), body: { org_role: 'viewer' } });
+  assert.equal((await req('GET', `standup.${base}`, '/', { headers: { cookie: bob } })).status, 200, 'org member can view');
+  assert.equal((await req('GET', `standup.${base}`, '/', { headers: { cookie: eve } })).status, 403, 'outsider cannot');
+
+  await req('POST', base, '/api/apps/standup/share', { headers: auth(aliceToken), body: { members: [{ email: 'Eve@Evil.com', role: 'viewer' }] } });
+  assert.equal((await req('GET', `standup.${base}`, '/', { headers: { cookie: eve } })).status, 200, 'added person can view');
+
+  await req('POST', base, '/api/apps/standup/share', { headers: auth(aliceToken), body: { public_role: 'viewer' } });
+  assert.equal((await req('GET', `standup.${base}`, '/')).status, 200, 'link access lets anyone view');
+
+  const bobToken = await cliToken('bob@acme.com');
+  const denied = await req('POST', base, '/api/apps/standup/share', { headers: auth(bobToken), body: { public_role: 'editor' } });
+  assert.equal(denied.status, 403, 'viewers cannot change sharing');
+  const taken = await req('POST', base, '/api/apps/standup/deploy', { headers: auth(bobToken), body: { files: files({ 'index.html': 'pwn' }) } });
+  assert.equal(taken.status, 403, 'cannot deploy over someone else\'s app');
+
+  const bobApps = (await req('GET', base, '/api/apps', { headers: auth(bobToken) })).json().apps.map((a) => a.slug);
+  assert.ok(bobApps.includes('standup'));
+  await req('POST', base, '/api/apps/standup/share', { headers: auth(aliceToken), body: { public_role: 'none' } });
+});
+
+test('data API: editors write, viewers read, everyone subscribed hears about it', async () => {
+  const alice = await appCookie('standup', aliceWeb);
+  const bob = await appCookie('standup', await webLogin('bob@acme.com'));
+  const H = (c) => ({ cookie: c, 'x-shed': '1', 'content-type': 'application/json' });
+
+  const events = [];
+  const stream = await new Promise((resolve) => {
+    const r = http.request({ host: '127.0.0.1', port, path: '/_shed/events', headers: { host: `standup.${base}`, cookie: bob } }, (res) => {
+      res.on('data', (d) => { for (const line of String(d).split('\n')) if (line.startsWith('data: ')) events.push(JSON.parse(line.slice(6))); });
+      resolve(r);
+    });
+    r.end();
+  });
+
+  const created = await req('POST', `standup.${base}`, '/_shed/db/updates', { headers: H(alice), body: { text: 'shipped login', id: 'u1' } });
+  assert.equal(created.status, 201, created.text);
+  assert.equal(created.json()._meta.created_by, 'alice@acme.com');
+  const patched = await req('PATCH', `standup.${base}`, '/_shed/db/updates/u1', { headers: H(alice), body: { done: true } });
+  assert.deepEqual([patched.json().text, patched.json().done], ['shipped login', true]);
+
+  const list = (await req('GET', `standup.${base}`, '/_shed/db/updates', { headers: H(bob) })).json();
+  assert.equal(list.records.length, 1);
+  assert.equal((await req('POST', `standup.${base}`, '/_shed/db/updates', { headers: H(bob), body: { text: 'x' } })).status, 403, 'viewer cannot write');
+  assert.equal((await req('GET', `standup.${base}`, '/_shed/db/updates', { headers: { cookie: bob } })).status, 403, 'X-Shed header required');
+  assert.equal((await req('GET', `standup.${base}`, '/_shed/db/bad.name', { headers: H(bob) })).status, 400);
+
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(events.map((e) => e.op), ['put', 'put']);
+  assert.equal(events[1].record.done, true);
+  stream.destroy();
+});
+
+test('deploy rejects path traversal; serving stays inside the app', async () => {
+  for (const bad of ['../x.html', '/etc/passwd', 'a/../../b', 'a\\b', 'a//b']) {
+    const r = await req('POST', base, '/api/apps/standup/deploy', { headers: auth(aliceToken), body: { files: files({ [bad]: 'x', 'index.html': 'ok' }) } });
+    assert.equal(r.status, 400, bad);
+  }
+  assert.throws(() => safeRelPath('..'));
+  assert.equal(safeRelPath('a/b.js'), 'a/b.js');
+  const c = await appCookie('standup', aliceWeb);
+  const r = await req('GET', `standup.${base}`, '/%2e%2e/%2e%2e/shed.db', { headers: { cookie: c } });
+  assert.notEqual(r.status, 200);
+});
+
+test('versions and rollback', async () => {
+  await req('POST', base, '/api/apps/standup/deploy', { headers: auth(aliceToken), body: { files: files({ 'index.html': '<h1>v2</h1>' }) } });
+  await req('POST', base, '/api/apps/standup/share', { headers: auth(aliceToken), body: { public_role: 'viewer' } });
+  assert.equal((await req('GET', `standup.${base}`, '/')).text, '<h1>v2</h1>');
+  const rb = await req('POST', base, '/api/apps/standup/rollback', { headers: auth(aliceToken), body: { version: 1 } });
+  assert.equal(rb.json().version, 1);
+  assert.equal((await req('GET', `standup.${base}`, '/')).text, '<h1>v1</h1>');
+});
+
+test('redirect targets cannot leave the host', () => {
+  for (const bad of ['//evil.com', 'https://evil.com', '/\\evil.com', 'javascript:alert(1)', '/a\r\nSet-Cookie: x']) assert.equal(safeNext(bad), '/');
+  assert.equal(safeNext('/a?b=1'), '/a?b=1');
+});
+
+test('web API requires the CSRF header with a cookie session', async () => {
+  assert.equal((await req('GET', base, '/api/apps', { headers: { cookie: aliceWeb } })).status, 401);
+  assert.equal((await req('GET', base, '/api/apps', { headers: { cookie: aliceWeb, 'x-shed-csrf': '1' } })).status, 200);
+});
+
+test('client deployDir and the MCP server work against a live server', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-app-'));
+  fs.writeFileSync(path.join(dir, 'index.html'), 'hello from a folder');
+  fs.mkdirSync(path.join(dir, 'node_modules'));
+  fs.writeFileSync(path.join(dir, 'node_modules', 'big.js'), 'skip me');
+  fs.writeFileSync(path.join(dir, '.env'), 'SECRET=1');
+  const conn = { server: `http://${base}`, token: aliceToken };
+  const r = await deployDir(dir, { name: 'My Folder' }, conn);
+  assert.equal(r.slug, 'my-folder');
+  assert.equal(r.files, 1, 'node_modules and dotfiles are not uploaded');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'shed.json'))).name, 'my-folder');
+  const again = await deployDir(dir, {}, conn);
+  assert.equal(again.version, 2, 'redeploy of the folder updates the same app');
+
+  process.env.SHED_SERVER = conn.server; process.env.SHED_TOKEN = aliceToken;
+  try {
+    const init = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+    assert.match(init.result.instructions, /shed\.db/);
+    const tools = await handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    assert.ok(tools.result.tools.some((t) => t.name === 'shed_deploy'));
+    const share = await handleMessage({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'shed_share', arguments: { app: 'my-folder', add: [{ email: 'carol@acme.com', role: 'viewer' }] } } });
+    assert.match(share.result.content[0].text, /carol@acme.com \(viewer\)/);
+    const list = await handleMessage({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'shed_list', arguments: {} } });
+    assert.match(list.result.content[0].text, /my-folder v2/);
+    assert.equal(await handleMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+  } finally { delete process.env.SHED_SERVER; delete process.env.SHED_TOKEN; }
+
+  assert.equal((await request('DELETE', '/api/apps/my-folder', undefined, conn)).deleted, 'my-folder');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

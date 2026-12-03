@@ -1,0 +1,8 @@
+# Wildcard TLS for shed.example.com and *.shed.example.com.
+# Needs a DNS provider module for the wildcard certificate (DNS-01), e.g. caddy-dns/cloudflare.
+shed.example.com, *.shed.example.com {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+	}
+	reverse_proxy shed:8080
+}

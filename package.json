@@ -1,0 +1,18 @@
+{
+  "name": "shedcloud",
+  "version": "0.1.0",
+  "description": "A cloud for small software: deploy a folder, get a link, share it like a Google Doc.",
+  "type": "module",
+  "bin": { "shed": "bin/shed.js", "shedcloud": "bin/shed.js" },
+  "exports": { ".": "./src/server.js", "./client": "./src/client.js" },
+  "files": ["bin", "src", "sdk", "LICENSE", "README.md"],
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node bin/shed.js serve",
+    "dev": "node bin/shed.js serve --dev",
+    "test": "node --no-warnings --test test/*.test.js"
+  },
+  "keywords": ["hosting", "paas", "small software", "internal tools", "mcp", "agents", "self-hosted"],
+  "license": "AGPL-3.0-only",
+  "dependencies": {}
+}

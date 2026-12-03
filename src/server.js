@@ -1,0 +1,488 @@
+// The Shed server: one process that hosts many small apps.
+//
+//   platform host   (e.g. shed.example.com)       login, dashboard, API
+//   app hosts       (e.g. standup.shed.example.com) each app on its own origin
+//
+// Each app gets its own subdomain so that one app's code can never read
+// another app's cookies or the platform session. Identity reaches an app
+// through a one-time code handed from the platform to the app origin.
+import http from 'node:http';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { openStore, rank, token } from './store.js';
+import * as pages from './pages.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SDK = fs.readFileSync(path.join(HERE, '..', 'sdk', 'shed.js'));
+
+const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+const RESERVED = new Set(['www', 'api', 'app', 'apps', 'admin', 'login', 'auth', 'static', 'mail', 'shed']);
+const NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MEMBER_ROLES = ['none', 'viewer', 'editor', 'owner'];
+const ACCESS_ROLES = ['none', 'viewer', 'editor'];
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
+  '.woff': 'font/woff', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.csv': 'text/csv; charset=utf-8',
+  '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
+};
+
+export class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+export function createShed(opts = {}) {
+  const base = new URL(opts.baseUrl || `http://localhost:${opts.port || 8080}`);
+  const cfg = {
+    dataDir: path.resolve(opts.dataDir || './shed-data'),
+    baseHost: base.host.toLowerCase(),
+    proto: base.protocol,
+    secure: base.protocol === 'https:',
+    orgDomain: (opts.orgDomain || '').toLowerCase() || null,
+    dev: !!opts.dev,
+    maxDeployBytes: opts.maxDeployBytes || 50 * 1024 * 1024,
+    maxFiles: opts.maxFiles || 2000,
+    maxRecordBytes: 256 * 1024,
+    maxRecordsPerApp: opts.maxRecordsPerApp || 50000,
+    allowedEmails: opts.allowedEmails || null, // optional (email) => boolean, for invite-only servers
+    sendEmail: opts.sendEmail || defaultSendEmail,
+    log: opts.log || ((...a) => console.log(...a)),
+  };
+  fs.mkdirSync(path.join(cfg.dataDir, 'apps'), { recursive: true });
+  const store = openStore(path.join(cfg.dataDir, 'shed.db'));
+  const subscribers = new Map(); // slug -> Set<res>
+  const loginAttempts = new Map(); // email -> [timestamps]
+
+  const platformUrl = (p = '/') => `${cfg.proto}//${cfg.baseHost}${p}`;
+  const appUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.baseHost}${p}`;
+  const appDir = (slug) => path.join(cfg.dataDir, 'apps', slug);
+
+  function cookie(name, value, maxAgeSec) {
+    return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${cfg.secure ? '; Secure' : ''}`;
+  }
+
+  // ------------------------------------------------------------------ platform
+  async function platform(req, res, url) {
+    const p = url.pathname;
+    const webUser = store.sessionUser(cookies(req).shed_session, 'web');
+
+    if (p === '/' && req.method === 'GET') {
+      return html(res, 200, webUser ? pages.dashboard(webUser, cfg) : pages.home(cfg));
+    }
+    if (p === '/login' && req.method === 'GET') {
+      return html(res, 200, pages.login(safeNext(url.searchParams.get('next'))));
+    }
+    if (p === '/login' && req.method === 'POST') {
+      const form = new URLSearchParams((await readBody(req, 4096)).toString());
+      const email = normEmail(form.get('email'));
+      const next = safeNext(form.get('next'));
+      const link = await startLogin(email, null, next);
+      return html(res, 200, pages.sent(email, cfg.dev ? link : null));
+    }
+    // GET only shows a confirm button, so link scanners in mail clients cannot
+    // burn the token, and a terminal sign-in is approved deliberately.
+    if (p === '/login/verify' && req.method === 'GET') {
+      const t = url.searchParams.get('token') || '';
+      const row = store.peekLoginToken(t);
+      if (!row) return html(res, 400, pages.message('That sign-in link has expired or was already used.', '/login'));
+      return html(res, 200, pages.confirm(t, safeNext(url.searchParams.get('next')), row));
+    }
+    if (p === '/login/verify' && req.method === 'POST') {
+      const form = new URLSearchParams((await readBody(req, 4096)).toString());
+      url.searchParams.set('next', form.get('next') || '/');
+      const row = store.consumeLoginToken(form.get('token'));
+      if (!row) return html(res, 400, pages.message('That sign-in link has expired or was already used.', '/login'));
+      const user = store.ensureUser(row.email);
+      const t = store.createSession(user.id, 'web');
+      res.setHeader('Set-Cookie', cookie('shed_session', t, 30 * 86400));
+      if (row.device_code) {
+        store.approveDevice(row.device_code, row.email, store.createSession(user.id, 'cli', null, 365 * 864e5));
+        return html(res, 200, pages.message('Your terminal is signed in. You can close this tab.'));
+      }
+      return redirect(res, safeNext(url.searchParams.get('next')));
+    }
+    if (p === '/logout' && req.method === 'POST') {
+      store.deleteSession(cookies(req).shed_session);
+      res.setHeader('Set-Cookie', cookie('shed_session', '', 0));
+      return redirect(res, '/');
+    }
+    // Hand the signed-in identity to an app origin with a one-time code.
+    if (p === '/auth/app' && req.method === 'GET') {
+      const slug = url.searchParams.get('app') || '';
+      const next = safeNext(url.searchParams.get('next'));
+      const app = store.app(slug);
+      if (!app) return html(res, 404, pages.message('No such app.'));
+      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(url.pathname + url.search));
+      const code = store.createAppCode(webUser.id, slug);
+      return redirect(res, appUrl(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
+    }
+    if (p.startsWith('/api/')) return api(req, res, url, webUser);
+    return html(res, 404, pages.message('Not found.'));
+  }
+
+  async function startLogin(email, deviceCode, next = '/') {
+    if (!email) throw new HttpError(400, 'A valid email is required.');
+    if (cfg.allowedEmails && !cfg.allowedEmails(email)) throw new HttpError(403, 'This server is invite-only.');
+    const recent = (loginAttempts.get(email) || []).filter((t) => t > Date.now() - 10 * 60e3);
+    if (recent.length >= 5) throw new HttpError(429, 'Too many sign-in emails. Try again in a few minutes.');
+    loginAttempts.set(email, [...recent, Date.now()]);
+    const t = store.createLoginToken(email, deviceCode);
+    const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(next)}`);
+    await cfg.sendEmail({ to: email, subject: 'Sign in to Shed', text: `Sign in to Shed:\n\n${link}\n\nThis link expires in 15 minutes.`, link, cfg });
+    return link;
+  }
+
+  // ----------------------------------------------------------------------- API
+  async function api(req, res, url, webUser) {
+    const p = url.pathname;
+    const m = req.method;
+
+    if (p === '/api/cli/login' && m === 'POST') {
+      const { email: raw } = await readJson(req);
+      const email = normEmail(raw);
+      if (!email) throw new HttpError(400, 'A valid email is required.');
+      const deviceCode = store.createDevice(email);
+      const link = await startLogin(email, deviceCode);
+      return json(res, 200, { device_code: deviceCode, ...(cfg.dev ? { dev_link: link } : {}) });
+    }
+    if (p === '/api/cli/poll' && m === 'POST') {
+      const { device_code } = await readJson(req);
+      return json(res, 200, store.pollDevice(device_code));
+    }
+
+    // Everything else needs a user: a CLI bearer token, or the web session
+    // plus a custom header (which a cross-site form cannot send).
+    const bearer = (req.headers.authorization || '').match(/^Bearer (.+)$/)?.[1];
+    const user = bearer ? store.sessionUser(bearer, 'cli')
+      : req.headers['x-shed-csrf'] ? webUser : null;
+    if (!user) throw new HttpError(401, 'Sign in first: run `shed login`.');
+
+    if (p === '/api/me' && m === 'GET') return json(res, 200, { email: user.email, server: platformUrl(), org_domain: cfg.orgDomain });
+    if (p === '/api/apps' && m === 'GET') {
+      return json(res, 200, { apps: store.appsFor(user, cfg.orgDomain).map((a) => describe(a, user)) });
+    }
+
+    const match = p.match(/^\/api\/apps\/([^/]+)(\/[a-z]+)?$/);
+    if (!match) throw new HttpError(404, 'Not found.');
+    const [, slug, action = ''] = match;
+
+    if (action === '/deploy' && m === 'POST') return deploy(req, res, slug, user);
+
+    const app = store.app(slug);
+    if (!app) throw new HttpError(404, `No app named "${slug}".`);
+    const role = store.roleFor(app, user, cfg.orgDomain);
+    if (rank(role) < rank('viewer')) throw new HttpError(404, `No app named "${slug}".`);
+
+    if (action === '' && m === 'GET') {
+      return json(res, 200, { ...describe(app, user), members: store.members(slug), versions: store.versions(slug), records: store.countRecords(slug) });
+    }
+    if (role !== 'owner') throw new HttpError(403, 'Only an owner can change this app.');
+
+    if (action === '/share' && m === 'POST') {
+      const body = await readJson(req);
+      const changes = Array.isArray(body.members) ? body.members : [];
+      for (const c of changes) {
+        const email = normEmail(c.email);
+        if (!email) throw new HttpError(400, `Not an email: ${c.email}`);
+        if (!MEMBER_ROLES.includes(c.role)) throw new HttpError(400, `Role must be one of ${MEMBER_ROLES.join(', ')}.`);
+      }
+      for (const k of ['org_role', 'public_role']) {
+        if (body[k] !== undefined && !ACCESS_ROLES.includes(body[k])) throw new HttpError(400, `${k} must be one of ${ACCESS_ROLES.join(', ')}.`);
+      }
+      if (body.org_role && body.org_role !== 'none' && !cfg.orgDomain) throw new HttpError(400, 'This server has no organization domain set (--org-domain).');
+      store.tx(() => {
+        for (const c of changes) store.setMember(slug, normEmail(c.email), c.role);
+        store.setAccess(slug, body);
+      });
+      const updated = store.app(slug);
+      return json(res, 200, { ...describe(updated, user), members: store.members(slug) });
+    }
+    if (action === '/rollback' && m === 'POST') {
+      const { version } = await readJson(req);
+      if (!store.versions(slug).some((v) => v.version === version)) throw new HttpError(400, `No version ${version}.`);
+      store.setCurrentVersion(slug, version);
+      return json(res, 200, describe(store.app(slug), user));
+    }
+    if (action === '' && m === 'DELETE') {
+      if (app.owner_id !== user.id) throw new HttpError(403, 'Only the creator can delete an app.');
+      store.deleteApp(slug);
+      await fsp.rm(appDir(slug), { recursive: true, force: true });
+      return json(res, 200, { deleted: slug });
+    }
+    throw new HttpError(404, 'Not found.');
+  }
+
+  function describe(app, user) {
+    return {
+      slug: app.slug, name: app.name, url: appUrl(app.slug), version: app.current_version,
+      role: store.roleFor(app, user, cfg.orgDomain), org_role: app.org_role, public_role: app.public_role,
+      owner: store.userById(app.owner_id)?.email, updated_at: app.updated_at,
+    };
+  }
+
+  async function deploy(req, res, slug, user) {
+    if (!SLUG_RE.test(slug) || RESERVED.has(slug)) {
+      throw new HttpError(400, 'App names are 1-40 lowercase letters, digits or dashes, and not a reserved word.');
+    }
+    let app = store.app(slug);
+    if (app && store.roleFor(app, user, cfg.orgDomain) !== 'owner') {
+      throw new HttpError(403, `"${slug}" is taken. Pick another name with --name.`);
+    }
+    const body = await readJson(req, cfg.maxDeployBytes * 1.4);
+    const files = Array.isArray(body.files) ? body.files : [];
+    if (!files.length) throw new HttpError(400, 'Nothing to deploy.');
+    if (files.length > cfg.maxFiles) throw new HttpError(413, `Too many files (max ${cfg.maxFiles}).`);
+
+    const decoded = files.map((f) => ({ path: safeRelPath(f.path), data: Buffer.from(String(f.data || ''), 'base64') }));
+    const bytes = decoded.reduce((n, f) => n + f.data.length, 0);
+    if (bytes > cfg.maxDeployBytes) throw new HttpError(413, 'Deploy is too large.');
+
+    const tmp = path.join(cfg.dataDir, 'apps', `.tmp-${randomUUID()}`);
+    try {
+      for (const f of decoded) {
+        const dest = path.join(tmp, f.path);
+        await fsp.mkdir(path.dirname(dest), { recursive: true });
+        await fsp.writeFile(dest, f.data);
+      }
+      const name = String(body.name || slug).slice(0, 80);
+      const version = store.tx(() => {
+        if (!app) app = store.createApp(slug, name, user.id);
+        return store.addVersion(slug, user.email, decoded.length, bytes);
+      });
+      await fsp.mkdir(appDir(slug), { recursive: true });
+      await fsp.rename(tmp, path.join(appDir(slug), `v${version}`));
+      store.setCurrentVersion(slug, version);
+      cfg.log(`deploy ${slug} v${version} by ${user.email} (${decoded.length} files, ${bytes} bytes)`);
+      return json(res, 200, { ...describe(store.app(slug), user), files: decoded.length, bytes });
+    } finally {
+      await fsp.rm(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // ---------------------------------------------------------------------- apps
+  async function appHost(req, res, url, slug) {
+    const app = store.app(slug);
+    if (!app) return html(res, 404, pages.message('There is no app here.', platformUrl()));
+    const c = cookies(req);
+    const user = store.sessionUser(c.shed_app, 'app', slug);
+    const role = store.roleFor(app, user, cfg.orgDomain);
+    const p = url.pathname;
+
+    if (p === '/_shed/sdk.js') return send(res, 200, SDK, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+    if (p === '/_shed/callback') {
+      const row = store.consumeAppCode(url.searchParams.get('code'), slug);
+      if (!row) return html(res, 400, pages.message('That sign-in link has expired. Try again.', '/'));
+      res.setHeader('Set-Cookie', cookie('shed_app', store.createSession(row.user_id, 'app', slug), 30 * 86400));
+      return redirect(res, safeNext(url.searchParams.get('next')));
+    }
+    if (p === '/_shed/login') return redirect(res, platformUrl(`/auth/app?app=${slug}&next=${encodeURIComponent(safeNext(url.searchParams.get('next')))}`));
+    if (p === '/_shed/logout') {
+      store.deleteSession(c.shed_app);
+      res.setHeader('Set-Cookie', cookie('shed_app', '', 0));
+      return redirect(res, '/');
+    }
+
+    if (rank(role) < rank('viewer')) {
+      const wantsPage = req.method === 'GET' && !p.startsWith('/_shed/');
+      if (!user && wantsPage) return redirect(res, `/_shed/login?next=${encodeURIComponent(p + url.search)}`);
+      if (!user) throw new HttpError(401, 'Sign in to use this app.');
+      return html(res, 403, pages.noAccess(user.email, app, store.userById(app.owner_id)?.email));
+    }
+
+    if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name } });
+    if (p === '/_shed/events') return events(req, res, slug);
+    if (p.startsWith('/_shed/db/')) return data(req, res, url, app, user, role);
+    if (p.startsWith('/_shed/')) throw new HttpError(404, 'Not found.');
+    return serveFile(req, res, app, p);
+  }
+
+  async function data(req, res, url, app, user, role) {
+    // A custom header forces a CORS preflight, which Shed never grants, so
+    // pages on other origins (including sibling apps) cannot call this API.
+    if (!req.headers['x-shed']) throw new HttpError(403, 'Missing X-Shed header. Use the Shed SDK.');
+    const parts = url.pathname.slice('/_shed/db/'.length).split('/');
+    const [collection, id] = parts;
+    if (parts.length > 2 || !NAME_RE.test(collection || '') || (id !== undefined && !ID_RE.test(id))) {
+      throw new HttpError(400, 'Collections and ids are letters, digits, _ and -.');
+    }
+    const slug = app.slug;
+    const m = req.method;
+    const by = user?.email || null;
+    const needEdit = () => { if (rank(role) < rank('editor')) throw new HttpError(403, 'You can view this app but not change it.'); };
+
+    if (m === 'GET' && !id) return json(res, 200, { records: store.listRecords(slug, collection, Math.min(Number(url.searchParams.get('limit')) || 1000, 5000)) });
+    if (m === 'GET') {
+      const r = store.getRecord(slug, collection, id);
+      return r ? json(res, 200, r) : json(res, 404, { error: 'Not found.' });
+    }
+    needEdit();
+    if (m === 'DELETE' && id) {
+      const ok = store.deleteRecord(slug, collection, id);
+      if (ok) broadcast(slug, { op: 'delete', collection, id, by });
+      return json(res, ok ? 200 : 404, ok ? { deleted: id } : { error: 'Not found.' });
+    }
+    const body = await readJson(req, cfg.maxRecordBytes);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'A record is a JSON object.');
+    const { id: bodyId, _meta, ...fields } = body;
+    let recId = id, merged = fields;
+    if (m === 'POST' && !id) {
+      if (store.countRecords(slug) >= cfg.maxRecordsPerApp) throw new HttpError(413, 'This app has reached its record limit.');
+      recId = bodyId && ID_RE.test(String(bodyId)) ? String(bodyId) : randomUUID();
+    } else if (m === 'PATCH' && id) {
+      const cur = store.getRecord(slug, collection, id);
+      if (!cur) throw new HttpError(404, 'Not found.');
+      const { id: _i, _meta: _m, ...old } = cur;
+      merged = { ...old, ...fields };
+    } else if (!(m === 'PUT' && id)) {
+      throw new HttpError(405, 'Method not allowed.');
+    }
+    const rec = store.putRecord(slug, collection, recId, merged, by);
+    broadcast(slug, { op: 'put', collection, id: recId, record: rec, by });
+    return json(res, m === 'POST' ? 201 : 200, rec);
+  }
+
+  function events(req, res, slug) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.write(': connected\n\n');
+    if (!subscribers.has(slug)) subscribers.set(slug, new Set());
+    const set = subscribers.get(slug);
+    set.add(res);
+    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+    req.on('close', () => { clearInterval(ping); set.delete(res); });
+  }
+
+  function broadcast(slug, event) {
+    for (const res of subscribers.get(slug) || []) res.write(`data: ${JSON.stringify(event)}\n\n`);
+  }
+
+  async function serveFile(req, res, app, pathname) {
+    if (!app.current_version) return html(res, 404, pages.message('This app has not been deployed yet.'));
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
+    const root = path.join(appDir(app.slug), `v${app.current_version}`);
+    let rel;
+    try { rel = decodeURIComponent(pathname); } catch { throw new HttpError(400, 'Bad path.'); }
+    let file = path.resolve(root, '.' + path.posix.normalize('/' + rel));
+    if (file !== root && !file.startsWith(root + path.sep)) throw new HttpError(400, 'Bad path.');
+    let st = await fsp.stat(file).catch(() => null);
+    if (st?.isDirectory()) { file = path.join(file, 'index.html'); st = await fsp.stat(file).catch(() => null); }
+    if (!st && !path.extname(file)) { file = path.join(root, 'index.html'); st = await fsp.stat(file).catch(() => null); } // SPA fallback
+    if (!st?.isFile()) return html(res, 404, pages.message('Not found.'));
+    res.writeHead(200, {
+      'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
+      'Content-Length': st.size, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+    });
+    if (req.method === 'HEAD') return res.end();
+    fs.createReadStream(file).pipe(res);
+  }
+
+  // -------------------------------------------------------------------- server
+  async function handle(req, res) {
+    try {
+      const host = String(req.headers.host || '').toLowerCase();
+      const url = new URL(req.url, `${cfg.proto}//${host || cfg.baseHost}`);
+      if (host === cfg.baseHost) return await platform(req, res, url);
+      if (host.endsWith('.' + cfg.baseHost)) {
+        const slug = host.slice(0, -cfg.baseHost.length - 1);
+        if (SLUG_RE.test(slug)) return await appHost(req, res, url, slug);
+      }
+      return html(res, 404, pages.message(`Unknown host. Expected ${cfg.baseHost} or <app>.${cfg.baseHost}.`));
+    } catch (err) {
+      const status = err.status || 500;
+      if (status === 500) cfg.log('error', err);
+      if (res.headersSent) return res.end();
+      const wantsJson = (req.url || '').includes('/api/') || (req.url || '').includes('/_shed/') || req.headers.accept?.includes('json');
+      return wantsJson ? json(res, status, { error: status === 500 ? 'Internal error.' : err.message })
+        : html(res, status, pages.message(status === 500 ? 'Something went wrong.' : err.message));
+    }
+  }
+
+  const server = http.createServer(handle);
+  return {
+    server, store, cfg, platformUrl, appUrl,
+    listen: (port = opts.port || 8080, host) => new Promise((r) => server.listen(port, host, () => r(server.address().port))),
+    close: () => new Promise((r) => { for (const s of subscribers.values()) for (const res of s) res.end(); server.closeAllConnections?.(); server.close(() => { store.db.close(); r(); }); }),
+  };
+}
+
+// ------------------------------------------------------------------- helpers
+function cookies(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+
+function normEmail(e) {
+  const s = String(e || '').trim().toLowerCase();
+  return EMAIL_RE.test(s) && s.length <= 254 ? s : null;
+}
+
+// Only same-host relative paths: never "//evil.com" or "https://...".
+export function safeNext(next) {
+  const s = String(next || '/');
+  return s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') && !/[\r\n]/.test(s) ? s : '/';
+}
+
+export function safeRelPath(p) {
+  const s = String(p || '');
+  if (!s || s.includes('\0') || s.includes('\\') || s.startsWith('/')) throw new HttpError(400, `Bad file path: ${s}`);
+  const parts = s.split('/');
+  if (parts.some((x) => x === '..' || x === '.' || x === '')) throw new HttpError(400, `Bad file path: ${s}`);
+  return parts.join('/');
+}
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let n = 0;
+    req.on('data', (c) => {
+      n += c.length;
+      if (n > limit) { reject(new HttpError(413, 'Request is too large.')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+async function readJson(req, limit = 64 * 1024) {
+  const buf = await readBody(req, limit);
+  if (!buf.length) return {};
+  try { return JSON.parse(buf.toString()); } catch { throw new HttpError(400, 'Body is not valid JSON.'); }
+}
+
+function send(res, status, body, headers = {}) { res.writeHead(status, headers); res.end(body); }
+function json(res, status, obj) { send(res, status, JSON.stringify(obj), { 'Content-Type': 'application/json' }); }
+function html(res, status, body) {
+  send(res, status, body, {
+    'Content-Type': 'text/html; charset=utf-8', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+  });
+}
+function redirect(res, location) { send(res, 302, '', { Location: location }); }
+
+async function defaultSendEmail({ to, subject, text, link, cfg }) {
+  const key = process.env.RESEND_API_KEY;
+  if (key) {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: process.env.SHED_EMAIL_FROM || 'Shed <login@shed.local>', to, subject, text }),
+    });
+    if (!r.ok) throw new HttpError(502, 'Could not send the sign-in email.');
+    return;
+  }
+  cfg.log(`sign-in link for ${to}: ${link}${cfg.dev ? '' : '  (set RESEND_API_KEY to email it)'}`);
+}
+
+export { token };

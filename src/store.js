@@ -1,0 +1,192 @@
+// Metadata, sessions and app data live in one SQLite file. Small software
+// does not need a database cluster: one file you can back up with `cp`.
+import { DatabaseSync } from 'node:sqlite';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+
+export const ROLES = ['none', 'viewer', 'editor', 'owner'];
+export const rank = (role) => Math.max(0, ROLES.indexOf(role));
+export const hash = (s) => createHash('sha256').update(s).digest('hex');
+export const token = (bytes = 24) => randomBytes(bytes).toString('base64url');
+
+const SCHEMA = `
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, app_slug TEXT, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS login_tokens (
+  token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, device_code TEXT, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS devices (
+  code_hash TEXT PRIMARY KEY, email TEXT NOT NULL, cli_token TEXT, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS app_codes (
+  code_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, app_slug TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS apps (
+  slug TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT NOT NULL REFERENCES users(id),
+  org_role TEXT NOT NULL DEFAULT 'none', public_role TEXT NOT NULL DEFAULT 'none',
+  current_version INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS versions (
+  app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, version INTEGER NOT NULL,
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL, files INTEGER NOT NULL, bytes INTEGER NOT NULL,
+  PRIMARY KEY (app_slug, version));
+CREATE TABLE IF NOT EXISTS members (
+  app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, email TEXT NOT NULL, role TEXT NOT NULL,
+  PRIMARY KEY (app_slug, email));
+CREATE TABLE IF NOT EXISTS records (
+  app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, collection TEXT NOT NULL, id TEXT NOT NULL,
+  data TEXT NOT NULL, created_by TEXT, updated_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY (app_slug, collection, id));
+`;
+
+export function openStore(file) {
+  const db = new DatabaseSync(file);
+  db.exec(SCHEMA);
+  const q = (sql) => db.prepare(sql);
+  const now = () => Date.now();
+
+  const store = {
+    db,
+    tx(fn) {
+      db.exec('BEGIN');
+      try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+    },
+
+    // ---- users & sessions
+    userByEmail(email) { return q('SELECT * FROM users WHERE email = ?').get(email); },
+    userById(id) { return q('SELECT * FROM users WHERE id = ?').get(id); },
+    ensureUser(email) {
+      const u = store.userByEmail(email);
+      if (u) return u;
+      const user = { id: randomUUID(), email, created_at: now() };
+      q('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)').run(user.id, email, user.created_at);
+      return user;
+    },
+    createSession(userId, kind, appSlug = null, ttlMs = 30 * 864e5) {
+      const t = token();
+      q('INSERT INTO sessions VALUES (?, ?, ?, ?, ?)').run(hash(t), userId, kind, appSlug, now() + ttlMs);
+      return t;
+    },
+    sessionUser(t, kind, appSlug = null) {
+      if (!t) return null;
+      const s = q('SELECT * FROM sessions WHERE token_hash = ? AND kind = ?').get(hash(t), kind);
+      if (!s || s.expires_at < now() || (appSlug !== null && s.app_slug !== appSlug)) return null;
+      return store.userById(s.user_id) || null;
+    },
+    deleteSession(t) { if (t) q('DELETE FROM sessions WHERE token_hash = ?').run(hash(t)); },
+
+    // ---- magic links, CLI device codes, app handoff codes (all single-use)
+    createLoginToken(email, deviceCode = null) {
+      const t = token();
+      q('INSERT INTO login_tokens VALUES (?, ?, ?, ?)').run(hash(t), email, deviceCode, now() + 15 * 60e3);
+      return t;
+    },
+    peekLoginToken(t) {
+      const row = q('SELECT email, device_code, expires_at FROM login_tokens WHERE token_hash = ?').get(hash(t || ''));
+      return row && row.expires_at >= now() ? row : null;
+    },
+    consumeLoginToken(t) {
+      const row = q('SELECT * FROM login_tokens WHERE token_hash = ?').get(hash(t || ''));
+      if (!row) return null;
+      q('DELETE FROM login_tokens WHERE token_hash = ?').run(row.token_hash);
+      return row.expires_at < now() ? null : row;
+    },
+    createDevice(email) {
+      const code = token();
+      q('INSERT INTO devices VALUES (?, ?, NULL, ?)').run(hash(code), email, now() + 15 * 60e3);
+      return code;
+    },
+    approveDevice(code, email, cliToken) {
+      const r = q('UPDATE devices SET cli_token = ? WHERE code_hash = ? AND email = ? AND expires_at > ?')
+        .run(cliToken, hash(code), email, now());
+      return r.changes === 1;
+    },
+    pollDevice(code) {
+      const row = q('SELECT * FROM devices WHERE code_hash = ?').get(hash(code || ''));
+      if (!row || row.expires_at < now()) return { status: 'expired' };
+      if (!row.cli_token) return { status: 'pending' };
+      q('DELETE FROM devices WHERE code_hash = ?').run(row.code_hash);
+      return { status: 'approved', token: row.cli_token, email: row.email };
+    },
+    createAppCode(userId, slug) {
+      const c = token();
+      q('INSERT INTO app_codes VALUES (?, ?, ?, ?)').run(hash(c), userId, slug, now() + 60e3);
+      return c;
+    },
+    consumeAppCode(c, slug) {
+      const row = q('SELECT * FROM app_codes WHERE code_hash = ?').get(hash(c || ''));
+      if (!row) return null;
+      q('DELETE FROM app_codes WHERE code_hash = ?').run(row.code_hash);
+      return row.expires_at < now() || row.app_slug !== slug ? null : row;
+    },
+
+    // ---- apps, versions, sharing
+    app(slug) { return q('SELECT * FROM apps WHERE slug = ?').get(slug); },
+    createApp(slug, name, ownerId) {
+      const t = now();
+      q('INSERT INTO apps (slug, name, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(slug, name, ownerId, t, t);
+      return store.app(slug);
+    },
+    appsFor(user, orgDomain) {
+      const domain = user.email.split('@')[1];
+      const orgClause = orgDomain && domain === orgDomain ? " OR a.org_role != 'none'" : '';
+      return q(`SELECT DISTINCT a.* FROM apps a LEFT JOIN members m ON m.app_slug = a.slug
+        WHERE a.owner_id = ? OR m.email = ?${orgClause} ORDER BY a.updated_at DESC`).all(user.id, user.email);
+    },
+    addVersion(slug, userEmail, files, bytes) {
+      const v = (q('SELECT MAX(version) AS v FROM versions WHERE app_slug = ?').get(slug).v || 0) + 1;
+      q('INSERT INTO versions VALUES (?, ?, ?, ?, ?, ?)').run(slug, v, userEmail, now(), files, bytes);
+      return v;
+    },
+    setCurrentVersion(slug, v) { q('UPDATE apps SET current_version = ?, updated_at = ? WHERE slug = ?').run(v, now(), slug); },
+    versions(slug) { return q('SELECT * FROM versions WHERE app_slug = ? ORDER BY version DESC').all(slug); },
+    members(slug) { return q('SELECT email, role FROM members WHERE app_slug = ? ORDER BY email').all(slug); },
+    setMember(slug, email, role) {
+      if (role === 'none') q('DELETE FROM members WHERE app_slug = ? AND email = ?').run(slug, email);
+      else q('INSERT INTO members VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role').run(slug, email, role);
+    },
+    setAccess(slug, { org_role, public_role }) {
+      if (org_role) q('UPDATE apps SET org_role = ? WHERE slug = ?').run(org_role, slug);
+      if (public_role) q('UPDATE apps SET public_role = ? WHERE slug = ?').run(public_role, slug);
+    },
+    deleteApp(slug) { q('DELETE FROM apps WHERE slug = ?').run(slug); },
+
+    // The single access rule: the highest role any grant gives you.
+    roleFor(app, user, orgDomain) {
+      let best = app.public_role;
+      if (!user) return best;
+      const up = (r) => { if (rank(r) > rank(best)) best = r; };
+      if (app.owner_id === user.id) return 'owner';
+      const m = q('SELECT role FROM members WHERE app_slug = ? AND email = ?').get(app.slug, user.email);
+      if (m) up(m.role);
+      if (orgDomain && user.email.endsWith('@' + orgDomain)) up(app.org_role);
+      return best;
+    },
+
+    // ---- records: a tiny document store per app
+    listRecords(slug, collection, limit = 1000) {
+      return q('SELECT * FROM records WHERE app_slug = ? AND collection = ? ORDER BY created_at LIMIT ?')
+        .all(slug, collection, limit).map(rowToRecord);
+    },
+    getRecord(slug, collection, id) {
+      const r = q('SELECT * FROM records WHERE app_slug = ? AND collection = ? AND id = ?').get(slug, collection, id);
+      return r ? rowToRecord(r) : null;
+    },
+    putRecord(slug, collection, id, data, by) {
+      const t = now();
+      q(`INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET data = excluded.data, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
+        .run(slug, collection, id, JSON.stringify(data), by, by, t, t);
+      return store.getRecord(slug, collection, id);
+    },
+    deleteRecord(slug, collection, id) {
+      return q('DELETE FROM records WHERE app_slug = ? AND collection = ? AND id = ?').run(slug, collection, id).changes === 1;
+    },
+    countRecords(slug) { return q('SELECT COUNT(*) AS n FROM records WHERE app_slug = ?').get(slug).n; },
+  };
+  return store;
+}
+
+function rowToRecord(r) {
+  return { id: r.id, ...JSON.parse(r.data), _meta: { created_by: r.created_by, updated_by: r.updated_by, created_at: r.created_at, updated_at: r.updated_at } };
+}

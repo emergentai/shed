@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Team standup</title>
+  <script src="/_shed/sdk.js"></script>
+  <style>
+    :root { --bg:#f7f6f2; --card:#fff; --ink:#1c1b19; --mute:#6f6a60; --line:#e5e1d8; --acc:#2f6f4f; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#151412; --card:#1e1c19; --ink:#ebe7df; --mute:#9b958a; --line:#2f2c27; --acc:#7cc39b; } }
+    * { box-sizing: border-box } body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, sans-serif }
+    main { max-width: 760px; margin: 0 auto; padding: 36px 20px 80px }
+    h1 { font-size: 26px; margin: 0 } .mute { color: var(--mute); font-size: 13px }
+    form { display:grid; gap:8px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin:20px 0 }
+    textarea, button { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink) }
+    button { background: var(--acc); border-color: var(--acc); color: #fff; font-weight: 600; justify-self: start; cursor: pointer }
+    .day { margin-top: 26px } .entry { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin:8px 0 }
+    .entry b { font-weight: 650 } .blocked { border-left: 4px solid #c2410c }
+    label { font-size: 13px; color: var(--mute) }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Team standup</h1>
+  <div class="mute" id="who">Loading…</div>
+  <form id="f" hidden>
+    <label>Yesterday<textarea name="yesterday" rows="2"></textarea></label>
+    <label>Today<textarea name="today" rows="2" required></textarea></label>
+    <label>Blocked on<textarea name="blocked" rows="1"></textarea></label>
+    <button>Post update</button>
+  </form>
+  <div id="feed"></div>
+</main>
+<script>
+  const updates = shed.db('updates');
+  const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const day = (t) => new Date(t).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+
+  shed.me().then(({ user, role }) => {
+    document.getElementById('who').innerHTML = user
+      ? `${esc(user.email)} · ${role} · <a href="#" onclick="shed.logout()">switch account</a>`
+      : `Viewing as a guest · <a href="#" onclick="shed.login()">sign in</a>`;
+    document.getElementById('f').hidden = !(role === 'editor' || role === 'owner');
+  });
+
+  updates.subscribe((records) => {
+    const byDay = {};
+    for (const r of [...records].sort((a, b) => b._meta.created_at - a._meta.created_at)) (byDay[day(r._meta.created_at)] ||= []).push(r);
+    document.getElementById('feed').innerHTML = Object.entries(byDay).map(([d, rs]) => `<div class="day"><div class="mute">${d}</div>` +
+      rs.map((r) => `<div class="entry ${r.blocked ? 'blocked' : ''}"><b>${esc(r._meta.created_by || 'guest')}</b>
+        ${r.yesterday ? `<div><span class="mute">Yesterday</span> ${esc(r.yesterday)}</div>` : ''}
+        <div><span class="mute">Today</span> ${esc(r.today)}</div>
+        ${r.blocked ? `<div><span class="mute">Blocked</span> ${esc(r.blocked)}</div>` : ''}</div>`).join('') + '</div>').join('')
+      || '<p class="mute">No updates yet.</p>';
+  });
+
+  document.getElementById('f').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    await updates.add({ yesterday: f.yesterday.value.trim(), today: f.today.value.trim(), blocked: f.blocked.value.trim() });
+    f.reset();
+  };
+</script>
+</body>
+</html>

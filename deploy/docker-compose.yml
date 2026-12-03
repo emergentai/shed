@@ -1,0 +1,25 @@
+services:
+  shed:
+    build: ..
+    restart: unless-stopped
+    environment:
+      SHED_BASE_URL: https://shed.example.com
+      SHED_ORG_DOMAIN: example.com
+      RESEND_API_KEY: ${RESEND_API_KEY}
+      SHED_EMAIL_FROM: Shed <shed@example.com>
+    volumes:
+      - shed-data:/data
+  caddy:
+    build:
+      context: .
+      dockerfile: Caddy.Dockerfile
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy-data:/data
+volumes:
+  shed-data:
+  caddy-data:
