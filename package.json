@@ -25,7 +25,7 @@
     "start": "node bin/shed.js serve",
     "dev": "node bin/shed.js serve --dev",
     "test": "node --no-warnings --test test/*.test.js",
-    "sims": "node sims/run.mjs"
+    "sims": "sims run --config sims/sims.config.mjs"
   },
   "keywords": [
     "hosting",
@@ -46,6 +46,6 @@
     "url": "https://github.com/emergentai/shed/issues"
   },
   "devDependencies": {
-    "playwright": "1.51.0"
+    "@emergentai/sims": "github:emergentai/sims"
   }
 }
