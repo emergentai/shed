@@ -51,6 +51,12 @@ const TYPES = {
   '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
 };
 
+const LOGIN_HELP = {
+  400: 'That doesn\'t look like a full email address. Check it and try again.',
+  403: 'This Shed is invite-only, and that address isn\'t on the list. If someone shared an app with you, use the address they shared it with, or ask them to add you.',
+  429: 'That\'s five links in ten minutes. Use the newest email, or wait a few minutes and try again.',
+};
+
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -101,8 +107,14 @@ export function createShed(opts = {}) {
       const form = new URLSearchParams((await readBody(req, 4096)).toString());
       const email = normEmail(form.get('email'));
       const next = safeNext(form.get('next'));
-      const link = await startLogin(email, null, next);
-      return html(res, 200, pages.sent(email, cfg.dev ? link : null));
+      try {
+        const link = await startLogin(email, null, next);
+        return html(res, 200, pages.sent(email, cfg.dev ? link : null));
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        // Keep the person on the form, with what they typed and what to do next.
+        return html(res, e.status, pages.login(next, { email: form.get('email') || '', error: LOGIN_HELP[e.status] || e.message }));
+      }
     }
     // GET only shows a confirm button, so link scanners in mail clients cannot
     // burn the token, and a terminal sign-in is approved deliberately.
