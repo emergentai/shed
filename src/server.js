@@ -303,8 +303,10 @@ export function createShed(opts = {}) {
 
   // ---------------------------------------------------------------------- apps
   async function appHost(req, res, url, slug) {
+    // The design kit is served on every subdomain, so even "no app here" is styled.
+    if (serveAsset(res, url.pathname)) return;
     const app = store.app(slug);
-    if (!app) return html(res, 404, pages.message('There is no app here.', platformUrl(), { home: platformUrl() }));
+    if (!app) return html(res, 404, pages.message(`There's no app called "${slug}" here.`, platformUrl(), { home: platformUrl(), linkText: 'Go to your apps', detail: 'Check the address for typos, or ask whoever sent it for a new link.' }));
     const c = cookies(req);
     const user = store.sessionUser(c.shed_app, 'app', slug);
     const role = store.roleFor(app, user, cfg.orgDomain);

@@ -260,6 +260,16 @@ test('design kit and fonts are public on every host', async () => {
   assert.equal((await req('GET', base, '/_shed/fonts/../shed.db')).status, 404);
 });
 
+test('an unknown app address gets a styled page with a way back', async () => {
+  const page = await req('GET', `nope.${base}`, '/');
+  assert.equal(page.status, 404);
+  assert.match(page.text, /no app called &quot;nope&quot;/);
+  assert.match(page.text, /Go to your apps/);
+  const css = await req('GET', `nope.${base}`, '/_shed/kit.css');
+  assert.equal(css.status, 200);
+  assert.match(css.headers['content-type'], /text\/css/);
+});
+
 test('redirect targets cannot leave the host', () => {
   for (const bad of ['//evil.com', 'https://evil.com', '/\\evil.com', 'javascript:alert(1)', '/a\r\nSet-Cookie: x']) assert.equal(safeNext(bad), '/');
   assert.equal(safeNext('/a?b=1'), '/a?b=1');

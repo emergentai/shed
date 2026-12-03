@@ -142,7 +142,7 @@ export function confirm(token, next, row) {
 }
 
 export function message(text, link, opts = {}) {
-  return layout(text.replace(/\.$/, '').slice(0, 60), `<div class="narrow"><h1 class="h-msg">${esc(text)}</h1>${link ? `<div style="margin-top:28px"><a class="sh-btn" href="${esc(link)}">Continue</a></div>` : ''}</div>`, null, opts);
+  return layout(text.replace(/\.$/, '').slice(0, 60), `<div class="narrow"><h1 class="h-msg">${esc(text)}</h1>${opts.detail ? `<p class="lead">${esc(opts.detail)}</p>` : ''}${link ? `<div style="margin-top:28px"><a class="sh-btn" href="${esc(link)}">${esc(opts.linkText || 'Continue')}</a></div>` : ''}</div>`, null, opts);
 }
 
 export function noAccess(email, app, ownerEmail, home) {
