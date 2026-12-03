@@ -212,7 +212,7 @@ export function createShed(opts = {}) {
     const bearer = (req.headers.authorization || '').match(/^Bearer (.+)$/)?.[1];
     const user = bearer ? store.sessionUser(bearer, 'cli')
       : req.headers['x-shed-csrf'] ? webUser : null;
-    if (!user) throw new HttpError(401, 'Sign in first: run `shed login`.');
+    if (!user) throw new HttpError(401, `Sign in first: npx shedcloud login --server ${platformUrl().replace(/\/$/, '')}`);
 
     if (p === '/api/me' && m === 'GET') return json(res, 200, { email: user.email, server: platformUrl(), org_domain: cfg.orgDomain });
     if (p === '/api/apps' && m === 'GET') {
@@ -288,7 +288,7 @@ export function createShed(opts = {}) {
       // Someone who can already open the app is updating it, not grabbing its name.
       if (rank(role) >= rank('viewer')) {
         const owner = store.userById(app.owner_id)?.email || 'its owner';
-        throw new HttpError(403, `Only owners can deploy "${slug}". You're ${role === 'editor' ? 'an editor' : 'a viewer'}. Ask ${owner} to make you an owner (shed share ${slug} --add ${user.email}:owner), or deploy your own copy with --name.`);
+        throw new HttpError(403, `Only owners can deploy "${slug}". You're ${role === 'editor' ? 'an editor' : 'a viewer'}. Ask ${owner} to make you an owner (npx shedcloud share ${slug} --add ${user.email}:owner), or deploy your own copy with --name.`);
       }
       throw new HttpError(403, `"${slug}" is taken. Pick another name with --name.`);
     }

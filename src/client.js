@@ -21,7 +21,7 @@ export function saveConfig(c) {
 }
 
 export async function request(method, p, body, { server, token } = loadConfig()) {
-  if (!server) throw new Error('No server configured. Run `shed login --server https://your-shed`.');
+  if (!server) throw new Error('Not signed in to a Shed yet. Run: npx shedcloud login --server <your Shed\'s address>\n(The exact command is on your Shed\'s home page, under "How it works".)');
   const r = await fetch(new URL(p, server), {
     method,
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
@@ -85,7 +85,7 @@ export async function login(server, email, { onLink = () => {}, pollMs = 2000, t
       saveConfig({ server, token: r.token, email: r.email });
       return r.email;
     }
-    if (r.status === 'expired') throw new Error('The sign-in link expired. Run `shed login` again.');
+    if (r.status === 'expired') throw new Error('The sign-in link expired. Run `npx shedcloud login` again.');
     await new Promise((res) => setTimeout(res, pollMs));
   }
   throw new Error('Timed out waiting for sign-in.');
