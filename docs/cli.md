@@ -123,6 +123,7 @@ Changes who can open an app. Combine any options in one command. Only owners can
 | `--add email[:role]` | Give someone `viewer` (the default), `editor` or `owner`. Repeat it to add several people. |
 | `--remove email` | Take away someone's direct access. Repeatable. |
 | `--org role` | `none`, `viewer` or `editor`, for everyone at your company's email domain. |
+| `--signed-in role` | `none`, `viewer` or `editor`, for anyone who signs in with their email and has the link. |
 | `--public role` | `none`, `viewer` or `editor`, for anyone with the link, signed in or not. |
 
 Shed doesn't email anyone; the command prints a message for you to send. See [Sharing and roles](sharing.md).

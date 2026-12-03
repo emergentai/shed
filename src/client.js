@@ -119,7 +119,7 @@ export async function deployDir(dir, { name } = {}, conn) {
   const slug = slugify(name || manifest.name || path.basename(home));
   const files = collectFiles(root);
   if (!files.some((f) => f.path === 'index.html')) throw new Error(`No index.html in ${root}. Shed serves a folder with an index.html at its top.`);
-  const result = await request('POST', `/api/apps/${slug}/deploy`, { name: manifest.title || slug, files }, conn);
+  const result = await request('POST', `/api/apps/${slug}/deploy`, { name: manifest.title || slug, files, ...(manifest.rules !== undefined ? { rules: manifest.rules } : {}) }, conn);
   if (manifest.name !== slug) fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, name: slug }, null, 2) + '\n');
   return result;
 }

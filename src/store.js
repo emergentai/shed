@@ -43,7 +43,11 @@ export function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
   // Added in 0.3: a user's plan. NULL means "whatever the server's default is".
-  if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'plan'").get()) db.exec('ALTER TABLE users ADD COLUMN plan TEXT');
+  const hasCol = (t, c) => !!db.prepare(`SELECT 1 FROM pragma_table_info('${t}') WHERE name = ?`).get(c);
+  if (!hasCol('users', 'plan')) db.exec('ALTER TABLE users ADD COLUMN plan TEXT');
+  // Added in 0.3: access for anyone signed in who has the link, and per-collection write rules.
+  if (!hasCol('apps', 'signin_role')) db.exec("ALTER TABLE apps ADD COLUMN signin_role TEXT NOT NULL DEFAULT 'none'");
+  if (!hasCol('apps', 'rules')) db.exec('ALTER TABLE apps ADD COLUMN rules TEXT');
   const q = (sql) => db.prepare(sql);
   const now = () => Date.now();
 
@@ -152,7 +156,7 @@ export function openStore(file) {
     deleteVersion(slug, v) { q('DELETE FROM versions WHERE app_slug = ? AND version = ?').run(slug, v); },
     versions(slug) { return q('SELECT * FROM versions WHERE app_slug = ? ORDER BY version DESC').all(slug); },
     sharedCount(userId) {
-      return q(`SELECT COUNT(*) AS n FROM apps a WHERE a.owner_id = ? AND (a.org_role != 'none' OR a.public_role != 'none'
+      return q(`SELECT COUNT(*) AS n FROM apps a WHERE a.owner_id = ? AND (a.org_role != 'none' OR a.public_role != 'none' OR a.signin_role != 'none'
         OR EXISTS (SELECT 1 FROM members m WHERE m.app_slug = a.slug))`).get(userId).n;
     },
     isMemberAnywhere(email) { return !!q('SELECT 1 FROM members WHERE email = ? LIMIT 1').get(email); },
@@ -161,7 +165,9 @@ export function openStore(file) {
       if (role === 'none') q('DELETE FROM members WHERE app_slug = ? AND email = ?').run(slug, email);
       else q('INSERT INTO members VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role').run(slug, email, role);
     },
-    setAccess(slug, { org_role, public_role }) {
+    setRules(slug, rules) { q('UPDATE apps SET rules = ? WHERE slug = ?').run(rules ? JSON.stringify(rules) : null, slug); },
+    setAccess(slug, { org_role, public_role, signin_role }) {
+      if (signin_role) q('UPDATE apps SET signin_role = ? WHERE slug = ?').run(signin_role, slug);
       if (org_role) q('UPDATE apps SET org_role = ? WHERE slug = ?').run(org_role, slug);
       if (public_role) q('UPDATE apps SET public_role = ? WHERE slug = ?').run(public_role, slug);
     },
@@ -176,6 +182,7 @@ export function openStore(file) {
       const m = q('SELECT role FROM members WHERE app_slug = ? AND email = ?').get(app.slug, user.email);
       if (m) up(m.role);
       if (orgDomain && user.email.endsWith('@' + orgDomain)) up(app.org_role);
+      up(app.signin_role || 'none');
       return best;
     },
 

@@ -46,6 +46,14 @@ $ npx shedcloud share standup --org viewer
 
 This works when your Shed has a company domain, such as `example.com`. Then everyone signing in with an `@example.com` address gets that role. Set `--org none` to turn it off. If you self-host, the domain is the `SHED_ORG_DOMAIN` setting.
 
+## Share with anyone who signs in with the link
+
+```sh
+$ npx shedcloud share standup --signed-in editor
+```
+
+Anyone who opens the link and signs in with their email gets that role, so you can send a team a link without collecting addresses first. Unlike public access, every person is known: `shed.me()` returns their email and their records show who wrote them. This is the usual way to share on Shed Cloud, where there's no company domain. On an invite-only Shed, people who aren't on the list can still sign in through such a link, but only to open that app.
+
 ## Share with anyone who has the link
 
 ```sh

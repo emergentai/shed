@@ -18,7 +18,7 @@ Using a Shed
   shed ls                               apps you can open
   shed info <app>                       sharing, versions, data
   shed share <app> [--add email[:viewer|editor|owner]] [--remove email]   (people added without a role can view)
-                   [--org none|viewer|editor] [--public none|viewer|editor]
+                   [--org none|viewer|editor] [--signed-in none|viewer|editor] [--public none|viewer|editor]
   shed rollback <app> <version>         e.g. shed rollback my-app v2 (data is kept)
   shed rm <app> --yes
   shed whoami | logout
@@ -98,7 +98,7 @@ export async function main(argv) {
       const r = await deployDir(dir, { name: args.name });
       console.log(`Deployed ${r.slug} v${r.version} (${r.files} file${r.files === 1 ? "" : "s"})\n  ${r.url}\n  Access: ${access(r)}`);
       if (r.version === 1) {
-        console.log(`\nIt's live, and only you can open it. Next:\n  Share it:    npx shedcloud share ${r.slug} --add teammate@example.com   (add :editor to let them change data)\n  Or publicly: npx shedcloud share ${r.slug} --public viewer\n  Update it:   edit the folder, run the same deploy again`);
+        console.log(`\nIt's live, and only you can open it. Next:\n  Share it:    npx shedcloud share ${r.slug} --add teammate@example.com   (add :editor to let them change data)\n  Or a team:   npx shedcloud share ${r.slug} --signed-in editor   (anyone who signs in with the link)\n  Or publicly: npx shedcloud share ${r.slug} --public viewer\n  Update it:   edit the folder, run the same deploy again`);
         const me = await request('GET', '/api/me').catch(() => null);
         if (me?.plan?.name === 'free') console.log(`  Plan:        ${me.plan.label}, ${planUsage(me.plan)}`);
       }
@@ -126,6 +126,7 @@ export async function main(argv) {
       const body = { members };
       if (args.org) body.org_role = args.org;
       if (args.public) body.public_role = args.public;
+      if (args['signed-in']) body.signin_role = args['signed-in'];
       const a = await request('POST', `/api/apps/${slug}/share`, body);
       console.log(`${a.url}\n  access: ${access(a)}`);
       for (const m of a.members) console.log(`  ${m.email} (${m.role})`);
@@ -200,6 +201,7 @@ function need(v, what) { if (!v) throw new Error(`Missing <${what}>.`); return v
 export function access(a) {
   const bits = ['people you add'];
   if (a.org_role && a.org_role !== 'none') bits.push(`your org can ${a.org_role === 'editor' ? 'edit' : 'view'}`);
+  if (a.signin_role && a.signin_role !== 'none') bits.push(`anyone signed in with the link can ${a.signin_role === 'editor' ? 'edit' : 'view'}`);
   if (a.public_role && a.public_role !== 'none') bits.push(`anyone with the link can ${a.public_role === 'editor' ? 'edit' : 'view'}`);
   return bits.join(', ');
 }

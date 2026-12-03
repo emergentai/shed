@@ -72,7 +72,15 @@ The SDK, if the app needs sign-in or shared data:
 ${SDK}
 \`\`\`
 
-Records are JSON objects shared by everyone who can open the app; each comes back with an \`id\` and \`_meta\` (\`created_by\`, \`updated_by\`, \`created_at\`, \`updated_at\`). Viewers can read, editors and owners can write. For a quick start, \`${x('init my-app')}\` writes a complete one-file example (a shared notes list). Full reference: ${server}/docs/sdk.md
+Records are JSON objects shared by everyone who can open the app; each comes back with an \`id\` and \`_meta\` (\`created_by\`, \`updated_by\`, \`created_at\`, \`updated_at\`). Viewers can read, editors and owners can write.
+
+If people should only change their own records (posts, votes, standup updates), say so in the app's \`shed.json\` (the file deploy writes: in the app folder, or the project folder when you deploy a build folder like \`dist/\`). Shed enforces it on the server:
+
+\`\`\`json
+{ "rules": { "posts": "author" } }
+\`\`\`
+
+Editors can still add records to \`posts\`, but only the person who added one (or an owner) can change or delete it. In the page, show edit buttons only where \`record._meta.created_by === me.user.email\`. For a quick start, \`${x('init my-app')}\` writes a complete one-file example (a shared notes list). Full reference: ${server}/docs/sdk.md
 
 Optional look: \`<link rel="stylesheet" href="/_shed/kit.css">\` gives clean paper-and-ink styling with no classes needed.
 
@@ -101,8 +109,11 @@ A new app opens only for its owner. Ask the person who should have it, then:
 \`\`\`sh
 ${x('share my-app --add sam@example.com')}           # can view
 ${x('share my-app --add sam@example.com:editor')}    # can view and change data
-${x('share my-app --public viewer')}                 # anyone with the link can view
+${x('share my-app --signed-in editor')}             # anyone who signs in with the link can edit
+${x('share my-app --public viewer')}                 # anyone with the link can view, no sign-in
 \`\`\`
+
+For "my team should be able to post" when you don't have everyone's email, use \`--signed-in editor\`: people sign in with their own email when they open the link, and every record shows who wrote it.
 
 Shed doesn't email the people you add. The command prints a message for the person to send them; pass it on. Don't use \`--public editor\` unless they ask for it: it lets anyone with the link change the data without signing in.
 
@@ -150,7 +161,8 @@ Shed (${server}) hosts small web apps: a folder with an \`index.html\` gets its 
 ${x('whoami')}                                   # signed in? if not, see "Sign in"
 ${x('deploy <folder> --name <app>')}             # prints https://<app>.${cfg.baseHost}
 ${x('share <app> --add person@example.com')}     # :editor to let them change data
-${x('share <app> --public viewer')}              # anyone with the link
+${x('share <app> --signed-in editor')}           # anyone who signs in with the link can post
+${x('share <app> --public viewer')}              # anyone with the link, no sign-in
 ${x('ls')} | info <app> | rollback <app> v2
 \`\`\`
 
@@ -168,7 +180,7 @@ Static files only: no server code, and no secrets in the folder (viewers can dow
 ${SDK}
 \`\`\`
 
-Records are JSON objects with \`id\` and \`_meta\` {created_by, updated_by, created_at, updated_at}. Viewers read; editors and owners write. Optional styling: \`<link rel="stylesheet" href="/_shed/kit.css">\`.
+Records are JSON objects with \`id\` and \`_meta\` {created_by, updated_by, created_at, updated_at}. Viewers read; editors and owners write. To let people change only their own records, add \`"rules": { "<collection>": "author" }\` to the app folder's \`shed.json\`. Optional styling: \`<link rel="stylesheet" href="/_shed/kit.css">\`.
 
 Full first-time walkthrough: ${server}/start.md · SDK: ${server}/docs/sdk.md · Limits and errors: ${server}/docs/limits.md
 `;

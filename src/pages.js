@@ -219,6 +219,7 @@ function access(a) {
   const n = a.members;
   const bits = [a.role === 'owner' ? (n ? 'You and ' + n + (n === 1 ? ' other' : ' others') : 'Only you') : 'Shared by ' + a.owner];
   if (a.org_role !== 'none') bits.push('everyone at ' + ORG + ' can ' + (a.org_role === 'editor' ? 'edit' : 'view'));
+  if (a.signin_role && a.signin_role !== 'none') bits.push('anyone signed in with the link can ' + (a.signin_role === 'editor' ? 'edit' : 'view'));
   if (a.public_role !== 'none') bits.push('anyone with the link can ' + (a.public_role === 'editor' ? 'edit' : 'view'));
   return bits.join(', ');
 }
@@ -259,7 +260,8 @@ async function fillDrawer(slug) {
     '<form class="add" data-act="add" style="margin-top:14px"><input type="email" name="email" placeholder="name@company.com" required aria-label="Email to add">' + sel('viewer', roles.slice(0, 3), 'name="role" aria-label="Role"') + '<button>Add</button></form></div>' +
     '<div><div class="sh-label" style="margin-bottom:6px">Wider access</div><div class="access-grid">' +
     (ORG ? '<label>Everyone at ' + esc(ORG) + sel(a.org_role, grants, 'data-k="org_role"') + '</label>' : '') +
-    '<label>Anyone with the link' + sel(a.public_role, grants, 'data-k="public_role"') + '</label></div>' +
+    '<label>Anyone signed in with the link' + sel(a.signin_role || 'none', grants, 'data-k="signin_role"') + '</label>' +
+    '<label>Anyone with the link, no sign-in' + sel(a.public_role, grants, 'data-k="public_role"') + '</label></div>' +
     '<p class="sh-mute" style="font-size:14px;margin-top:14px">' + a.records + ' records · <a href="' + esc(a.url) + '">open app</a> · <button class="linkish" data-copy-link="' + esc(a.url) + '">Copy link</button></p>' +
     '<div class="sh-label" style="margin:22px 0 6px">Versions</div><div class="people versions">' +
     a.versions.slice(0, 6).map((v) => '<div><span class="sh-mono">v' + v.version + ' <span class="sh-mute">' + ago(v.created_at) + ' · ' + esc(v.created_by) + '</span></span>' +

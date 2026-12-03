@@ -198,6 +198,21 @@ const all = await ideas.list();
 const more = await ideas.list({ limit: 5000 });
 ```
 
+### Only authors change their records
+
+By default any editor can change or delete any record. To let editors add records but change only their own, name the collection in the app's `shed.json` and deploy:
+
+```json title="shed.json"
+{ "name": "standup", "rules": { "updates": "author" } }
+```
+
+Shed then refuses `put`, `update` and `remove` on an `updates` record from anyone but the person who created it, or an owner, with a 403 ("only the person who added a record can change it"). Other collections are unaffected. A deploy without `rules` keeps the current ones; `"rules": null` removes them. The page sees them in `shed.me()` as `app.rules`, so it can hide buttons people can't use:
+
+```js
+const me = await shed.me();
+const canChange = (r) => me.role === 'owner' || r._meta.created_by === me.user?.email;
+```
+
 ## Live updates
 
 ### `collection.subscribe(fn)`

@@ -12,7 +12,9 @@ An app is a folder with an index.html (plus any static files). Inside the page, 
   const c = shed.db('collection')         -> c.list(), c.get(id), c.add(obj), c.put(id, obj), c.update(id, patch), c.remove(id)
   c.subscribe((records) => render(records)) live updates when anyone changes the collection
 Records are JSON objects shared by everyone with access; each has id and _meta {created_by, updated_by, created_at, updated_at}.
-Viewers can read; editors can write. No backend code is needed or supported.\nOptional look: <link rel="stylesheet" href="/_shed/kit.css"> gives paper/ink styling, square controls, and classes .sh-label, .sh-tape, .sh-cmd, .sh-note, table.sh-ledger.
+Viewers can read; editors can write. No backend code is needed or supported.
+To let editors add records but change only their own, put "rules": { "<collection>": "author" } in the folder's shed.json (owners can still change anything).
+To share with a team whose emails you don't have, use signin_role "editor": anyone who signs in with the link can post, and every record shows who wrote it.\nOptional look: <link rel="stylesheet" href="/_shed/kit.css"> gives paper/ink styling, square controls, and classes .sh-label, .sh-tape, .sh-cmd, .sh-note, table.sh-ledger.
 Deploy with shed_deploy, then shed_share to give people access. Deploys of the same folder update the same app.
 Not signed in? Ask the user for their email, call shed_login, and tell them to click the link in the email "Sign in to Shed" and approve the code. Then carry on: the next tool call finishes the sign-in. Cloud Free is $0 and needs no card.
 Full agent guide: ${DEFAULT_SERVER}/start.md`;
@@ -26,7 +28,8 @@ const TOOLS = [
       add: { type: 'array', items: { type: 'object', properties: { email: { type: 'string' }, role: { type: 'string', enum: ['viewer', 'editor', 'owner'], description: 'Defaults to viewer. Use editor only for people who should change the data.' } }, required: ['email'] } },
       remove: { type: 'array', items: { type: 'string' } },
       org_role: { type: 'string', enum: ['none', 'viewer', 'editor'] },
-      public_role: { type: 'string', enum: ['none', 'viewer', 'editor'] },
+      signin_role: { type: 'string', enum: ['none', 'viewer', 'editor'], description: 'Anyone who signs in with their email and has the link. Use editor for "my team can post" when you lack their emails.' },
+      public_role: { type: 'string', enum: ['none', 'viewer', 'editor'], description: 'Anyone with the link, without signing in. Avoid editor: strangers could change the data.' },
     }, required: ['app'] } },
   { name: 'shed_login', description: 'Sign this computer in to Shed (Cloud Free is $0). Emails the user a link; once they approve it, every other shed_ tool works. Ask the user for their email first; never guess it.',
     inputSchema: { type: 'object', properties: { email: { type: 'string', description: "The user's email address" }, server: { type: 'string', description: `Only for a self-hosted Shed. Defaults to ${DEFAULT_SERVER}` } }, required: ['email'] } },
@@ -40,11 +43,11 @@ async function callTool(name, a) {
   switch (name) {
     case 'shed_deploy': {
       const r = await deployDir(a.folder, { name: a.name });
-      return `Deployed ${r.slug} v${r.version}: ${r.url}\nAccess: ${access(r)}.${r.version === 1 ? ' Only the user can open it so far. Give them the link, and offer to share it: shed_share with people (viewer, or editor to change data), or public_role "viewer" for anyone with the link.' : ' Same address, new version; data is unchanged.'}`;
+      return `Deployed ${r.slug} v${r.version}: ${r.url}\nAccess: ${access(r)}.${r.version === 1 ? ' Only the user can open it so far. Give them the link, and offer to share it: shed_share with people (viewer, or editor to change data), signin_role "editor" for a team whose emails you don't have, or public_role "viewer" for anyone with the link.' : ' Same address, new version; data is unchanged.'}`;
     }
     case 'shed_share': {
       const members = [...(a.add || []).map((m) => ({ email: m.email, role: m.role || 'viewer' })), ...(a.remove || []).map((email) => ({ email, role: 'none' }))];
-      const r = await request('POST', `/api/apps/${a.app}/share`, { members, org_role: a.org_role, public_role: a.public_role });
+      const r = await request('POST', `/api/apps/${a.app}/share`, { members, org_role: a.org_role, public_role: a.public_role, signin_role: a.signin_role });
       const note = shareNote(r, (a.add || []).map((m) => String(m.email).trim().toLowerCase()));
       const owners = (a.add || []).filter((m) => m.role === 'owner').map((m) => String(m.email).trim().toLowerCase());
       const warn = shareWarnings(r, { publicRole: a.public_role, owners, orgDomain: owners.length ? (await request('GET', '/api/me')).org_domain : null });

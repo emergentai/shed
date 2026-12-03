@@ -221,3 +221,77 @@ test('deploying a build folder keeps shed.json in the project, named after it', 
   assert.equal(again.version, 2, 'the rebuilt folder updates the same app');
   fs.rmSync(proj, { recursive: true, force: true });
 });
+
+test('signed-in link access: anyone who signs in gets the role; strangers without sign-in don\'t', async () => {
+  const owner = await cliToken('host@gmail.com');
+  await deploy(owner, 'teamwall');
+  const r = await req('POST', base, '/api/apps/teamwall/share', { headers: auth(owner), body: { signin_role: 'editor' } });
+  assert.equal(r.json().signin_role, 'editor');
+  const anon = await req('GET', `teamwall.${base}`, '/');
+  assert.equal(anon.status, 302, 'not public: visitors are sent to sign in');
+  const { cookie } = await appSession('walkin@gmail.com', 'teamwall');
+  const me = (await req('GET', `teamwall.${base}`, '/_shed/me', { headers: { cookie } })).json();
+  assert.equal(me.role, 'editor');
+  const post = await req('POST', `teamwall.${base}`, '/_shed/db/posts', { headers: { cookie, 'x-shed': '1' }, body: { text: 'hi' } });
+  assert.equal(post.status, 201);
+  assert.equal(post.json()._meta.created_by, 'walkin@gmail.com');
+  const bad = await req('POST', base, '/api/apps/teamwall/share', { headers: auth(owner), body: { signin_role: 'owner' } });
+  assert.equal(bad.status, 400);
+});
+
+test('"author" rule: editors add, but change and delete only their own records', async () => {
+  const owner = await cliToken('rules@gmail.com');
+  const dep = await req('POST', base, '/api/apps/votes/deploy', { headers: auth(owner), body: { files: files({ 'index.html': 'x' }), rules: { posts: 'author' } } });
+  assert.equal(dep.status, 200, dep.text);
+  assert.deepEqual(dep.json().rules, { posts: 'author' });
+  await req('POST', base, '/api/apps/votes/share', { headers: auth(owner), body: { members: [{ email: 'ann@gmail.com', role: 'editor' }, { email: 'ben@gmail.com', role: 'editor' }] } });
+  const ann = (await appSession('ann@gmail.com', 'votes')).cookie;
+  const ben = (await appSession('ben@gmail.com', 'votes')).cookie;
+  const own = (await appSession('rules@gmail.com', 'votes')).cookie;
+  const H = (c) => ({ cookie: c, 'x-shed': '1' });
+  const db = (c, m, p, body) => req(m, `votes.${base}`, '/_shed/db/' + p, { headers: H(c), body });
+  const rec = (await db(ann, 'POST', 'posts', { text: 'ann' })).json();
+  assert.equal((await db(ben, 'POST', 'posts', { text: 'ben' })).status, 201, 'other editors still add');
+  for (const [m, body] of [['PATCH', { text: 'x' }], ['PUT', { text: 'x' }], ['DELETE', undefined]]) {
+    const r = await db(ben, m, 'posts/' + rec.id, body);
+    assert.equal(r.status, 403, m);
+    assert.match(r.json().error, /only the person who added a record can change it/);
+  }
+  assert.equal((await db(ben, 'POST', 'posts', { id: rec.id, text: 'overwrite' })).status, 409, 'no overwriting by reusing an id');
+  assert.equal((await db(ann, 'PATCH', 'posts/' + rec.id, { text: 'edited' })).status, 200, 'the author can');
+  assert.equal((await db(own, 'DELETE', 'posts/' + rec.id)).status, 200, 'an owner can');
+  assert.equal((await db(ben, 'PUT', 'other/' + rec.id, { a: 1 })).status, 200, 'other collections are unaffected');
+  const me = (await req('GET', `votes.${base}`, '/_shed/me', { headers: { cookie: ann } })).json();
+  assert.deepEqual(me.app.rules, { posts: 'author' });
+  const badRule = await req('POST', base, '/api/apps/votes/deploy', { headers: auth(owner), body: { files: files({ 'index.html': 'x' }), rules: { posts: 'admin' } } });
+  assert.equal(badRule.status, 400);
+  assert.match(badRule.json().error, /the only rule is "author"/);
+  const keep = await req('POST', base, '/api/apps/votes/deploy', { headers: auth(owner), body: { files: files({ 'index.html': 'y' }) } });
+  assert.deepEqual(keep.json().rules, { posts: 'author' }, 'a deploy without rules keeps the existing ones');
+});
+
+test('invite-only server: a stranger may sign in only from a link to an app open to signed-in people', async () => {
+  const p2 = await freePort();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-invite-'));
+  const sent = [];
+  const s2 = createShed({ port: p2, dataDir: dir, baseUrl: `http://localhost:${p2}`, sendEmail: (m) => sent.push(m), log: () => {}, allowedEmails: allowList('@corp.com') });
+  await s2.listen(p2, '127.0.0.1');
+  try {
+    const post = (p, body, headers = {}) => new Promise((resolve) => {
+      const data = typeof body === 'string' ? body : JSON.stringify(body);
+      const r = http.request({ host: '127.0.0.1', port: p2, method: 'POST', path: p, headers: { host: `localhost:${p2}`, 'content-length': Buffer.byteLength(data), ...headers } }, (res) => { let t = ''; res.on('data', (c) => (t += c)); res.on('end', () => resolve({ status: res.statusCode, text: t })); });
+      r.end(data);
+    });
+    const login = (email, next) => post('/login', new URLSearchParams({ email, next }).toString(), FORM);
+    const { device_code } = JSON.parse((await post('/api/cli/login', { email: 'boss@corp.com' })).text);
+    const t = new URL(sent.at(-1).link).searchParams.get('token');
+    await post('/login/verify', new URLSearchParams({ token: t }).toString(), FORM);
+    const token = JSON.parse((await post('/api/cli/poll', { device_code })).text).token;
+    await post('/api/apps/open/deploy', { files: files({ 'index.html': 'x' }) }, auth(token));
+    await post('/api/apps/closed/deploy', { files: files({ 'index.html': 'x' }) }, auth(token));
+    await post('/api/apps/open/share', { signin_role: 'editor' }, auth(token));
+    assert.equal((await login('guest@else.com', '/auth/app?app=closed&next=/')).status, 403);
+    assert.equal((await login('guest@else.com', '/')).status, 403);
+    assert.equal((await login('guest@else.com', '/auth/app?app=open&next=/')).status, 200);
+  } finally { await s2.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

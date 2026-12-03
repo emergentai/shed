@@ -176,12 +176,7 @@ export function createShed(opts = {}) {
       return html(res, 200, webUser ? pages.dashboard(webUser, cfg) : pages.home(cfg));
     }
     // Sign-in that starts from an app link names the app, so people know why they're here.
-    const appFor = (next) => {
-      const m = String(next || '').match(/^\/auth\/app\?(.*)$/);
-      // Names the requested address, not the stored app, so the page doesn't reveal which apps exist.
-      const slug = m ? new URLSearchParams(m[1]).get('app') || '' : '';
-      return SLUG_RE.test(slug) ? slug : '';
-    };
+    const appFor = appFromNext;
     if (p === '/login' && req.method === 'GET') {
       const next = safeNext(url.searchParams.get('next'));
       return html(res, 200, pages.login(next, { appName: appFor(next) }));
@@ -262,7 +257,9 @@ export function createShed(opts = {}) {
   async function startLogin(email, ip, { next = '/', device = false } = {}) {
     if (!email) throw new HttpError(400, 'A valid email is required.');
     // Invite-only servers: allowed people may publish; anyone an app was shared with may still sign in to open it.
-    if (!cfg.freePlan && cfg.allowedEmails && !cfg.allowedEmails(email) && !store.isMemberAnywhere(email)) throw new HttpError(403, 'This server is invite-only.');
+    const linkApp = store.app(appFromNext(next));
+    const openToSignedIn = linkApp && linkApp.signin_role !== 'none';
+    if (!cfg.freePlan && cfg.allowedEmails && !cfg.allowedEmails(email) && !store.isMemberAnywhere(email) && !openToSignedIn) throw new HttpError(403, 'This server is invite-only.');
     limit('login-email:' + email, 5, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
     limit('login-ip:' + ip, 20, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
     const deviceCode = device ? store.createDevice(email) : null;
@@ -329,7 +326,7 @@ export function createShed(opts = {}) {
         if (!email) throw new HttpError(400, `Not an email: ${c.email}`);
         if (!MEMBER_ROLES.includes(c.role)) throw new HttpError(400, `Role must be one of ${MEMBER_ROLES.join(', ')}.`);
       }
-      for (const k of ['org_role', 'public_role']) {
+      for (const k of ['org_role', 'public_role', 'signin_role']) {
         if (body[k] !== undefined && !ACCESS_ROLES.includes(body[k])) throw new HttpError(400, `${k} must be one of ${ACCESS_ROLES.join(', ')}.`);
       }
       if (body.org_role && body.org_role !== 'none' && !cfg.orgDomain) throw new HttpError(400, 'This server has no organization domain set (--org-domain).');
@@ -360,7 +357,8 @@ export function createShed(opts = {}) {
   function describe(app, user) {
     return {
       slug: app.slug, name: app.name, url: appUrl(app.slug), version: app.current_version,
-      role: store.roleFor(app, user, cfg.orgDomain), org_role: app.org_role, public_role: app.public_role,
+      role: store.roleFor(app, user, cfg.orgDomain), org_role: app.org_role, public_role: app.public_role, signin_role: app.signin_role,
+      rules: app.rules ? JSON.parse(app.rules) : {},
       owner: store.userById(app.owner_id)?.email, updated_at: app.updated_at,
     };
   }
@@ -410,8 +408,10 @@ export function createShed(opts = {}) {
         await fsp.writeFile(dest, f.data);
       }
       const name = String(body.name || slug).slice(0, 80);
+      const rules = body.rules === undefined ? undefined : parseRules(body.rules);
       const version = store.tx(() => {
         if (!app) app = store.createApp(slug, name, user.id);
+        if (rules !== undefined) store.setRules(slug, rules);
         return store.addVersion(slug, user.email, decoded.length, bytes);
       });
       await fsp.mkdir(appDir(slug), { recursive: true });
@@ -472,7 +472,7 @@ export function createShed(opts = {}) {
     }
 
     const owner = store.userById(app.owner_id)?.email || null;
-    if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name, owner: user ? owner : null } });
+    if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name, owner: user ? owner : null, rules: app.rules ? JSON.parse(app.rules) : {} } });
     if (p === '/_shed/events') return events(req, res, slug, !user);
     if (p.startsWith('/_shed/db/')) return data(req, res, url, app, user, role);
     if (p.startsWith('/_shed/')) throw new HttpError(404, 'Not found.');
@@ -494,6 +494,12 @@ export function createShed(opts = {}) {
     const lim = limitsFor(store.userById(app.owner_id));
     const show = user ? (r) => r : redactRecord; // what this person may see of _meta
     const needEdit = () => { if (rank(role) < rank('editor')) throw new HttpError(403, 'You can view this app but not change it.'); };
+    // "author" rule: editors add records; only whoever created one (or an owner) changes or deletes it.
+    const rule = app.rules ? JSON.parse(app.rules)[collection] : null;
+    const needAuthor = (rec) => {
+      if (rule !== 'author' || !rec || role === 'owner') return;
+      if (!user || rec._meta.created_by !== user.email) throw new HttpError(403, `In "${collection}", only the person who added a record can change it.`);
+    };
 
     if (m === 'GET' && !id) {
       const n = Math.trunc(Number(url.searchParams.get('limit')) || 1000);
@@ -505,6 +511,7 @@ export function createShed(opts = {}) {
     }
     needEdit();
     if (m === 'DELETE' && id) {
+      needAuthor(store.getRecord(slug, collection, id));
       const ok = store.deleteRecord(slug, collection, id);
       if (ok) broadcast(slug, { op: 'delete', collection, id, by });
       return json(res, ok ? 200 : 404, ok ? { deleted: id } : { error: 'Not found.' });
@@ -514,14 +521,18 @@ export function createShed(opts = {}) {
     const { id: bodyId, _meta, ...fields } = body;
     let recId = id, merged = fields;
     if (m === 'POST' && !id) {
+      if (rule === 'author' && bodyId && store.getRecord(slug, collection, String(bodyId))) throw new HttpError(409, `A record with id "${bodyId}" already exists in "${collection}".`);
       if (store.countRecords(slug) >= lim.recordsPerApp) throw new HttpError(413, `This app has reached its record limit (${lim.recordsPerApp.toLocaleString('en-US')}). Delete records it no longer needs.`);
       recId = bodyId && ID_RE.test(String(bodyId)) ? String(bodyId) : randomUUID();
     } else if (m === 'PATCH' && id) {
       const cur = store.getRecord(slug, collection, id);
       if (!cur) throw new HttpError(404, 'Not found.');
+      needAuthor(cur);
       const { id: _i, _meta: _m, ...old } = cur;
       merged = { ...old, ...fields };
-    } else if (!(m === 'PUT' && id)) {
+    } else if (m === 'PUT' && id) {
+      needAuthor(store.getRecord(slug, collection, id));
+    } else {
       throw new HttpError(405, 'Method not allowed.');
     }
     if (store.dataBytes(slug) + JSON.stringify(merged).length > lim.dataBytesPerApp) throw new HttpError(413, `This app has reached its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB). Delete records it no longer needs.`);
@@ -625,9 +636,30 @@ function normEmail(e) {
 }
 
 // Only same-host relative paths: never "//evil.com" or "https://...".
+// The app a sign-in started from (/auth/app?app=<slug>), or ''. Names the requested address,
+// not a stored app, so sign-in pages don't reveal which apps exist.
+function appFromNext(next) {
+  const m = String(next || '').match(/^\/auth\/app\?(.*)$/);
+  const slug = m ? new URLSearchParams(m[1]).get('app') || '' : '';
+  return SLUG_RE.test(slug) ? slug : '';
+}
+
 export function safeNext(next) {
   const s = String(next || '/');
   return s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') && !/[\r\n]/.test(s) ? s : '/';
+}
+
+// shed.json "rules": { "<collection>": "author" }. The only rule so far: editors add, authors change their own.
+export function parseRules(r) {
+  if (r === null) return null;
+  if (typeof r !== 'object' || Array.isArray(r)) throw new HttpError(400, 'rules in shed.json is an object: { "collection": "author" }.');
+  const out = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (!NAME_RE.test(k)) throw new HttpError(400, `rules: "${k}" isn't a collection name.`);
+    if (v !== 'author') throw new HttpError(400, `rules: "${k}" is "${v}"; the only rule is "author" (editors add records, only their author or an owner changes them).`);
+    out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 export function safeRelPath(p) {
