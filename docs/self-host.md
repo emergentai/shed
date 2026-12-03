@@ -40,7 +40,10 @@ Put any TLS-terminating proxy or load balancer in front that sends both `shed.ex
 | `SHED_ALLOWED_EMAILS` | `--allow` | Who may publish apps: emails and `@domains`, comma-separated. Leave empty to let anyone who can sign in publish. People an app is shared with can always sign in to open it. |
 | `RESEND_API_KEY` | | Sends sign-in emails through Resend. |
 | `SHED_FREE_PLAN` | `--free-plan` | Run Shed as an open cloud: anyone can sign up and publish within free limits, and the people in `SHED_ALLOWED_EMAILS` get your full limits. `on` for the defaults (3 apps, 5 MB deploys, 10,000 records and 10 MB of data per app, 5 versions), or override some: `apps=5,deploy_mb=2`. Keys: `apps`, `deploy_mb`, `records`, `data_mb`, `versions`. |
-| `SHED_ADMIN_EMAILS` | `--admins` | Emails that may delete any app, to take down abuse on an open server: `shed rm <app> --yes`. |
+| `SHED_ADMIN_EMAILS` | `--admins` | Emails that may delete any app, to take down abuse on an open server (`shed rm <app> --yes`), see `/admin`, and create [teams](teams.md). |
+| `SHED_TEAM_PLAN` | `--team-plan` | Limits for team apps when `SHED_FREE_PLAN` is on. `on` (the default) for 20 apps, 50 members, 25 MB deploys, 50,000 records and 100 MB of data per app, 10 versions; or override some: `apps=40,members=100`. Keys: `apps`, `members`, `deploy_mb`, `records`, `data_mb`, `versions`. Never above the server's own limits. |
+| `SHED_GOOGLE_CLIENT_ID`, `SHED_GOOGLE_CLIENT_SECRET` | | Turn on **Continue with Google** (through [Better Auth](https://better-auth.com)). Make an OAuth client ("Web application") in the [Google Cloud console](https://console.cloud.google.com/apis/credentials) with the redirect URI `<SHED_BASE_URL>/api/auth/callback/google`. |
+| `BETTER_AUTH_SECRET` | | Signs Google sign-in's short-lived state. 32+ random characters (`openssl rand -base64 32`). If unset, one is generated and kept in the data folder. |
 | `SHED_EMAIL_FROM` | | The sender, e.g. `Shed <login@shed.example.com>`. Its domain must be verified in Resend. |
 | `SHED_DATA` | `--data` | Where the data folder lives (`/data` in the image). |
 | `PORT`, `HOST` | `--port`, `--host` | Where to listen (8080). |

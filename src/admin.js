@@ -32,7 +32,7 @@ function spark(values) {
   return `<div class="spark" aria-hidden="true">${values.map((v) => `<i style="height:${Math.round((v / max) * 100)}%"></i>`).join('')}</div>`;
 }
 
-export function adminPage(u, user) {
+export function adminPage(u, user, cfg = {}, teams = []) {
   const f = u.funnel;
   const steps = [['Signed up (last 30 days)', f.signed_up], ['Deployed an app', f.deployed], ['Shared it', f.shared], ['Someone else opened it', f.opened_by_someone_else]];
   const col = (k) => u.daily.map((d) => d[k]);
@@ -63,6 +63,27 @@ ${u.top_apps.length ? `<table class="sh-ledger"><thead><tr><th>App</th><th class
 <div><h2>Limits hit, 7 days</h2>
 ${u.limits_hit.length ? `<table class="sh-ledger"><thead><tr><th>Limit</th><th class="num">Times</th><th class="num">People</th></tr></thead><tbody>${u.limits_hit.map((l) => `<tr><td>${esc(l.limit_name)}</td><td class="num">${n(l.n)}</td><td class="num">${n(l.people)}</td></tr>`).join('')}</tbody></table>` : '<p class="sh-mute">Nobody hit a plan limit.</p>'}</div>
 </div>
+
+<h2>Cloud Team</h2>
+<p class="sh-mute" style="max-width:70ch">Teams are switched on here, for organizations that asked. The admin you name manages the team's people; they get ${'$'}0 Cloud Team limits for the team's apps.</p>
+${teams.length ? `<div class="scroll"><table class="sh-ledger"><thead><tr><th>Team</th><th>Address</th><th class="num">Apps</th><th class="num">People</th><th>Since</th></tr></thead><tbody>${teams.map((t) => `<tr><td><a href="/teams/${esc(t.slug)}">${esc(t.name)}</a></td><td class="sh-mono"><a href="${esc(t.url)}">${esc(t.url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a></td><td class="num">${n(t.usage.apps)}${t.limits.apps ? ' / ' + n(t.limits.apps) : ''}</td><td class="num">${n(t.usage.members)}</td><td class="sh-mono">${t.created_at ? when(t.created_at).slice(0, 10) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sh-mute">No teams yet.</p>'}
+<form id="new-team" class="stack" style="max-width:560px;margin-top:22px">
+  <label>Team name<input name="name" placeholder="Acme" required></label>
+  <label>Address<span style="display:flex;align-items:center;gap:8px"><input name="slug" placeholder="acme" pattern="[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?" required style="flex:1"><span class="sh-mono sh-mute">.${esc(cfg.baseHost || '')}</span></span></label>
+  <label>Team admin's email<input type="email" name="admin" placeholder="lead@acme.com" required></label>
+  <div><button>Switch on Cloud Team</button></div>
+  <p class="form-error" id="team-error" role="alert" hidden></p>
+</form>
+<script>
+document.getElementById('new-team').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target, err = document.getElementById('team-error');
+  const r = await fetch('/api/teams', { method: 'POST', headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: JSON.stringify({ name: f.name.value, slug: f.slug.value.trim().toLowerCase(), admin: f.admin.value }) });
+  const j = await r.json();
+  if (!r.ok) { err.textContent = j.error; err.hidden = false; return; }
+  location.href = '/teams/' + j.slug;
+});
+</script>
 
 <h2>Recent sign-ups</h2>
 ${u.recent_signups.length ? `<div class="scroll"><table class="sh-ledger"><thead><tr><th>When (UTC)</th><th>Email</th><th>From</th><th class="num">Apps</th></tr></thead><tbody>${u.recent_signups.map((s) => `<tr><td class="sh-mono">${when(s.at)}</td><td class="sh-mono">${esc(s.email)}</td><td>${esc(s.via || '')}</td><td class="num">${n(s.apps)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sh-mute">No sign-ups recorded yet.</p>'}

@@ -150,11 +150,26 @@ Undo with: npx shedcloud rollback my-app 2
 
 ### `shed rm <app> --yes`
 
-Deletes an app, every version and all of its data, and frees its name. Only the app's creator can, and there's no undo, so `--yes` is required. You can also delete from the dashboard: open **Manage** next to the app, choose **Delete…** at the bottom and type its name.
+Deletes an app, every version and all of its data, and frees its name. Only the app's creator (or, for a team app, a team admin) can, and there's no undo, so `--yes` is required. You can also delete from the dashboard: open **Manage** next to the app, choose **Delete…** at the bottom and type its name.
 
 ```sh
 $ shed rm my-app --yes
 ```
+
+## Teams
+
+[Cloud Team](teams.md) commands. Your teams are switched on by Shed; [reach out](https://emergentai.ca) for one.
+
+| Command | Does |
+|---|---|
+| `shed team ls` | Your teams, their addresses and how many of their apps are used. |
+| `shed team info <team>` | Members and apps. |
+| `shed team add <team> <email>[:admin] … [--invite]` | Add people (team admins only). `--invite` emails each a sign-in link. |
+| `shed team remove <team> <email> …` | Take people off the team. |
+| `shed team move <app> <team>` | Move an app you made into a team; `--personal` moves it back. |
+| `shed team create <team> --name "Acme" --admin lead@acme.com` | Shed admins only: switch a team on. |
+| `shed deploy <folder> --team <team>` | Deploy into a team. The team is remembered in `shed.json`. |
+| `shed share <app> --team none\|viewer\|editor` | What the team can do on one of its apps (default `editor`). |
 
 ## Agents and servers
 

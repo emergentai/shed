@@ -1,7 +1,9 @@
 FROM node:24-alpine
 RUN apk add --no-cache su-exec
 WORKDIR /app
-COPY package.json ./
+COPY package.json package-lock.json ./
+# Runtime dependencies only (Better Auth, for Google sign-in); dev tools like the sims stay out.
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY bin ./bin
 COPY src ./src
 COPY sdk ./sdk

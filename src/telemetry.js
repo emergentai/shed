@@ -21,7 +21,9 @@ export function routeOf(host, baseHost, method, pathname) {
   if (onPlatform) {
     if (p === '/') return 'home';
     if (p === '/healthz') return 'health';
-    if (p.startsWith('/login') || p === '/logout' || p === '/auth/app') return 'auth';
+    if (p.startsWith('/login') || p === '/logout' || p === '/auth/app' || p.startsWith('/api/auth/')) return 'auth';
+    if (p === '/api/teams' || p.startsWith('/api/teams/')) return 'api_teams';
+    if (p.startsWith('/teams/')) return 'team_settings';
     if (p === '/api/cli/login' || p === '/api/cli/poll') return 'api_cli_login';
     if (/^\/api\/apps\/[^/]+\/deploy$/.test(p)) return 'api_deploy';
     if (/^\/api\/apps\/[^/]+\/share$/.test(p)) return 'api_share';

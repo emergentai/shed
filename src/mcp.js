@@ -21,7 +21,8 @@ Full agent guide: ${DEFAULT_SERVER}/start.md`;
 
 const TOOLS = [
   { name: 'shed_deploy', description: 'Deploy a local folder containing index.html to Shed. Returns the app URL.',
-    inputSchema: { type: 'object', properties: { folder: { type: 'string', description: 'Absolute path to the folder' }, name: { type: 'string', description: 'Optional app name (becomes the subdomain)' } }, required: ['folder'] } },
+    inputSchema: { type: 'object', properties: { folder: { type: 'string', description: 'Absolute path to the folder' }, name: { type: 'string', description: 'Optional app name (becomes the subdomain)' },
+      team: { type: 'string', description: "Optional: deploy into one of the user's Cloud Team teams (shed_whoami lists them). Team apps don't use the user's own app allowance, and the whole team can open them." } }, required: ['folder'] } },
   { name: 'shed_share', description: 'Change who can open an app: add or remove people, or open it to the org or to anyone with the link.',
     inputSchema: { type: 'object', properties: {
       app: { type: 'string' },
@@ -46,7 +47,8 @@ const TOOLS = [
 async function callTool(name, a) {
   switch (name) {
     case 'shed_deploy': {
-      const r = await deployDir(a.folder, { name: a.name });
+      const r = await deployDir(a.folder, { name: a.name, team: a.team });
+      if (r.team && r.version === 1) return `Deployed ${r.slug} v1 into team ${r.team}: ${r.url}\nAccess: ${access(r)}. Everyone on the team can open it already; give the user the link. To add people outside the team, use shed_share.`;
       return `Deployed ${r.slug} v${r.version}: ${r.url}\nAccess: ${access(r)}.${r.version === 1 ? ' Only the user can open it so far. Give them the link, and offer to share it: shed_share with people and invite: true (viewer, or editor to change data), org_role "editor" for everyone at their company email domain, signin_role "editor" for anyone who signs in with the link, or public_role "viewer" for anyone with the link.' : ' Same address, new version; data is unchanged.'}`;
     }
     case 'shed_share': {
@@ -66,7 +68,8 @@ async function callTool(name, a) {
     }
     case 'shed_whoami': {
       const me = await request('GET', '/api/me');
-      return `${me.email} on ${me.server}${me.plan && me.plan.name !== 'self-hosted' ? `\nPlan: ${me.plan.label}, ${planUsage(me.plan)}${me.plan.upgrade_url ? `\nUpgrade: ${me.plan.upgrade_url}` : ''}` : ''}`;
+      const teams = (me.plan?.teams || []).map((t) => `\nTeam: ${t.name} (team "${t.slug}", ${t.role}) ${t.url}: ${t.usage.apps}${t.limits.apps ? ' of ' + t.limits.apps : ''} apps. Deploy into it with shed_deploy team "${t.slug}".`).join('');
+      return `${me.email} on ${me.server}${me.plan && me.plan.name !== 'self-hosted' ? `\nPlan: ${me.plan.label}, ${planUsage(me.plan)}${me.plan.upgrade_url ? `\nUpgrade: ${me.plan.upgrade_url}` : ''}` : ''}${teams}`;
     }
     case 'shed_list': {
       const { apps } = await request('GET', '/api/apps');
@@ -96,7 +99,7 @@ export async function handleMessage(msg) {
   const ok = (result) => ({ jsonrpc: '2.0', id, result });
   switch (method) {
     case 'initialize':
-      return ok({ protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'shed', version: '0.5.1' }, instructions: INSTRUCTIONS });
+      return ok({ protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'shed', version: '0.6.0' }, instructions: INSTRUCTIONS });
     case 'ping': return ok({});
     case 'tools/list': return ok({ tools: TOOLS });
     case 'tools/call':

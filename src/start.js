@@ -40,7 +40,7 @@ You're a coding agent, and the person you're working with wants what you built (
 ${x('whoami')}
 \`\`\`
 
-If it prints an email address, skip to step 3.
+If it prints an email address, skip to step 3. If it also lists a \`team:\`, the person is on a Cloud Team: ask whether this app is for that team. If it is, add \`--team <team>\` to the deploy below, so everyone on the team can open it and it doesn't use up the person's own apps.
 
 ## 2. Sign in (the person clicks one link)
 

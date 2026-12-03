@@ -37,7 +37,14 @@ CREATE TABLE IF NOT EXISTS records (
   app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, collection TEXT NOT NULL, id TEXT NOT NULL,
   data TEXT NOT NULL, created_by TEXT, updated_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   PRIMARY KEY (app_slug, collection, id));
+CREATE TABLE IF NOT EXISTS teams (
+  slug TEXT PRIMARY KEY, name TEXT NOT NULL, created_by TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS team_members (
+  team_slug TEXT NOT NULL REFERENCES teams(slug) ON DELETE CASCADE, email TEXT NOT NULL, role TEXT NOT NULL, added_at INTEGER NOT NULL,
+  PRIMARY KEY (team_slug, email));
 `;
+
+export const TEAM_ROLES = ['member', 'admin'];
 
 export function openStore(file) {
   const db = new DatabaseSync(file);
@@ -50,6 +57,11 @@ export function openStore(file) {
   if (!hasCol('apps', 'rules')) db.exec('ALTER TABLE apps ADD COLUMN rules TEXT');
   // Added in 0.4: limit signed-in link access to one email domain ("anyone at startup.com").
   if (!hasCol('apps', 'signin_domain')) db.exec('ALTER TABLE apps ADD COLUMN signin_domain TEXT');
+  // Added in 0.6: Cloud Team. An app may belong to a team, whose members get team_role on it.
+  if (!hasCol('apps', 'team_slug')) db.exec('ALTER TABLE apps ADD COLUMN team_slug TEXT REFERENCES teams(slug)');
+  if (!hasCol('apps', 'team_role')) db.exec("ALTER TABLE apps ADD COLUMN team_role TEXT NOT NULL DEFAULT 'editor'");
+  // Before 0.6 the no-limits plan was stored as 'team'; that name now means Cloud Team, which comes from membership.
+  db.exec("UPDATE users SET plan = 'unlimited' WHERE plan = 'team'");
   const q = (sql) => db.prepare(sql);
   const now = () => Date.now();
 
@@ -146,9 +158,13 @@ export function openStore(file) {
       const domain = user.email.split('@')[1];
       const orgClause = orgDomain && domain === orgDomain ? " OR a.org_role != 'none'" : '';
       return q(`SELECT DISTINCT a.* FROM apps a LEFT JOIN members m ON m.app_slug = a.slug
-        WHERE a.owner_id = ? OR m.email = ?${orgClause} ORDER BY a.updated_at DESC`).all(user.id, user.email);
+        LEFT JOIN team_members tm ON tm.team_slug = a.team_slug AND tm.email = ?
+        WHERE (a.owner_id = ? AND (a.team_slug IS NULL OR tm.email IS NOT NULL)) OR m.email = ? OR (tm.email IS NOT NULL AND (a.team_role != 'none' OR tm.role = 'admin'))${orgClause}
+        ORDER BY a.updated_at DESC`).all(user.email, user.id, user.email);
     },
-    appsOwnedBy(userId) { return q('SELECT COUNT(*) AS n FROM apps WHERE owner_id = ?').get(userId).n; },
+    // Personal apps only: a team's apps count against the team, not the person who made them.
+    appsOwnedBy(userId) { return q('SELECT COUNT(*) AS n FROM apps WHERE owner_id = ? AND team_slug IS NULL').get(userId).n; },
+    personalApps(userId) { return q('SELECT slug FROM apps WHERE owner_id = ? AND team_slug IS NULL ORDER BY created_at').all(userId).map((r) => r.slug); },
     addVersion(slug, userEmail, files, bytes) {
       const v = (q('SELECT MAX(version) AS v FROM versions WHERE app_slug = ?').get(slug).v || 0) + 1;
       q('INSERT INTO versions VALUES (?, ?, ?, ?, ?, ?)').run(slug, v, userEmail, now(), files, bytes);
@@ -175,17 +191,57 @@ export function openStore(file) {
       if (public_role) q('UPDATE apps SET public_role = ? WHERE slug = ?').run(public_role, slug);
     },
     deleteApp(slug) { q('DELETE FROM apps WHERE slug = ?').run(slug); },
+    setAppTeam(slug, team) { q('UPDATE apps SET team_slug = ?, updated_at = ? WHERE slug = ?').run(team, now(), slug); },
+    setTeamRole(slug, role) { q('UPDATE apps SET team_role = ? WHERE slug = ?').run(role, slug); },
+
+    // ---- teams (Cloud Team): a name, an address, members and their apps
+    team(slug) { return slug ? q('SELECT * FROM teams WHERE slug = ?').get(slug) : undefined; },
+    // created_by is the Shed admin who switched the team on; adminEmail runs it.
+    createTeam(slug, name, createdBy, adminEmail) {
+      const t = now();
+      store.tx(() => {
+        q('INSERT INTO teams VALUES (?, ?, ?, ?)').run(slug, name, createdBy.id, t);
+        q('INSERT INTO team_members VALUES (?, ?, ?, ?)').run(slug, adminEmail, 'admin', t);
+      });
+      return store.team(slug);
+    },
+    renameTeam(slug, name) { q('UPDATE teams SET name = ? WHERE slug = ?').run(name, slug); },
+    deleteTeam(slug) { q('DELETE FROM teams WHERE slug = ?').run(slug); },
+    allTeams() {
+      return q(`SELECT t.*, (SELECT COUNT(*) FROM apps a WHERE a.team_slug = t.slug) AS apps,
+        (SELECT COUNT(*) FROM team_members x WHERE x.team_slug = t.slug) AS members FROM teams t ORDER BY t.created_at DESC`).all();
+    },
+    teamsFor(email) {
+      return q(`SELECT t.*, tm.role, (SELECT COUNT(*) FROM apps a WHERE a.team_slug = t.slug) AS apps,
+        (SELECT COUNT(*) FROM team_members x WHERE x.team_slug = t.slug) AS members
+        FROM teams t JOIN team_members tm ON tm.team_slug = t.slug WHERE tm.email = ? ORDER BY t.name`).all(email);
+    },
+    teamRole(slug, email) { return slug && email ? q('SELECT role FROM team_members WHERE team_slug = ? AND email = ?').get(slug, email)?.role || null : null; },
+    teamMembers(slug) { return q("SELECT email, role, added_at FROM team_members WHERE team_slug = ? ORDER BY role = 'admin' DESC, email").all(slug); },
+    setTeamMember(slug, email, role) {
+      if (role === 'none') q('DELETE FROM team_members WHERE team_slug = ? AND email = ?').run(slug, email);
+      else q('INSERT INTO team_members VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role').run(slug, email, role, now());
+    },
+    teamAdmins(slug) { return q("SELECT COUNT(*) AS n FROM team_members WHERE team_slug = ? AND role = 'admin'").get(slug).n; },
+    teamApps(slug) { return q('SELECT * FROM apps WHERE team_slug = ? ORDER BY updated_at DESC').all(slug); },
+    teamAppCount(slug) { return q('SELECT COUNT(*) AS n FROM apps WHERE team_slug = ?').get(slug).n; },
+    isTeamMemberAnywhere(email) { return !!q('SELECT 1 FROM team_members WHERE email = ? LIMIT 1').get(email); },
 
     // The single access rule: the highest role any grant gives you.
     roleFor(app, user, orgDomain) {
       let best = app.public_role;
       if (!user) return best;
       const up = (r) => { if (rank(r) > rank(best)) best = r; };
-      if (app.owner_id === user.id) return 'owner';
+      // A team app's creator owns it while they're on the team; someone who leaves the team leaves its apps.
+      if (app.owner_id === user.id && (!app.team_slug || store.teamRole(app.team_slug, user.email))) return 'owner';
       const m = q('SELECT role FROM members WHERE app_slug = ? AND email = ?').get(app.slug, user.email);
       if (m) up(m.role);
       if (orgDomain && user.email.endsWith('@' + orgDomain)) up(app.org_role);
       if (signinAllows(app, user.email)) up(app.signin_role || 'none');
+      // Cloud Team: team admins run every team app; members get the app's team role.
+      const tr = store.teamRole(app.team_slug, user.email);
+      if (tr === 'admin') return 'owner';
+      if (tr) up(app.team_role || 'none');
       return best;
     },
 

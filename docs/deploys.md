@@ -44,7 +44,7 @@ $ npx shedcloud deploy ./build --name team-standup
 
 The name is saved in a `shed.json` file in the folder, so later deploys go to the same app even if you rename the folder. Commit `shed.json` if others deploy the same app.
 
-`shed.json` can also hold `rules`, which limit who changes records in a collection: see [Only authors change their records](sdk.md#only-authors-change-their-records).
+`shed.json` also remembers the app's `team`, if you deployed it into one with `--team` (see [Teams](teams.md)). It can also hold `rules`, which limit who changes records in a collection: see [Only authors change their records](sdk.md#only-authors-change-their-records).
 
 Deploying a build's output folder (`dist`, `build`, `out`, `_site` or `www`, next to a `package.json`) works the same, except that `shed.json` goes in the project folder above it, since every build wipes the output folder, and the app is named after the project rather than `dist`.
 

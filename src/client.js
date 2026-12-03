@@ -119,8 +119,8 @@ export function collectFiles(dir) {
   return out;
 }
 
-// Deploy a folder. The app name sticks in shed.json so later deploys update it.
-export async function deployDir(dir, { name } = {}, conn) {
+// Deploy a folder. The app name (and its team, if any) sticks in shed.json so later deploys update it.
+export async function deployDir(dir, { name, team } = {}, conn) {
   const root = path.resolve(dir || '.');
   if (!fs.statSync(root).isDirectory()) throw new Error(`${root} is not a folder.`);
   // A build's output folder (dist/, build/…) is wiped on every build, so its project root keeps
@@ -134,8 +134,11 @@ export async function deployDir(dir, { name } = {}, conn) {
   const slug = slugify(name || manifest.name || path.basename(home));
   const files = collectFiles(root);
   if (!files.some((f) => f.path === 'index.html')) throw new Error(`No index.html in ${root}. Shed serves a folder with an index.html at its top.`);
-  const result = await request('POST', `/api/apps/${slug}/deploy`, { name: manifest.title || slug, files, ...(manifest.rules !== undefined ? { rules: manifest.rules } : {}) }, conn);
-  if (manifest.name !== slug) fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, name: slug }, null, 2) + '\n');
+  const teamSlug = team ? String(team).trim().toLowerCase() : manifest.team || undefined;
+  const result = await request('POST', `/api/apps/${slug}/deploy`, { name: manifest.title || slug, files, ...(teamSlug ? { team: teamSlug } : {}), ...(manifest.rules !== undefined ? { rules: manifest.rules } : {}) }, conn);
+  const next = { ...manifest, name: slug, ...(result.team ? { team: result.team } : {}) };
+  if (!result.team) delete next.team;
+  if (JSON.stringify(next) !== JSON.stringify(manifest)) fs.writeFileSync(manifestPath, JSON.stringify(next, null, 2) + '\n');
   return result;
 }
 
