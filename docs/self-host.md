@@ -1,0 +1,83 @@
+# Self-hosting Shed
+
+Shed is one Node process and one data folder: a SQLite file (`shed.db`) plus the files of every app version (`apps/`). Anything that can run a container with a disk and wildcard DNS can run it.
+
+You need:
+
+1. **A domain with wildcard DNS.** Shed lives at `shed.example.com`, and each app gets its own subdomain, `<app>.shed.example.com`. That is what keeps apps isolated from each other, so it isn't optional.
+2. **TLS for both.** A certificate for `shed.example.com` and a wildcard certificate for `*.shed.example.com`.
+3. **A way to send email** for sign-in links. Shed uses [Resend](https://resend.com). Without it, links are printed in the server log, which is enough to sign yourself in on day one.
+4. **A persistent disk** mounted at `/data`.
+
+## Run it
+
+```sh
+git clone https://github.com/emergentai/shed && cd shed
+docker build -t shed .
+docker run -d --name shed -p 8080:8080 -v shed-data:/data \
+  -e SHED_BASE_URL=https://shed.example.com \
+  -e SHED_ORG_DOMAIN=example.com \
+  -e SHED_ALLOWED_EMAILS=@example.com \
+  -e RESEND_API_KEY=re_... \
+  -e SHED_EMAIL_FROM="Shed <login@shed.example.com>" \
+  shed
+```
+
+Without Docker: `npx shedcloud serve --base-url https://shed.example.com --data ./shed-data` (Node 22.13 or later).
+
+Put a TLS-terminating proxy in front that sends both `shed.example.com` and `*.shed.example.com` to port 8080 and keeps the `Host` header. Two ready setups are included:
+
+- **Docker Compose + Caddy** (`deploy/docker-compose.yml`, `deploy/Caddyfile`). Caddy gets the wildcard certificate through your DNS provider's API; the example uses Cloudflare.
+- **Fly.io** (`fly.toml`, [deploy/FLY.md](../deploy/FLY.md)): about $3–4 a month, with the wildcard certificate validated through one CNAME and no DNS API needed.
+
+## Settings
+
+| Variable | Flag | What it does |
+|---|---|---|
+| `SHED_BASE_URL` | `--base-url` | The public address. Apps live at its subdomains. **Required in production.** |
+| `SHED_ORG_DOMAIN` | `--org-domain` | Your company's email domain. Turns on "everyone at example.com" sharing. |
+| `SHED_ALLOWED_EMAILS` | `--allow` | Who may publish apps: emails and `@domains`, comma-separated. Leave empty to let anyone who can sign in publish. People an app is shared with can always sign in to open it. |
+| `RESEND_API_KEY` | | Sends sign-in emails through Resend. |
+| `SHED_EMAIL_FROM` | | The sender, e.g. `Shed <login@shed.example.com>`. Its domain must be verified in Resend. |
+| `SHED_DATA` | `--data` | Where the data folder lives (`/data` in the image). |
+| `PORT`, `HOST` | `--port`, `--host` | Where to listen (8080). |
+| `SHED_MAX_DEPLOY_MB` | `--max-deploy-mb` | Largest deploy accepted (50). |
+| `SHED_DEV=1` | `--dev` | Shows sign-in links on screen instead of emailing them. Never use it on a server other people can reach. |
+
+## DNS
+
+| Type | Name | Value |
+|---|---|---|
+| A / CNAME | `shed` | your server or proxy |
+| A / CNAME | `*.shed` | the same |
+
+## Backups
+
+Everything is in the data folder. Back up both parts:
+
+```sh
+# A consistent copy of the database while Shed runs:
+docker exec shed node -e "new (require('node:sqlite').DatabaseSync)('/data/shed.db').exec(\"VACUUM INTO '/data/backup.db'\")"
+docker cp shed:/data/backup.db ./shed-$(date +%F).db
+# App files never change once deployed, so a plain copy is enough:
+docker cp shed:/data/apps ./shed-apps-$(date +%F)
+```
+
+To restore, stop Shed, put `shed.db` and `apps/` back in the data folder, and start it again. On Fly, volume snapshots are taken daily as well (`fly volumes snapshots list`).
+
+## Upgrades
+
+Pull, rebuild and restart. Shed creates any new tables it needs when it starts.
+
+```sh
+git pull && docker build -t shed . && docker rm -f shed && docker run ... (same command as above)
+```
+
+Take a backup first. Changes are listed in the [commit history](https://github.com/emergentai/shed/commits/main) and on [npm](https://www.npmjs.com/package/shedcloud).
+
+## Security checklist
+
+- Serve only over HTTPS, and set `SHED_BASE_URL` to the `https://` address. Cookies are marked `Secure` automatically.
+- Set `SHED_ALLOWED_EMAILS` so only your people can publish.
+- Never run with `--dev` where others can reach it.
+- Keep backups off the server.
