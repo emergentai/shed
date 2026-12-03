@@ -72,13 +72,15 @@ main { flex: 1 0 auto; width: 100% }
 button.is-danger.is-quiet { color: var(--stop); border-color: var(--stop) }
 button.is-danger.is-quiet:hover { background: var(--stop); color: #fff }
 .apps tr.is-open td { background: var(--paper-2) }
+/* Inset every row, so text never touches the edge of the open row's shaded band. */
+.apps th:first-child, .apps td:first-child { padding-left: 18px } .apps th:last-child, .apps td:last-child { padding-right: 18px }
 .drawer td { background: var(--paper-2); padding: 4px 18px 22px !important }
 .drawer .split { gap: 36px }
 .people > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--hair) }
 .people .sh-mono { overflow: hidden; text-overflow: ellipsis }
 .people select { padding: 6px 28px 6px 8px; font-size: 14px }
 .add { display: grid; grid-template-columns: 1fr auto auto; gap: 8px }
-@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 60% } .apps col.c-you { width: 20% } .apps col.c-act { width: 20% } }
+@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 50% } .apps col.c-you { width: 24% } .apps col.c-act { width: 26% } .apps th:first-child, .apps td:first-child { padding-left: 12px } .apps th:last-child, .apps td:last-child { padding-right: 12px } .drawer td { padding: 4px 12px 22px !important } }
 .access-grid { display: grid; gap: 14px; margin-top: 18px }
 .empty { padding: 34px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
 `;
@@ -230,7 +232,15 @@ const api = async (p, body, method) => {
   const j = await r.json(); if (!r.ok) throw new Error(j.error); return j;
 };
 const sel = (cur, list, attrs) => '<select ' + attrs + '>' + list.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
-const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+const ago = (t) => {
+  const m = Math.round((Date.now() - t) / 60000), h = Math.round(m / 60), d = Math.round(m / 1440);
+  if (m < 1) return 'just now';
+  if (m < 60) return m + ' min ago';
+  if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+  if (d === 1) return 'yesterday';
+  if (d < 30) return d + ' days ago';
+  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d > 300 ? 'numeric' : undefined });
+};
 function access(a) {
   const can = (r) => (r === 'editor' ? 'edit' : 'view');
   const wide = [];
