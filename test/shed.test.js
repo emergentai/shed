@@ -300,6 +300,16 @@ test('risky sharing gets a warning with the undo command', () => {
   assert.equal(shareWarnings(app, { publicRole: 'viewer', owners: ['y@acme.com'], orgDomain: 'acme.com' }), '');
 });
 
+test('every inline script on server-rendered pages parses', async () => {
+  const pages = await import('../src/pages.js');
+  const cfg = { proto: 'https:', baseHost: 'shed.example.com', orgDomain: 'example.com' };
+  const html = [pages.dashboard({ email: 'a@example.com' }, cfg), pages.dashboard({ email: 'a@example.com' }, { ...cfg, orgDomain: null }),
+    pages.home(cfg), pages.login('/'), pages.sent('a@example.com', null), pages.message('Hi.', '/')];
+  for (const h of html) {
+    for (const [, js] of h.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(js), js.slice(0, 80));
+  }
+});
+
 test('redirect targets cannot leave the host', () => {
   for (const bad of ['//evil.com', 'https://evil.com', '/\\evil.com', 'javascript:alert(1)', '/a\r\nSet-Cookie: x']) assert.equal(safeNext(bad), '/');
   assert.equal(safeNext('/a?b=1'), '/a?b=1');

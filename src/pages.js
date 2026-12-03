@@ -247,7 +247,7 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('change', (e) => {
   const s = e.target;
-  if (s.dataset.k === 'public_role' && s.value === 'editor' && !confirm('Anyone with the link will be able to change this app\'s data, without signing in. Continue?')) return load();
+  if (s.dataset.k === 'public_role' && s.value === 'editor' && !confirm("Anyone with the link will be able to change this app's data, without signing in. Continue?")) return load();
   if (s.dataset.member && outsideOwner(s.dataset.member, s.value)) return load();
   if (s.dataset.k) share(open, { [s.dataset.k]: s.value });
   else if (s.dataset.member) share(open, { members: [{ email: s.dataset.member, role: s.value }] });
