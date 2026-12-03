@@ -46,7 +46,7 @@ Fetched once per page and cached, so call it as often as you like.
 | `role` | string | `viewer`, `editor` or `owner`. |
 | `app.slug` | string | The app's name, as in its address. |
 | `app.name` | string | Its display name. |
-| `app.owner` | string | The owner's email. Use it to tell people who to ask for access. |
+| `app.owner` | string or `null` | The owner's email. Use it to tell people who to ask for access. `null` for visitors who haven't signed in, so a public app never shows them anyone's email. |
 
 ```js
 const { user, role, app } = await shed.me();
@@ -116,8 +116,10 @@ Every record you get back has your fields, plus:
 | Field | |
 |---|---|
 | `id` | The record's id: 1 to 128 letters, digits, `_` or `-`. |
-| `_meta.created_by` | Email of whoever created it, or `null` for anonymous visitors. |
+| `_meta.created_by` | Email of whoever created it, or `null` if an anonymous visitor did. |
 | `_meta.updated_by` | Email of whoever last changed it. |
+
+Visitors who haven't signed in see a pseudonym such as `person-3f9a1c0e` instead of each email in `_meta`, in records and in live updates. It is the same for the same person, so you can still group by it. Shed can't see inside your fields, so don't store emails in a record of a public app.
 | `_meta.created_at` | When it was created, in milliseconds since 1970. |
 | `_meta.updated_at` | When it last changed. |
 

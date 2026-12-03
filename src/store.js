@@ -74,6 +74,10 @@ export function openStore(file) {
       return store.userById(s.user_id) || null;
     },
     deleteSession(t) { if (t) q('DELETE FROM sessions WHERE token_hash = ?').run(hash(t)); },
+    purgeExpired() {
+      const t = now();
+      for (const table of ['sessions', 'login_tokens', 'devices', 'app_codes']) q(`DELETE FROM ${table} WHERE expires_at < ?`).run(t);
+    },
     deleteSessionsFor(userId, kind) { q('DELETE FROM sessions WHERE user_id = ? AND kind = ?').run(userId, kind); },
 
     // ---- magic links, CLI device codes, app handoff codes (all single-use)

@@ -52,6 +52,7 @@ export async function main(argv) {
         orgDomain: args['org-domain'] || process.env.SHED_ORG_DOMAIN,
         allowedEmails: allowList(args.allow || process.env.SHED_ALLOWED_EMAILS),
         maxDeployBytes: Number(args['max-deploy-mb'] || process.env.SHED_MAX_DEPLOY_MB || 50) * 1024 * 1024,
+        clientIpHeader: args['client-ip-header'] || process.env.SHED_CLIENT_IP_HEADER,
       });
       await shed.listen(port, args.host || process.env.HOST);
       console.log(`Shed is running at ${shed.platformUrl()}  (apps at ${shed.appUrl('<app>')})${shed.cfg.dev ? '  [dev mode]' : ''}`);

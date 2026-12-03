@@ -10,7 +10,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, createHash, createHmac, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openStore, rank, token } from './store.js';
 import * as pages from './pages.js';
@@ -92,11 +92,36 @@ export function createShed(opts = {}) {
     allowedEmails: opts.allowedEmails || null, // optional (email) => boolean, for invite-only servers
     sendEmail: opts.sendEmail || defaultSendEmail,
     log: opts.log || ((...a) => console.log(...a)),
+    // Behind a proxy (e.g. Fly's "fly-client-ip"), the header that carries the visitor's IP. Unset: the socket address.
+    clientIpHeader: (opts.clientIpHeader || '').toLowerCase() || null,
+    maxStreamsPerIp: opts.maxStreamsPerIp || 8,
+    maxStreams: opts.maxStreams || 150,
   };
   fs.mkdirSync(path.join(cfg.dataDir, 'apps'), { recursive: true });
   const store = openStore(path.join(cfg.dataDir, 'shed.db'));
-  const subscribers = new Map(); // slug -> Set<res>
-  const loginAttempts = new Map(); // email -> [timestamps]
+  const subscribers = new Map(); // slug -> Map<res, anonymous?>
+  const hits = new Map(); // rate-limit key -> [timestamps]
+  const streamsByIp = new Map(); // ip -> open live-update streams
+  let streamCount = 0;
+  // Anonymous visitors to public apps never see members' emails: each becomes a stable pseudonym.
+  const pseudoKey = randomBytes(32);
+  const pseudonym = (email) => email ? 'person-' + createHmac('sha256', pseudoKey).update(email).digest('hex').slice(0, 8) : email;
+  const redactRecord = (r) => r && { ...r, _meta: { ...r._meta, created_by: pseudonym(r._meta.created_by), updated_by: pseudonym(r._meta.updated_by) } };
+  const redactEvent = (e) => ({ ...e, by: pseudonym(e.by), ...(e.record ? { record: redactRecord(e.record) } : {}) });
+
+  const clientIp = (req) => String((cfg.clientIpHeader && req.headers[cfg.clientIpHeader]) || req.socket.remoteAddress || '').split(',')[0].trim();
+  function limit(key, max, windowMs, message) {
+    const recent = (hits.get(key) || []).filter((t) => t > Date.now() - windowMs);
+    if (recent.length >= max) throw new HttpError(429, message);
+    hits.set(key, [...recent, Date.now()]);
+  }
+  // Expired sign-in links, device codes, handoff codes and sessions are deleted, and old rate-limit entries dropped.
+  const sweep = setInterval(() => {
+    store.purgeExpired();
+    const cutoff = Date.now() - 60 * 60e3;
+    for (const [k, v] of hits) if (!v.some((t) => t > cutoff)) hits.delete(k);
+  }, 10 * 60e3);
+  sweep.unref();
 
   const platformUrl = (p = '/') => `${cfg.proto}//${cfg.baseHost}${p}`;
   const appUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.baseHost}${p}`;
@@ -112,7 +137,7 @@ export function createShed(opts = {}) {
     if (serveAsset(res, p)) return;
     const webUser = store.sessionUser(cookies(req).shed_session, 'web');
 
-    if (p === '/' && req.method === 'GET') {
+    if (p === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       return html(res, 200, webUser ? pages.dashboard(webUser, cfg) : pages.home(cfg));
     }
     // Sign-in that starts from an app link names the app, so people know why they're here.
@@ -130,7 +155,7 @@ export function createShed(opts = {}) {
       const email = normEmail(form.get('email'));
       const next = safeNext(form.get('next'));
       try {
-        const link = await startLogin(email, null, next);
+        const { link } = await startLogin(email, clientIp(req), { next });
         return html(res, 200, pages.sent(email, cfg.dev ? link : null, appFor(next)));
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
@@ -192,17 +217,18 @@ export function createShed(opts = {}) {
     return html(res, 404, pages.message('Not found.'));
   }
 
-  async function startLogin(email, deviceCode, next = '/') {
+  // Every check runs before anything is stored or sent, so refused attempts cost nothing.
+  async function startLogin(email, ip, { next = '/', device = false } = {}) {
     if (!email) throw new HttpError(400, 'A valid email is required.');
     // Invite-only servers: allowed people may publish; anyone an app was shared with may still sign in to open it.
     if (cfg.allowedEmails && !cfg.allowedEmails(email) && !store.isMemberAnywhere(email)) throw new HttpError(403, 'This server is invite-only.');
-    const recent = (loginAttempts.get(email) || []).filter((t) => t > Date.now() - 10 * 60e3);
-    if (recent.length >= 5) throw new HttpError(429, 'Too many sign-in emails. Try again in a few minutes.');
-    loginAttempts.set(email, [...recent, Date.now()]);
+    limit('login-email:' + email, 5, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
+    limit('login-ip:' + ip, 20, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
+    const deviceCode = device ? store.createDevice(email) : null;
     const t = store.createLoginToken(email, deviceCode);
     const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(next)}`);
     await cfg.sendEmail({ to: email, subject: 'Sign in to Shed', text: `Sign in to Shed:\n\n${link}\n\nThis link expires in 15 minutes.`, link, cfg });
-    return link;
+    return { link, deviceCode };
   }
 
   // ----------------------------------------------------------------------- API
@@ -213,12 +239,11 @@ export function createShed(opts = {}) {
     if (p === '/api/cli/login' && m === 'POST') {
       const { email: raw } = await readJson(req);
       const email = normEmail(raw);
-      if (!email) throw new HttpError(400, 'A valid email is required.');
-      const deviceCode = store.createDevice(email);
-      const link = await startLogin(email, deviceCode);
+      const { link, deviceCode } = await startLogin(email, clientIp(req), { device: true });
       return json(res, 200, { device_code: deviceCode, user_code: deviceWords(deviceCode), ...(cfg.dev ? { dev_link: link } : {}) });
     }
     if (p === '/api/cli/poll' && m === 'POST') {
+      limit('poll-ip:' + clientIp(req), 120, 60e3, 'Polling too fast.');
       const { device_code } = await readJson(req);
       return json(res, 200, store.pollDevice(device_code));
     }
@@ -374,8 +399,9 @@ export function createShed(opts = {}) {
       return html(res, 403, pages.noAccess(user.email, app, store.userById(app.owner_id)?.email, platformUrl()));
     }
 
-    if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name, owner: store.userById(app.owner_id)?.email || null } });
-    if (p === '/_shed/events') return events(req, res, slug);
+    const owner = store.userById(app.owner_id)?.email || null;
+    if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name, owner: user ? owner : null } });
+    if (p === '/_shed/events') return events(req, res, slug, !user);
     if (p.startsWith('/_shed/db/')) return data(req, res, url, app, user, role);
     if (p.startsWith('/_shed/')) throw new HttpError(404, 'Not found.');
     return serveFile(req, res, app, p);
@@ -393,12 +419,16 @@ export function createShed(opts = {}) {
     const slug = app.slug;
     const m = req.method;
     const by = user?.email || null;
+    const show = user ? (r) => r : redactRecord; // what this person may see of _meta
     const needEdit = () => { if (rank(role) < rank('editor')) throw new HttpError(403, 'You can view this app but not change it.'); };
 
-    if (m === 'GET' && !id) return json(res, 200, { records: store.listRecords(slug, collection, Math.min(Number(url.searchParams.get('limit')) || 1000, 5000)) });
+    if (m === 'GET' && !id) {
+      const n = Math.trunc(Number(url.searchParams.get('limit')) || 1000);
+      return json(res, 200, { records: store.listRecords(slug, collection, Math.max(1, Math.min(n, 5000))).map(show) });
+    }
     if (m === 'GET') {
       const r = store.getRecord(slug, collection, id);
-      return r ? json(res, 200, r) : json(res, 404, { error: 'Not found.' });
+      return r ? json(res, 200, show(r)) : json(res, 404, { error: 'Not found.' });
     }
     needEdit();
     if (m === 'DELETE' && id) {
@@ -423,21 +453,33 @@ export function createShed(opts = {}) {
     }
     const rec = store.putRecord(slug, collection, recId, merged, by);
     broadcast(slug, { op: 'put', collection, id: recId, record: rec, by });
-    return json(res, m === 'POST' ? 201 : 200, rec);
+    return json(res, m === 'POST' ? 201 : 200, show(rec));
   }
 
-  function events(req, res, slug) {
+  // Each open stream holds a connection, so a visitor gets a few and the server a fixed number.
+  function events(req, res, slug, anonymous) {
+    const ip = clientIp(req);
+    if (streamCount >= cfg.maxStreams || (streamsByIp.get(ip) || 0) >= cfg.maxStreamsPerIp) throw new HttpError(429, 'Too many live connections. Close some tabs and reload.');
+    streamCount++; streamsByIp.set(ip, (streamsByIp.get(ip) || 0) + 1);
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     res.write(': connected\n\n');
-    if (!subscribers.has(slug)) subscribers.set(slug, new Set());
-    const set = subscribers.get(slug);
-    set.add(res);
+    if (!subscribers.has(slug)) subscribers.set(slug, new Map());
+    const subs = subscribers.get(slug);
+    subs.set(res, anonymous);
     const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-    req.on('close', () => { clearInterval(ping); set.delete(res); });
+    req.on('close', () => {
+      clearInterval(ping); subs.delete(res);
+      streamCount--; const n = (streamsByIp.get(ip) || 1) - 1;
+      if (n > 0) streamsByIp.set(ip, n); else streamsByIp.delete(ip);
+    });
   }
 
   function broadcast(slug, event) {
-    for (const res of subscribers.get(slug) || []) res.write(`data: ${JSON.stringify(event)}\n\n`);
+    const subs = subscribers.get(slug);
+    if (!subs?.size) return;
+    const full = `data: ${JSON.stringify(event)}\n\n`;
+    let anon;
+    for (const [res, anonymous] of subs) res.write(anonymous ? (anon ??= `data: ${JSON.stringify(redactEvent(event))}\n\n`) : full);
   }
 
   async function serveFile(req, res, app, pathname) {
@@ -465,6 +507,7 @@ export function createShed(opts = {}) {
     try {
       const host = String(req.headers.host || '').toLowerCase();
       const url = new URL(req.url, `${cfg.proto}//${host || cfg.baseHost}`);
+      if (cfg.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
       if (host === cfg.baseHost) return await platform(req, res, url);
       if (host.endsWith('.' + cfg.baseHost)) {
         const slug = host.slice(0, -cfg.baseHost.length - 1);
@@ -486,7 +529,7 @@ export function createShed(opts = {}) {
   return {
     server, store, cfg, platformUrl, appUrl,
     listen: (port = opts.port || 8080, host) => new Promise((r) => server.listen(port, host, () => r(server.address().port))),
-    close: () => new Promise((r) => { for (const s of subscribers.values()) for (const res of s) res.end(); server.closeAllConnections?.(); server.close(() => { store.db.close(); r(); }); }),
+    close: () => new Promise((r) => { clearInterval(sweep); for (const s of subscribers.values()) for (const res of s.keys()) res.end(); server.closeAllConnections?.(); server.close(() => { store.db.close(); r(); }); }),
   };
 }
 

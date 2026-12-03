@@ -16,7 +16,8 @@ description: Every limit Shed enforces, how long sign-ins last, and what each er
 | Collection name | 1 to 64 letters, digits, `_` or `-`. |
 | Record id | 1 to 128 letters, digits, `_` or `-`. |
 | Records per `list` | 1,000 by default, up to 5,000 with `{ limit }`. |
-| Sign-in emails | 5 per email address every 10 minutes. |
+| Sign-in emails | 5 per email address and 20 per visitor every 10 minutes. |
+| Live-update connections | 8 per visitor, 150 per server. |
 
 There are no limits on how many apps you have, how many people you share with, or how many requests apps make.
 
