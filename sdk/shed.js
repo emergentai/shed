@@ -2,7 +2,8 @@
 // Shed browser SDK. Every app can load it from /_shed/sdk.js:
 //
 //   <script src="/_shed/sdk.js"></script>
-//   const me = await shed.me();                 // { user: { email } | null, role, app }
+//   const me = await shed.me();                 // { user: { email } | null, role, app: { slug, name, owner } }
+//   if (await shed.can('edit')) showForm();     // 'view' | 'edit' | 'own'
 //   const todos = shed.db('todos');
 //   await todos.add({ text: 'Ship it' });       // stored server-side, shared with everyone who has access
 //   todos.subscribe((records) => render(records)); // live: fires on every change by anyone
@@ -53,8 +54,14 @@
     };
   }
 
+  const RANK = { none: 0, viewer: 1, editor: 2, owner: 3 };
+  const NEED = { view: 'viewer', edit: 'editor', own: 'owner' };
+  let mePromise = null;
+
   window.shed = {
-    me: () => call('GET', 'me'),
+    me: () => (mePromise ||= call('GET', 'me').catch((e) => { mePromise = null; throw e; })),
+    // await shed.can('edit') -> true for editors and owners. Use it to hide controls people can't use.
+    can: async (what = 'edit') => RANK[(await window.shed.me()).role] >= RANK[NEED[what] || what],
     login: () => { location.href = '/_shed/login?next=' + encodeURIComponent(location.pathname + location.search); },
     logout: () => { location.href = '/_shed/logout'; },
     db,
