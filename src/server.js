@@ -154,13 +154,13 @@ export function createShed(opts = {}) {
     const l = limitsFor(user);
     const mb = (b) => Math.round(b / 1024 / 1024);
     return {
-      name: plan, label: { free: 'Cloud Free', team: 'Cloud Team', 'self-hosted': 'Self-hosted' }[plan] || plan,
+      name: plan, label: { free: 'Cloud Free', team: 'Cloud (no limits)', 'self-hosted': 'Self-hosted' }[plan] || plan,
       limits: { apps: Number.isFinite(l.apps) ? l.apps : null, deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions },
       usage: { apps: store.appsOwnedBy(user.id) },
       ...(plan === 'free' ? { upgrade_url: platformUrl('/pricing') } : {}),
     };
   }
-  const freeNote = (user) => planFor(user) === 'free' ? ` Need more? Cloud Team has no app limit: ${platformUrl('/pricing')}` : '';
+  const freeNote = (user) => planFor(user) === 'free' ? ` Need more? ${platformUrl('/pricing')}` : '';
 
   function cookie(name, value, maxAgeSec) {
     return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${cfg.secure ? '; Secure' : ''}`;

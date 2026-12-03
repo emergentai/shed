@@ -60,7 +60,6 @@ Every app gets, with no backend code:
 | **Use Shed Cloud, free** | `npx shedcloud deploy ./folder`, or paste one sentence into your agent. [Start](https://shed.emergentai.ca/start). |
 | **Try it on your laptop** | One command, no accounts, no DNS. [Below](#try-it-locally-60-seconds). |
 | **Run it for your company** | One Node process and one SQLite file, free under AGPL-3.0. [Self-host guide](https://shed.emergentai.ca/docs/self-host). |
-| **Let us run it for your team** | A hosted workspace with SSO, in private beta. [Shed Cloud](#shed-cloud). |
 
 ## Try it locally (60 seconds)
 
@@ -124,7 +123,7 @@ Each app runs on its own subdomain, so no app can read another's cookies, sessio
 Don't want to run it? **Shed Cloud** is the hosted distribution at [shed.emergentai.ca](https://shed.emergentai.ca). Same code, same CLI, and the CLI uses it by default.
 
 - **Cloud Free**, $0 and open to everyone: 3 apps, unlimited viewers and editors, 5 MB deploys, 10 MB of data per app. [Get started](https://shed.emergentai.ca/start).
-- **Cloud Team** ($15 per publisher) and **Cloud Business** ($35) add unlimited apps, company-wide sharing, SSO, SCIM, an audit log and custom domains. In private beta: [talk to EmergentAI](https://emergentai.ca). See [pricing](https://shed.emergentai.ca/pricing).
+- Need more than that? [Talk to EmergentAI](https://emergentai.ca), or self-host.
 
 ## What's next
 

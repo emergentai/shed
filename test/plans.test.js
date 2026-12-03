@@ -158,7 +158,7 @@ test('getting-started pages: /start, /start.md, /skill.md, /pricing', async () =
   assert.match(skill.text, /^---\nname: shed\ndescription: /);
   const price = await req('GET', base, '/pricing');
   assert.match(price.text, /Viewers are free/);
-  assert.match(price.text, /Cloud Team/);
+  assert.doesNotMatch(price.text, /Cloud Team|Cloud Business|per publisher/);
 });
 
 test('terminal sign-in can be left and finished later by any command', async () => {
