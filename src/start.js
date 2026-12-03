@@ -82,7 +82,7 @@ Optional look: \`<link rel="stylesheet" href="/_shed/kit.css">\` gives clean pap
 ${x('deploy ./dist --name my-app')}
 \`\`\`
 
-Use the app's folder (\`.\` for the current one). \`--name\` becomes the address, \`https://my-app.${cfg.baseHost}\`: 1 to 40 lowercase letters, digits or dashes. Without it, the folder's name is used. The deploy writes \`shed.json\` into the folder with the name; keep it (commit it), and deploying the same folder again updates the same app as a new version. Data is never touched by a deploy.
+Use the app's folder (\`.\` for the current one). \`--name\` becomes the address, \`https://my-app.${cfg.baseHost}\`: 1 to 40 lowercase letters, digits or dashes. Without it, the folder's name is used. The deploy writes \`shed.json\` with the name (into the project root when you deploy a build folder like \`dist/\`, so rebuilds don't erase it). Keep it and commit it: deploying again updates the same app as a new version. Data is never touched by a deploy.
 
 If it fails:
 

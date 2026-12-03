@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createShed } from '../src/server.js';
-import { login, session, request, NotSignedIn } from '../src/client.js';
+import { login, session, request, NotSignedIn, deployDir } from '../src/client.js';
 import { handleMessage } from '../src/mcp.js';
 import { parseFreePlan, FREE_DEFAULTS } from '../src/plans.js';
 import { allowList } from '../src/cli.js';
@@ -203,3 +203,21 @@ async function appSession(email, slug) {
   const cb = await req('GET', loc.host, loc.pathname + loc.search);
   return { cookie: cb.headers['set-cookie'].map((c) => c.split(';')[0]).find((c) => c.startsWith('shed_app=')) };
 }
+
+test('deploying a build folder keeps shed.json in the project, named after it', async () => {
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'trip-'));
+  fs.writeFileSync(path.join(proj, 'package.json'), '{}');
+  fs.mkdirSync(path.join(proj, 'dist'));
+  fs.writeFileSync(path.join(proj, 'dist', 'index.html'), 'v1');
+  const conn = { server: `http://${base}`, token: await cliToken('builder@gmail.com') };
+  const r = await deployDir(path.join(proj, 'dist'), {}, conn);
+  assert.equal(r.slug, path.basename(proj).toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+  assert.ok(fs.existsSync(path.join(proj, 'shed.json')) && !fs.existsSync(path.join(proj, 'dist', 'shed.json')));
+  fs.rmSync(path.join(proj, 'dist'), { recursive: true }); // a rebuild wipes dist/
+  fs.mkdirSync(path.join(proj, 'dist'));
+  fs.writeFileSync(path.join(proj, 'dist', 'index.html'), 'v2');
+  const again = await deployDir(path.join(proj, 'dist'), {}, conn);
+  assert.equal(again.slug, r.slug);
+  assert.equal(again.version, 2, 'the rebuilt folder updates the same app');
+  fs.rmSync(proj, { recursive: true, force: true });
+});

@@ -44,6 +44,8 @@ $ npx shedcloud deploy ./build --name team-standup
 
 The name is saved in a `shed.json` file in the folder, so later deploys go to the same app even if you rename the folder. Commit `shed.json` if others deploy the same app.
 
+Deploying a build's output folder (`dist`, `build`, `out`, `_site` or `www`, next to a `package.json`) works the same, except that `shed.json` goes in the project folder above it, since every build wipes the output folder, and the app is named after the project rather than `dist`.
+
 Names are 1 to 40 lowercase letters, digits or dashes, and can't start or end with a dash. A few are reserved: `www`, `api`, `app`, `apps`, `admin`, `login`, `auth`, `static`, `mail` and `shed`.
 
 :::note

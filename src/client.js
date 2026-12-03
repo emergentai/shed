@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 export const DEFAULT_SERVER = 'https://shed.emergentai.ca';
 const configPath = () => process.env.SHED_CONFIG || path.join(os.homedir(), '.shed', 'config.json');
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '.hg', '__pycache__']);
+const BUILD_DIRS = new Set(['dist', 'build', 'out', '_site', 'www']);
 const SKIP_FILES = new Set(['shed.json', '.DS_Store', 'Thumbs.db']);
 
 export function loadConfig() {
@@ -107,10 +108,15 @@ export function collectFiles(dir) {
 export async function deployDir(dir, { name } = {}, conn) {
   const root = path.resolve(dir || '.');
   if (!fs.statSync(root).isDirectory()) throw new Error(`${root} is not a folder.`);
-  const manifestPath = path.join(root, 'shed.json');
+  // A build's output folder (dist/, build/…) is wiped on every build, so its project root keeps
+  // shed.json, and the app is named after the project, not "dist".
+  const parent = path.dirname(root);
+  const isBuildOutput = BUILD_DIRS.has(path.basename(root)) && fs.existsSync(path.join(parent, 'package.json'));
+  const home = isBuildOutput ? parent : root;
+  const manifestPath = path.join(home, 'shed.json');
   let manifest = {};
   try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); } catch {}
-  const slug = slugify(name || manifest.name || path.basename(root));
+  const slug = slugify(name || manifest.name || path.basename(home));
   const files = collectFiles(root);
   if (!files.some((f) => f.path === 'index.html')) throw new Error(`No index.html in ${root}. Shed serves a folder with an index.html at its top.`);
   const result = await request('POST', `/api/apps/${slug}/deploy`, { name: manifest.title || slug, files }, conn);
