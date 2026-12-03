@@ -19,6 +19,7 @@ import { docsPage, docsMarkdown, llmsTxt } from './docs.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = path.join(HERE, '..', 'sdk');
 const SDK = fs.readFileSync(path.join(SDK_DIR, 'shed.js'));
+const DEMO_DIR = path.join(HERE, '..', 'site', 'demos');
 // Public, cacheable design assets served on every host, so apps and Shed's own pages share one look.
 const ASSETS = new Map([
   ['/_shed/kit.css', { body: fs.readFileSync(path.join(SDK_DIR, 'kit.css')), type: 'text/css; charset=utf-8', cache: 'public, max-age=300' }],
@@ -27,6 +28,10 @@ const ASSETS = new Map([
     type: f.endsWith('.woff2') ? 'font/woff2' : 'text/plain; charset=utf-8',
     cache: 'public, max-age=604800',
   }]),
+  // Screenshots for the landing page's demo shelf.
+  ...(fs.existsSync(DEMO_DIR) ? fs.readdirSync(DEMO_DIR).filter((f) => f.endsWith('.jpg')).map((f) => [`/_shed/demos/${f}`, {
+    body: fs.readFileSync(path.join(DEMO_DIR, f)), type: 'image/jpeg', cache: 'public, max-age=86400',
+  }]) : []),
 ]);
 function serveAsset(res, p) {
   const a = ASSETS.get(p);
