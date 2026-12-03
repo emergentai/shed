@@ -1,6 +1,27 @@
-# Shed
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.png">
+    <img src="docs/images/logo-light.png" alt="Shed" width="240">
+  </picture>
+</p>
 
-**A cloud for small software.** Deploy a folder, get a link, share it like a Google Doc.
+<p align="center"><b>A cloud for small software.</b><br>Deploy a folder, get a link, share it like a Google Doc.</p>
+
+<p align="center">
+  <a href="https://github.com/emergentai/shed/actions/workflows/ci.yml"><img src="https://github.com/emergentai/shed/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://www.npmjs.com/package/shedcloud"><img src="https://img.shields.io/npm/v/shedcloud" alt="npm"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/server-AGPL--3.0-15140f" alt="Server: AGPL-3.0"></a>
+  <a href="sdk/LICENSE"><img src="https://img.shields.io/badge/SDK-MIT-15140f" alt="SDK: MIT"></a>
+</p>
+
+<p align="center">
+  <a href="https://shed.emergentai.ca">Website</a> ·
+  <a href="docs/sdk.md">SDK reference</a> ·
+  <a href="docs/self-host.md">Self-host guide</a> ·
+  <a href="#shed-cloud">Shed Cloud</a>
+</p>
+
+---
 
 Agents now write useful tools in minutes: the sprint tracker, the on-call dashboard, the pricing calculator, the prototype you want feedback on. Getting that tool to your teammates still means picking a cloud, wiring up auth and standing up a database. Shed removes all of it.
 
@@ -10,6 +31,13 @@ npx shedcloud deploy ./standup
 npx shedcloud share standup --org editor --add contractor@agency.io:viewer
 ```
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+    <img src="docs/images/dashboard-light.png" alt="The Shed dashboard with the share panel open: people, company-wide access, link access and versions" width="860">
+  </picture>
+</p>
+
 Every app gets, with no backend code:
 
 - **Its own URL**: `standup.shed.yourcompany.com`, on its own origin.
@@ -17,8 +45,16 @@ Every app gets, with no backend code:
 - **Google-Doc sharing**: add people as viewer, editor or owner, or open it to everyone at your company or to anyone with the link.
 - **A shared database**: `shed.db('updates').add({...})`. Editors write, viewers read.
 - **Live updates**: `subscribe()` re-renders every open tab when anyone changes something.
-- **Versions and rollback**: every deploy is kept, and `shed rollback standup 3` brings one back.
+- **Versions and rollback**: every deploy is kept, and any version can be restored from the dashboard or with `shed rollback standup v2`. Data is kept.
 - **Agent-native deploys**: `shed mcp` lets Claude Code, Cursor or any MCP client deploy and share what it just built.
+
+## Get started
+
+| | |
+|---|---|
+| **Try it on your laptop** | One command, no accounts, no DNS. [Below](#try-it-locally-60-seconds). |
+| **Run it for your company** | One Node process and one SQLite file, free under AGPL-3.0. [Self-host](#self-host). |
+| **Let us run it** | Shed Cloud, a hosted workspace with SSO, now in private beta. [Shed Cloud](#shed-cloud). |
 
 ## Try it locally (60 seconds)
 
@@ -37,43 +73,33 @@ Then deploy [`examples/tour`](examples/tour) and open it in two windows: it walk
 
 ## Write an app
 
-An app is a folder with an `index.html`. Load the SDK from your app's own origin:
+An app is a folder with an `index.html`. This is [`examples/standup`](examples/standup), a whole team standup tool in one file:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-dark.png">
+    <img src="docs/images/app-light.png" alt="The standup example app: a form for yesterday, today and blockers, and the team's updates below it" width="860">
+  </picture>
+</p>
+
+Load the SDK from the app's own origin. It needs no build step and no keys:
 
 ```html
 <script src="/_shed/sdk.js"></script>
 <script type="module">
   const { user, role } = await shed.me();          // user: { email } or null; role: viewer | editor | owner
-  const todos = shed.db('todos');
+  const updates = shed.db('updates');
 
-  const { id } = await todos.add({ text: 'Ship it' });
-  await todos.update(id, { done: true });
-  todos.subscribe((records) => render(records));   // now, and again on every change, in everyone's tabs
+  await updates.add({ today: 'Ship it', blocked: '' });
+  updates.subscribe((records) => render(records)); // now, and again on every change, in everyone's tabs
 
-  if (!(await shed.can('edit'))) hideControls();   // viewers can read but not write
+  if (!(await shed.can('edit'))) hideForm();       // viewers can read but not write
 </script>
 ```
 
-The whole SDK:
+That's most of it. `get`, `put`, `update` and `remove` round out the database, and every record carries `_meta` with who wrote it and when. The server enforces roles whatever the page does: a viewer's write fails with a 403. The [SDK reference](docs/sdk.md) covers every call, error and limit.
 
-| Call | What it does |
-|---|---|
-| `shed.me()` | `{ user, role, app }`: who is signed in, their role, and the app's name and owner. |
-| `shed.can('view' \| 'edit' \| 'own')` | Whether the current user may do that. Use it to hide controls people can't use. |
-| `shed.login()`, `shed.logout()` | Send the user to sign in or out, and back. |
-| `shed.db(name)` | A collection. Collections are created on first write. |
-| `.add(record)` | Insert, and get the record back with its `id`: yours if the record has one, otherwise generated. |
-| `.list({ limit })`, `.get(id)` | Read the records (1,000 by default, up to 5,000), or one (`null` if it doesn't exist). |
-| `.put(id, record)` | Create or replace the record with that `id`. |
-| `.update(id, patch)` | Change some fields of an existing record. |
-| `.remove(id)` | Delete a record. |
-| `.subscribe(fn)` | Call `fn(records)` now and after every change by anyone. Returns an unsubscribe function. |
-| `shed.on(fn)` | Every change event in the app, across all collections. |
-
-Every record carries `_meta`: `created_by`, `updated_by`, `created_at` and `updated_at`. Writes from a viewer are refused by the server whatever the page does.
-
-Want it to look like Shed? Add `<link rel="stylesheet" href="/_shed/kit.css">`: paper and ink, square controls, Archivo and IBM Plex Mono served from your own origin, and a few classes (`.sh-label`, `.sh-tape`, `.sh-cmd`, `.sh-note`, `table.sh-ledger`). It is optional and MIT-licensed.
-
-`shed init my-app` writes a working starter. [`examples/standup`](examples/standup) is a full team standup tool in one file.
+Want it to look like Shed? Add `<link rel="stylesheet" href="/_shed/kit.css">`: paper and ink, square controls, dark mode, and Archivo and IBM Plex Mono served from your own origin. It's optional and MIT-licensed.
 
 ## Let your agent ship it
 
@@ -85,85 +111,87 @@ The MCP server exposes `shed_deploy`, `shed_share`, `shed_list`, `shed_info` and
 
 ## The CLI
 
-`npx shedcloud <command>`, or `shed <command>` once it's installed.
+`npx shedcloud <command>`, or `shed <command>` after `npm i -g shedcloud`.
 
 | Command | What it does |
 |---|---|
-| `shed login [--server URL] [--email you@company.com]` | Sign in: open the emailed link, check the code matches, approve. |
+| `shed login [--server URL] [--email you@company.com]` | Sign in: open the emailed link, check the code matches your terminal, approve. |
 | `shed init [folder]` | Write a starter app. |
 | `shed deploy [folder] [--name app]` | Deploy a folder with an `index.html`. The name is saved in `shed.json`, so later deploys update the same app. |
 | `shed ls` | The apps you can open. |
 | `shed info <app>` | Its URL, sharing, versions and data. |
-| `shed share <app> --add email[:viewer\|editor\|owner] --remove email --org none\|viewer\|editor --public none\|viewer\|editor` | Change who can open it. |
-| `shed rollback <app> <version>` | Serve an earlier version. The data is untouched. |
+| `shed share <app> --add email[:viewer\|editor\|owner] --remove email --org none\|viewer\|editor --public none\|viewer\|editor` | Change who can open it. People added without a role can view. |
+| `shed rollback <app> <version>` | Serve an earlier version. Data is kept. |
 | `shed rm <app> --yes` | Delete an app. |
 | `shed whoami`, `shed logout` | Who you're signed in as, and on which server. |
 | `shed mcp` | Run as an MCP server for agents. |
 
+A deploy can be up to 50 MB and 2,000 files.
+
 ## How it works
 
-```mermaid
-flowchart LR
-    browser(["Browser"])
-    cli(["shed CLI or MCP"])
-    subgraph proc ["One Node process"]
-        direction TB
-        platform["<b>Platform</b><br/>shed.example.com<br/><small>sign-in, dashboard, API</small>"]
-        app["<b>App origin</b><br/>standup.shed.example.com<br/><small>files, /_shed/db, /_shed/events</small>"]
-        platform -- "one-time code<br/><small>single-use, 60 s, app-bound</small>" --> app
-    end
-    db[("<b>One SQLite file</b><br/><small>users, sessions, sharing, app data</small>")]
-    versions[("<b>One folder of versions</b><br/><small>data/apps/&lt;app&gt;/v&lt;n&gt;</small>")]
-    browser --> platform
-    browser --> app
-    cli -- "deploy, share" --> platform
-    platform --> db
-    app --> db
-    platform -- "writes deploys" --> versions
-    app -- "serves files" --> versions
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.png">
+    <img src="docs/images/architecture-light.png" alt="One Node process serves the platform at shed.example.com and every app on its own subdomain; a single-use code hands sign-in from the platform to an app; everything is stored in one SQLite file and a folder of versions" width="860">
+  </picture>
+</p>
 
-- **One process, one file.** Metadata, sessions and app data live in SQLite (`node:sqlite`), and deploys are folders under `data/apps/<app>/v<n>`. Back it up with `cp`.
-- **Origin isolation.** Each app is served from its own subdomain. The platform's session cookie is host-only, so app code can never read it. Each app gets its own host-only session, minted from a single-use, 60-second, app-bound code.
-- **CSRF.** The data API requires an `X-Shed` header, and Shed never answers CORS preflights, so pages on other origins, sibling apps included, cannot call it.
+Shed is one process and one data folder: a SQLite file (`node:sqlite`) for users, sessions, sharing and app data, and a folder per deployed version. There is no queue, cache or second service to run.
+
+## Security
+
+Shed is built for the moment someone in finance shares an agent-built tool with the whole company, so the defaults assume the app's author is not a security engineer.
+
+- **One origin per app.** Each app is served from its own subdomain. The platform's session cookie is host-only, so app code can never read it, and no app can read another's cookies, sessions or data.
+- **Sessions are handed over, never shared.** Each app gets its own host-only session, minted from a single-use, 60-second code bound to that app. Signing out of Shed ends your app sessions too.
+- **No cross-origin calls.** The data API requires an `X-Shed` header and Shed never answers CORS preflights, so pages on other origins, sibling apps included, cannot call it.
 - **One access rule.** Your role is the highest of: owner, a direct grant, the org grant (if your email is on the org domain), and the link grant. Viewers read, editors write, owners deploy and share.
-- **Magic links need a click.** Opening a link shows a confirm button, so mail scanners can't burn tokens, and a terminal sign-in is approved deliberately.
+- **Magic links need a click.** Opening a link shows a confirm button, so mail scanners can't burn tokens, and a terminal sign-in shows a code you match before approving.
+- **No server code to attack.** Apps are static pages plus Shed's data API. Nothing a user uploads runs on the server.
+
+**What it doesn't do.** An app's code runs in the visitor's browser like any web page, so it can call other sites, and anyone who can edit an app's data can change all of it. Treat an app like a shared doc from its author: open the ones you trust, and give edit access to people, not links.
 
 ## Self-host
 
 ```sh
+git clone https://github.com/emergentai/shed && cd shed
+docker build -t shed .
 docker run -p 8080:8080 -v shed-data:/data \
   -e SHED_BASE_URL=https://shed.example.com \
   -e SHED_ORG_DOMAIN=example.com \
+  -e SHED_ALLOWED_EMAILS=@example.com \
   -e RESEND_API_KEY=... -e SHED_EMAIL_FROM="Shed <shed@example.com>" \
-  $(docker build -q .)
+  shed
 ```
 
-Point `shed.example.com` and `*.shed.example.com` at it, and terminate TLS with a wildcard certificate in front of it. Shed keeps everything in the `/data` volume.
-
-| Setting | Flag | Env |
-|---|---|---|
-| Public URL | `--base-url` | `SHED_BASE_URL` |
-| Company email domain (enables "everyone at…") | `--org-domain` | `SHED_ORG_DOMAIN` |
-| Data folder | `--data` | `SHED_DATA` |
-| Port | `--port` | `PORT` |
-| Print sign-in links instead of emailing them | `--dev` | `SHED_DEV=1` |
-| Email via Resend | | `RESEND_API_KEY`, `SHED_EMAIL_FROM` |
-| Invite-only publishing (emails or `@domains`) | `--allow` | `SHED_ALLOWED_EMAILS` |
-| Largest deploy | `--max-deploy-mb` | `SHED_MAX_DEPLOY_MB` |
+You need wildcard DNS (`shed.example.com` and `*.shed.example.com`), TLS for both in front of port 8080, a way to send sign-in email, and a persistent disk at `/data`. The [self-host guide](docs/self-host.md) covers each of these, every setting, backups and upgrades.
 
 ## Shed Cloud
 
-Don't want to run it? **Shed Cloud** (in private beta) is the hosted distribution: a workspace for your company with Google and Microsoft SSO, SCIM, an audit log, custom domains and backups. Same code, same CLI: `shed login --server <your workspace URL>`.
+Don't want to run it? **Shed Cloud** is the hosted distribution: a workspace for your company with Google and Microsoft SSO, SCIM, an audit log, custom domains and backups. Same code, same CLI: `shed login --server <your workspace URL>`.
+
+It's in private beta. [Talk to EmergentAI](https://emergentai.ca) to get a workspace.
 
 ## What Shed is not (yet)
 
-Shed 0.2 hosts static front-ends plus the built-in database. There is no custom backend code yet. That is deliberate: it is the part that is hard to make safe when non-engineers share arbitrary code. Next, in order:
+Shed hosts static front-ends plus the built-in database. There is no custom backend code yet. That is deliberate: it is the part that is hard to make safe when non-engineers share arbitrary code. Next, in order:
 
 1. **Functions**: server-side handlers in a per-app V8 isolate or microVM, with secrets and an outbound-network policy set by an admin.
 2. **Connectors**: admin-approved credentials (Postgres, Snowflake, Salesforce, Slack) an app can use without seeing them.
 3. **Org policy**: who may publish publicly, data retention, allowed domains, app review.
 4. **SSO** (OIDC and SAML) and SCIM for self-hosters.
+
+Shed is 0.x: the SDK and CLI may still change, and breaking changes will be called out in release notes.
+
+## Contributing
+
+```sh
+npm run dev     # a local Shed with sign-in links printed, not emailed
+npm test        # the full suite, on Node's built-in test runner
+```
+
+Issues and pull requests are welcome. CI runs the suite on Node 22 and 24.
 
 ## License
 
