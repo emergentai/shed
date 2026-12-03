@@ -29,6 +29,7 @@ export function routeOf(host, baseHost, method, pathname) {
     if (p.startsWith('/api/')) return 'api_other';
     if (p.startsWith('/docs')) return 'docs';
     if (p === '/admin') return 'admin';
+    if (p.startsWith('/apps/')) return 'app_settings';
     if (['/start', '/start.md', '/skill.md', '/pricing'].includes(p)) return 'start';
     return 'platform_other';
   }

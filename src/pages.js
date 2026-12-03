@@ -71,17 +71,16 @@ main { flex: 1 0 auto; width: 100% }
 .inv input { width: auto; margin: 0 }
 button.is-danger.is-quiet { color: var(--stop); border-color: var(--stop) }
 button.is-danger.is-quiet:hover { background: var(--stop); color: #fff }
-.apps tr.is-open td { background: var(--paper-2) }
-/* Inset every row, so text never touches the edge of the open row's shaded band. */
+.apps tr.is-link { cursor: pointer }
+.apps tr.is-link:hover td { background: var(--paper-2) }
+.apps a.name { color: inherit; text-decoration: none } .apps a.name:hover { text-decoration: underline; background: none; color: inherit }
+/* Inset every row, so text never touches the edge of a hovered row's shaded band. */
 .apps th:first-child, .apps td:first-child { padding-left: 18px } .apps th:last-child, .apps td:last-child { padding-right: 18px }
-.drawer td { background: var(--paper-2); padding: 4px 18px 22px !important }
-.drawer .split { gap: 36px }
 .people > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--hair) }
 .people .sh-mono { overflow: hidden; text-overflow: ellipsis }
 .people select { padding: 6px 28px 6px 8px; font-size: 14px }
 .add { display: grid; grid-template-columns: 1fr auto auto; gap: 8px }
-@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 50% } .apps col.c-you { width: 24% } .apps col.c-act { width: 26% } .apps th:first-child, .apps td:first-child { padding-left: 12px } .apps th:last-child, .apps td:last-child { padding-right: 12px } .drawer td { padding: 4px 12px 22px !important } }
-.access-grid { display: grid; gap: 14px; margin-top: 18px }
+@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 50% } .apps col.c-you { width: 24% } .apps col.c-act { width: 26% } .apps th:first-child, .apps td:first-child { padding-left: 12px } .apps th:last-child, .apps td:last-child { padding-right: 12px } }
 .empty { padding: 34px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
 `;
 
@@ -203,33 +202,14 @@ const OB_CSS = `
 .ob > li.is-done[data-step=signin] > span { display: block }
 `;
 
-export function dashboard(user, cfg) {
-  return layout('Your apps', `<style>${PROMPT_CSS}${OB_CSS}</style>
-<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div></div>
-<div id="onboard" hidden>
-  <div class="ob-head"><h2>Get your first app live</h2><span class="sh-label" id="ob-count"></span></div>
-  <ol class="ob">
-    <li class="is-done" data-step="signin"><b>Sign in</b><span>Done. You're ${esc(user.email)}.</span></li>
-    <li data-step="deployed"><b>Deploy something</b><span>Paste this into your coding agent, in the project you want online:</span>
-      ${promptBox(agentPrompt(cfg))}
-      <span class="sh-mute">Or in a terminal: <code>npx shedcloud deploy ./folder</code> (any folder with an <code>index.html</code>), or <code>npx shedcloud init my-app</code> for a working starter.</span></li>
-    <li data-step="shared"><b>Share it</b><span>Click <b>Share</b> next to the app below, or tell your agent who should have it. People you add sign in with their email; viewers are free.</span></li>
-  </ol>
-</div>
-<div id="apps"><p class="sh-mute">Loading…</p></div>
-
-<section class="section split">
-  <div><h2>Deploy a folder</h2><p class="sh-mute" style="margin-top:10px">Any folder with an <code>index.html</code>. Run it again to publish a new version.</p></div>
-  ${cmd([...(server(cfg) === DEFAULT_SERVER ? [] : ['npx shedcloud login --server ' + server(cfg)]), 'npx shedcloud deploy ./my-tool', '# give your agent deploy and share tools:', 'claude mcp add shed -- npx -y shedcloud@latest mcp'])}
-</section>
-
-<script>
+// Client helpers shared by the dashboard and an app's settings page.
+const clientBase = (user, cfg) => `
 const ORG = ${JSON.stringify(cfg.orgDomain)};
 const ME = ${JSON.stringify(user.email).replace(/</g, '\\u003c')};
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const api = async (p, body, method) => {
   const r = await fetch(p, { method: method || (body ? 'POST' : 'GET'), headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
-  const j = await r.json(); if (!r.ok) throw new Error(j.error); return j;
+  const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error), { status: r.status }); return j;
 };
 const sel = (cur, list, attrs) => '<select ' + attrs + '>' + list.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
 const ago = (t) => {
@@ -241,22 +221,44 @@ const ago = (t) => {
   if (d < 30) return d + ' days ago';
   return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d > 300 ? 'numeric' : undefined });
 };
+const host = (url) => url.replace(/^https?:\\/\\//, '').replace(/\\/$/, '');
 function access(a) {
   const can = (r) => (r === 'editor' ? 'edit' : 'view');
   const wide = [];
   if (a.org_role !== 'none') wide.push('everyone at ' + ORG + ' can ' + can(a.org_role));
   if (a.signin_role && a.signin_role !== 'none') wide.push((a.signin_domain ? 'anyone at ' + a.signin_domain + ' with the link' : 'anyone signed in with the link') + ' can ' + can(a.signin_role));
   if (a.public_role !== 'none') wide.push('anyone with the link can ' + can(a.public_role));
-  const n = a.members;
+  const n = Array.isArray(a.members) ? a.members.length : a.members;
   const first = a.role !== 'owner' ? 'Shared by ' + a.owner : n ? 'You and ' + n + (n === 1 ? ' other' : ' others') : wide.length ? '' : 'Only you';
   const s = [first, ...wide].filter(Boolean).join(', ');
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-let flash = '';
-let open = null;
+`;
+
+// initial: { onboarding, apps } from the server, so the first paint is the finished page.
+export function dashboard(user, cfg, initial = null) {
+  return layout('Your apps', `<style>${PROMPT_CSS}${OB_CSS}</style>
+<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div></div>
+<div id="onboard" hidden>
+  <div class="ob-head"><h2>Get your first app live</h2><span class="sh-label" id="ob-count"></span></div>
+  <ol class="ob">
+    <li class="is-done" data-step="signin"><b>Sign in</b><span>Done. You're ${esc(user.email)}.</span></li>
+    <li data-step="deployed"><b>Deploy something</b><span>Paste this into your coding agent, in the project you want online:</span>
+      ${promptBox(agentPrompt(cfg))}
+      <span class="sh-mute">Or in a terminal: <code>npx shedcloud deploy ./folder</code> (any folder with an <code>index.html</code>), or <code>npx shedcloud init my-app</code> for a working starter.</span></li>
+    <li data-step="shared"><b>Share it</b><span>Click <b>Manage</b> next to the app below, or tell your agent who should have it. People you add sign in with their email; viewers are free.</span></li>
+  </ol>
+</div>
+<div id="apps"><p class="sh-mute">Loading…</p></div>
+
+<section class="section split">
+  <div><h2>Deploy a folder</h2><p class="sh-mute" style="margin-top:10px">Any folder with an <code>index.html</code>. Run it again to publish a new version.</p></div>
+  ${cmd([...(server(cfg) === DEFAULT_SERVER ? [] : ['npx shedcloud login --server ' + server(cfg)]), 'npx shedcloud deploy ./my-tool', '# give your agent deploy and share tools:', 'claude mcp add shed -- npx -y shedcloud@latest mcp'])}
+</section>
+
+<script>${clientBase(user, cfg)}
 let plan = null;
-async function onboarding() {
-  const o = await api('/api/onboarding');
+function onboarding(o) {
   plan = o.plan;
   const box = document.getElementById('onboard');
   const done = { signin: true, deployed: o.deployed, shared: o.shared };
@@ -265,91 +267,163 @@ async function onboarding() {
   const n = Object.values(done).filter(Boolean).length;
   document.getElementById('ob-count').textContent = n + ' of 3 done';
 }
-async function load() {
-  const { apps } = await api('/api/apps');
+function render(apps) {
   const lim = plan && plan.name === 'free' ? ' · ' + plan.label + ': ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : '';
   document.getElementById('count').textContent = apps.length + (apps.length === 1 ? ' app' : ' apps') + ' on ' + location.host + lim;
   const el = document.getElementById('apps');
   if (!apps.length) { el.innerHTML = ''; return; }
+  // Owners manage an app on its own page; the row only says who can open it.
   el.innerHTML = '<table class="sh-ledger apps"><colgroup><col class="c-app"><col class="c-access"><col class="c-ver"><col class="c-you"><col class="c-act"></colgroup><thead><tr><th>App</th><th>Who can open it</th><th>Version</th><th>You</th><th></th></tr></thead><tbody>' +
-    apps.map((a) => '<tr data-slug="' + esc(a.slug) + '"' + (open === a.slug ? ' class="is-open"' : '') + '><td><span class="name">' + esc(a.name) + '</span><a class="addr" href="' + esc(a.url) + '">' + esc(a.url.replace(/^https?:\\/\\//, '').replace(/\\/$/, '')) + '</a><span class="access-m">' + esc(access(a)) + '</span></td>' +
-      '<td class="access">' + esc(access(a)) + '</td>' +
-      '<td class="ver">v' + a.version + '<br><span>' + ago(a.updated_at) + '</span></td><td><span class="sh-tape' + (a.role === 'owner' ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></td>' +
-      '<td style="text-align:right">' + (a.role === 'owner' ? '<button class="is-quiet is-small" data-act="share">' + (open === a.slug ? 'Close' : 'Share') + '</button>' : '<a class="sh-btn is-quiet is-small" href="' + esc(a.url) + '">Open</a>') + '</td></tr>' +
-      (open === a.slug ? '<tr class="drawer" data-drawer="' + esc(a.slug) + '"><td colspan="5"><p class="sh-mute">Loading…</p></td></tr>' : '')).join('') + '</tbody></table>';
-  if (open) fillDrawer(open);
+    apps.map((a) => {
+      const manage = '/apps/' + encodeURIComponent(a.slug);
+      const owner = a.role === 'owner';
+      return '<tr' + (owner ? ' class="is-link" data-href="' + manage + '"' : '') + '><td>' + (owner ? '<a class="name" href="' + manage + '">' + esc(a.name) + '</a>' : '<span class="name">' + esc(a.name) + '</span>') +
+        '<a class="addr" href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span class="access-m">' + esc(access(a)) + '</span></td>' +
+        '<td class="access">' + esc(access(a)) + '</td>' +
+        '<td class="ver">v' + a.version + '<br><span>' + ago(a.updated_at) + '</span></td><td><span class="sh-tape' + (owner ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></td>' +
+        '<td style="text-align:right">' + (owner ? '<a class="sh-btn is-quiet is-small" href="' + manage + '">Manage</a>' : '<a class="sh-btn is-quiet is-small" href="' + esc(a.url) + '">Open</a>') + '</td></tr>';
+    }).join('') + '</tbody></table>';
 }
-async function fillDrawer(slug) {
-  const a = await api('/api/apps/' + slug);
-  const cell = document.querySelector('[data-drawer="' + slug + '"] td');
+// The whole row opens an app's settings, except clicks on its own links.
+document.addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-href]');
+  if (!tr || e.target.closest('a, button') || getSelection().toString()) return;
+  location.href = tr.dataset.href;
+});
+const INITIAL = ${JSON.stringify(initial).replace(/</g, '\\u003c')};
+const fail = (e) => { document.getElementById('apps').innerHTML = '<div class="sh-note is-bad">' + esc(e.message) + '</div>'; };
+if (INITIAL) { onboarding(INITIAL.onboarding); render(INITIAL.apps); }
+else api('/api/onboarding').then(onboarding, () => {}).then(() => api('/api/apps')).then((r) => render(r.apps)).catch(fail);
+</script>`, user);
+}
+
+const APP_CSS = `
+.back { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--mute); text-decoration: none }
+.back:hover { color: var(--ink); background: none; text-decoration: underline }
+.app-head { padding: 26px 0 34px; border-bottom: 2px solid var(--ink) }
+.app-head h1 { margin-top: 12px; overflow-wrap: anywhere }
+.app-meta { font: 400 14px/1.7 var(--mono); color: var(--mute); margin-top: 14px; display: flex; flex-wrap: wrap; gap: 0 18px }
+.app-meta a { color: var(--ink) }
+.app-head .row { margin-top: 24px }
+.set { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 56px; padding: 40px 0; border-bottom: 1px solid var(--hair) }
+.set:last-child { border-bottom: 0 }
+.set-h h2 { font-size: 21px }
+.set-h p { margin-top: 10px; color: var(--ink-2); font-size: 15px; line-height: 1.5; max-width: 36ch }
+.set-h p b { color: var(--ink) }
+.set.is-danger h2 { color: var(--stop) }
+.grants { border-top: 1px solid var(--hair) }
+.grant { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 14px 0; border-bottom: 1px solid var(--hair);
+  font: 400 15.5px/1.35 var(--sans); text-transform: none; letter-spacing: 0; color: var(--ink) }
+.grant small { display: block; color: var(--mute); font-size: 13.5px; margin-top: 3px }
+.grant select { width: 140px; flex: none; padding: 8px 28px 8px 10px; font-size: 15px }
+.grant input { width: 240px; flex: none; padding: 8px 10px; font-size: 15px }
+.grant.is-sub { padding-left: 22px; position: relative }
+.grant.is-sub::before { content: ""; position: absolute; left: 6px; top: 0; height: 50%; width: 10px; border-left: 1.5px solid var(--hair); border-bottom: 1.5px solid var(--hair) }
+.grant.is-sub[hidden] { display: none }
+.versions .sh-mono { min-width: 0 }
+@media (max-width: 860px) { .set { grid-template-columns: 1fr; gap: 20px; padding: 30px 0 } .set-h p { max-width: 60ch } }
+@media (max-width: 560px) { .grant { flex-wrap: wrap } .grant select, .grant input { width: 100% } }
+`;
+
+// One app's settings: who can open it, its versions, and deleting it.
+// Owners change things here; anyone else with access sees a read-only summary.
+export function appPage(user, cfg, slug) {
+  return layout(slug, `<style>${APP_CSS}</style>
+<a class="back" href="/">← Your apps</a>
+<div id="app"><p class="sh-mute" style="margin-top:26px">Loading…</p></div>
+<script>${clientBase(user, cfg)}
+const SLUG = ${JSON.stringify(slug)};
+let flash = '';
+const roles = [['viewer', 'Can view'], ['editor', 'Can edit'], ['owner', 'Owner'], ['none', 'Remove']];
+const grants = [['none', 'No access'], ['viewer', 'Can view'], ['editor', 'Can edit']];
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+function section(title, blurb, body, cls) {
+  return '<section class="set' + (cls ? ' ' + cls : '') + '"><div class="set-h"><h2>' + title + '</h2><p>' + blurb + '</p></div><div class="set-b">' + body + '</div></section>';
+}
+async function load() {
+  const el = document.getElementById('app');
+  let a;
+  try { a = await api('/api/apps/' + SLUG); }
+  catch (err) {
+    el.innerHTML = '<div class="app-head"><h1 class="h-msg">' + (err.status === 404 ? 'No app here.' : 'Something went wrong.') + '</h1><p class="lead" style="margin-top:14px">' + esc(err.message) + '</p></div>';
+    return;
+  }
+  document.title = a.name + ' — Shed';
+  const owner = a.role === 'owner';
   const note = flash; flash = '';
-  const roles = [['viewer', 'Can view'], ['editor', 'Can edit'], ['owner', 'Owner'], ['none', 'Remove']];
-  const grants = [['none', 'No access'], ['viewer', 'Can view'], ['editor', 'Can edit']];
-  cell.innerHTML = '<div class="split is-even" style="padding-top:14px"><div><div class="sh-label" style="margin-bottom:6px">People</div><div class="people">' +
+  const head = '<header class="app-head"><div class="row"><span class="sh-label">App</span><span class="sh-tape' + (owner ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></div>' +
+    '<h1 class="h-msg">' + esc(a.name) + '</h1>' +
+    '<div class="app-meta"><a href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span>v' + a.version + ', ' + ago(a.updated_at) + '</span><span>' + plural(a.records, 'record') + ' saved</span></div>' +
+    '<div class="row"><a class="sh-btn" href="' + esc(a.url) + '">Open app</a><button class="is-quiet" data-copy-link="' + esc(a.url) + '">Copy link</button></div></header>';
+  if (!owner) {
+    el.innerHTML = head + section('Who can open it', esc(access(a)) + '.', '<p class="sh-mute">Only an owner can change who has access. Ask ' + esc(a.owner) + '.</p>');
+    return;
+  }
+  const people = '<div class="people">' +
     '<div><span class="sh-mono">' + esc(a.owner) + '</span><span class="sh-label">Creator</span></div>' +
     a.members.map((m) => '<div><span class="sh-mono">' + esc(m.email) + '</span>' + sel(m.role, roles, 'data-member="' + esc(m.email) + '" aria-label="Role for ' + esc(m.email) + '"') + '</div>').join('') + '</div>' +
-    '<form data-act="add" style="margin-top:14px"><div class="add"><input type="email" name="email" placeholder="name@company.com" required aria-label="Email to add">' + sel('viewer', roles.slice(0, 3), 'name="role" aria-label="Role"') + '<button>Add</button></div>' +
+    '<form data-act="add" style="margin-top:18px"><div class="add"><input type="email" name="email" placeholder="name@company.com" required aria-label="Email to add">' + sel('viewer', roles.slice(0, 3), 'name="role" aria-label="Role"') + '<button>Add</button></div>' +
     '<label class="inv"><input type="checkbox" name="invite" checked> Email them an invite with a sign-in link</label></form>' +
-    (note ? '<p class="sh-note" role="status" style="margin-top:12px;font-size:14px">' + esc(note) + '</p>' : '') + '</div>' +
-    '<div><div class="sh-label" style="margin-bottom:6px">Wider access</div><div class="access-grid">' +
-    (ORG ? '<label>Everyone at ' + esc(ORG) + sel(a.org_role, grants, 'data-k="org_role"') + '</label>' : '') +
-    '<label>Anyone signed in with the link' + sel(a.signin_role || 'none', grants, 'data-k="signin_role"') + '</label>' +
-    '<label>…only with an email at<input data-domain value="' + esc(a.signin_domain || '') + '" placeholder="any domain, or yourcompany.com" aria-label="Only emails at this domain"></label>' +
-    '<label>Anyone with the link, no sign-in' + sel(a.public_role, grants, 'data-k="public_role"') + '</label></div>' +
-    '<p style="font-size:14px;margin-top:14px"><button class="is-small" data-copy-link="' + esc(a.url) + '">Copy link</button> <a href="' + esc(a.url) + '" style="margin-left:10px">Open app</a> <span class="sh-mute" style="margin-left:10px">' + a.records + (a.records === 1 ? ' record' : ' records') + ' saved</span></p>' +
-    '<div class="sh-label" style="margin:22px 0 6px">Versions</div><div class="people versions">' +
+    (note ? '<p class="sh-note" role="status" style="margin-top:14px">' + esc(note) + '</p>' : '');
+  const signedIn = a.signin_role && a.signin_role !== 'none';
+  const general = '<div class="grants">' +
+    (ORG ? '<label class="grant"><span>Everyone at ' + esc(ORG) + '<small>Anyone who signs in with an @' + esc(ORG) + ' email</small></span>' + sel(a.org_role, grants, 'data-k="org_role"') + '</label>' : '') +
+    '<label class="grant"><span>Anyone signed in, with the link<small>Any email address, once they sign in</small></span>' + sel(a.signin_role || 'none', grants, 'data-k="signin_role"') + '</label>' +
+    '<label class="grant is-sub"' + (signedIn || a.signin_domain ? '' : ' hidden') + '><span>…only emails at<small>Leave empty for any domain</small></span><input data-domain value="' + esc(a.signin_domain || '') + '" placeholder="yourcompany.com" aria-label="Only emails at this domain"></label>' +
+    '<label class="grant"><span>Anyone with the link<small>No sign-in, so you won\\'t know who</small></span>' + sel(a.public_role, grants, 'data-k="public_role"') + '</label></div>';
+  const versions = '<div class="people versions">' +
     a.versions.slice(0, 6).map((v) => '<div><span class="sh-mono">v' + v.version + ' <span class="sh-mute">' + ago(v.created_at) + ' · ' + esc(v.created_by) + '</span></span>' +
       (v.version === a.version ? '<span class="sh-tape is-signal">Live</span>' : '<button class="is-quiet is-small" data-restore="' + v.version + '">Restore</button>') + '</div>').join('') + '</div>' +
-    (a.versions.length > 6 ? '<p class="sh-mute" style="font-size:14px;margin-top:8px">' + (a.versions.length - 6) + ' older versions: <code>npx shedcloud info ' + esc(slug) + '</code></p>' : '') +
-    '<p class="sh-mute" style="font-size:14px;margin-top:8px">Restoring changes the code people see. Data stays as it is.</p>' +
-    (a.owner === ME ? '<div class="sh-label" style="margin:22px 0 6px">Delete</div><p class="sh-mute" style="font-size:14px;margin:0 0 10px">Removes the app, its ' + a.versions.length + (a.versions.length === 1 ? ' version' : ' versions') + ' and ' + a.records + (a.records === 1 ? ' record' : ' records') + ' for good, and frees its name. Nobody can open it after this.</p><button class="is-quiet is-small is-danger" data-delete="' + esc(slug) + '">Delete app…</button>' : '') +
-    '</div></div>';
+    (a.versions.length > 6 ? '<p class="sh-mute" style="font-size:14px;margin-top:10px">' + (a.versions.length - 6) + ' older versions: <code>npx shedcloud info ' + esc(SLUG) + '</code></p>' : '');
+  el.innerHTML = head +
+    section('People', 'They sign in with the email you add here. Viewers are free.', people) +
+    section('General access', 'On top of the people above. Right now: <b>' + esc(access(a)) + '</b>.', general) +
+    section('Versions', 'Every deploy is a new version. Restoring changes the code people see; data stays as it is.', versions) +
+    (a.owner === ME ? section('Delete app', 'Removes the app, its ' + plural(a.versions.length, 'version') + ' and ' + plural(a.records, 'record') + ' for good, and frees its name. There is no undo.',
+      '<button class="is-quiet is-danger" data-delete>Delete ' + esc(a.name) + '…</button>', 'is-danger') : '');
 }
-const share = async (slug, body) => {
+const share = async (body) => {
   try {
-    const r = await api('/api/apps/' + slug + '/share', body);
+    const r = await api('/api/apps/' + SLUG + '/share', body);
     if (r.invited && r.invited.length) flash = 'Invite emailed to ' + r.invited.join(', ') + '. Its link signs them in and opens the app.';
     if (r.invite_failed && r.invite_failed.length) flash = "Couldn't email " + r.invite_failed.join(', ') + ': send them the link yourself (Copy link).';
   } catch (err) { alert(err.message); }
-  await onboarding().catch(() => {}); await load();
+  await load();
 };
 document.addEventListener('click', async (e) => {
   const c = e.target.closest('[data-copy-link]');
   if (c) { await navigator.clipboard.writeText(c.dataset.copyLink); c.textContent = 'Copied'; setTimeout(() => (c.textContent = 'Copy link'), 1400); return; }
   const del = e.target.closest('[data-delete]');
   if (del) {
-    const slug = del.dataset.delete;
-    const typed = prompt('This deletes ' + slug + ', every version and all its data. There is no undo.\\n\\nType the app name to confirm:');
+    const typed = prompt('This deletes ' + SLUG + ', every version and all its data. There is no undo.\\n\\nType the app name to confirm:');
     if (typed === null) return;
-    if (typed.trim() !== slug) { alert('That isn\\'t "' + slug + '", so nothing was deleted.'); return; }
+    if (typed.trim() !== SLUG) { alert('That isn\\'t "' + SLUG + '", so nothing was deleted.'); return; }
     del.disabled = true; del.textContent = 'Deleting…';
-    try { await api('/api/apps/' + slug, null, 'DELETE'); open = null; } catch (err) { alert(err.message); }
-    await onboarding().catch(() => {}); return load();
+    try { await api('/api/apps/' + SLUG, null, 'DELETE'); location.href = '/'; } catch (err) { alert(err.message); load(); }
+    return;
   }
   const r = e.target.closest('[data-restore]');
   if (r) {
     r.disabled = true; r.textContent = 'Restoring…';
-    try { await api('/api/apps/' + open + '/rollback', { version: Number(r.dataset.restore) }); } catch (err) { alert(err.message); }
+    try { await api('/api/apps/' + SLUG + '/rollback', { version: Number(r.dataset.restore) }); } catch (err) { alert(err.message); }
     return load();
   }
-  const b = e.target.closest('[data-act=share]'); if (!b) return;
-  const slug = b.closest('tr').dataset.slug; open = open === slug ? null : slug; load();
 });
 const outsideOwner = (email, role) => role === 'owner' && ORG && !email.trim().toLowerCase().endsWith('@' + ORG)
   && !confirm(email + ' is outside ' + ORG + '. As an owner they can deploy, share and delete data. Make them an owner?');
 document.addEventListener('submit', (e) => {
   const f = e.target.closest('[data-act=add]'); if (!f) return; e.preventDefault();
   if (outsideOwner(f.email.value, f.role.value)) return;
-  share(open, { members: [{ email: f.email.value, role: f.role.value }], invite: f.invite.checked });
+  share({ members: [{ email: f.email.value, role: f.role.value }], invite: f.invite.checked });
 });
 document.addEventListener('change', (e) => {
   const s = e.target;
   if (s.dataset.k === 'public_role' && s.value === 'editor' && !confirm("Anyone with the link will be able to change this app's data, without signing in. Continue?")) return load();
   if (s.dataset.member && outsideOwner(s.dataset.member, s.value)) return load();
-  if ('domain' in s.dataset) share(open, { signin_domain: s.value });
-  else if (s.dataset.k) share(open, { [s.dataset.k]: s.value });
-  else if (s.dataset.member) share(open, { members: [{ email: s.dataset.member, role: s.value }] });
+  if ('domain' in s.dataset) share({ signin_domain: s.value });
+  else if (s.dataset.k) share({ [s.dataset.k]: s.value });
+  else if (s.dataset.member) share({ members: [{ email: s.dataset.member, role: s.value }] });
 });
-onboarding().catch(() => {}).then(load).catch((e) => { document.getElementById('apps').innerHTML = '<div class="sh-note is-bad">' + esc(e.message) + '</div>'; });
+load();
 </script>`, user);
 }

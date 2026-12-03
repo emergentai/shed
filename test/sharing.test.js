@@ -183,8 +183,16 @@ test('an app can be deleted from the dashboard (web session) and over MCP, only 
   const done = await req('POST', base, '/login/verify', { headers: FORM, body: new URLSearchParams({ token: link.searchParams.get('token') }).toString() });
   const cookie = done.headers['set-cookie'][0].split(';')[0];
   const dash = await req('GET', base, '/', { headers: { cookie } });
-  assert.match(dash.text, /data-delete/);
-  assert.match(dash.text, /const ME = "del@studio\.test"/);
+  assert.match(dash.text, /'\/apps\/' \+ encodeURIComponent\(a\.slug\)/, 'the dashboard links each app to its settings page');
+  // Settings live on the app's own page; signed out, it sends you to sign in and back.
+  const settings = await req('GET', base, '/apps/gone-soon', { headers: { cookie } });
+  assert.equal(settings.status, 200);
+  assert.match(settings.text, /data-delete/);
+  assert.match(settings.text, /const ME = "del@studio\.test"/);
+  assert.match(settings.text, /const SLUG = "gone-soon"/);
+  const signedOut = await req('GET', base, '/apps/gone-soon');
+  assert.equal(signedOut.status, 302);
+  assert.equal(signedOut.headers.location, '/login?next=%2Fapps%2Fgone-soon');
   assert.equal((await req('DELETE', base, '/api/apps/gone-soon', { headers: { cookie } })).status, 401, 'no CSRF header, no delete');
   assert.equal((await req('DELETE', base, '/api/apps/gone-soon', { headers: { cookie, 'x-shed-csrf': '1' } })).status, 200);
   assert.equal((await req('GET', base, '/api/apps/gone-soon', { headers: auth(owner) })).status, 404);

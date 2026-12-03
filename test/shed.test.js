@@ -306,7 +306,10 @@ test('risky sharing gets a warning with the undo command', () => {
 test('every inline script on server-rendered pages parses', async () => {
   const pages = await import('../src/pages.js');
   const cfg = { proto: 'https:', baseHost: 'shed.example.com', orgDomain: 'example.com' };
+  const initial = { onboarding: { deployed: true, shared: false, plan: null }, apps: [{ slug: 'x', name: '</script><script>alert(1)</script>', url: 'https://x.shed.example.com/', role: 'owner', version: 1, updated_at: 0, members: 1 }] };
   const html = [pages.dashboard({ email: 'a@example.com' }, cfg), pages.dashboard({ email: 'a@example.com' }, { ...cfg, orgDomain: null }),
+    pages.dashboard({ email: 'a@example.com' }, cfg, initial),
+    pages.appPage({ email: 'a@example.com' }, cfg, 'my-app'), pages.appPage({ email: 'a@example.com' }, { ...cfg, orgDomain: null }, 'my-app'),
     pages.home(cfg), pages.login('/'), pages.sent('a@example.com', null), pages.message('Hi.', '/'),
     (await import('../src/docs.js')).docsPage('quickstart', null), (await import('../src/docs.js')).docsPage('sdk', null)];
   for (const h of html) {
