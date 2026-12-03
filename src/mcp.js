@@ -99,7 +99,7 @@ export async function handleMessage(msg) {
   const ok = (result) => ({ jsonrpc: '2.0', id, result });
   switch (method) {
     case 'initialize':
-      return ok({ protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'shed', version: '0.6.0' }, instructions: INSTRUCTIONS });
+      return ok({ protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'shed', version: '0.7.0' }, instructions: INSTRUCTIONS });
     case 'ping': return ok({});
     case 'tools/list': return ok({ tools: TOOLS });
     case 'tools/call':

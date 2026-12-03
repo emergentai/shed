@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS records (
   app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, collection TEXT NOT NULL, id TEXT NOT NULL,
   data TEXT NOT NULL, created_by TEXT, updated_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   PRIMARY KEY (app_slug, collection, id));
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  client_id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS oauth_codes (
+  code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS teams (
   slug TEXT PRIMARY KEY, name TEXT NOT NULL, created_by TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS team_members (
@@ -96,7 +101,7 @@ export function openStore(file) {
     deleteSession(t) { if (t) q('DELETE FROM sessions WHERE token_hash = ?').run(hash(t)); },
     purgeExpired() {
       const t = now();
-      for (const table of ['sessions', 'login_tokens', 'devices', 'app_codes']) q(`DELETE FROM ${table} WHERE expires_at < ?`).run(t);
+      for (const table of ['sessions', 'login_tokens', 'devices', 'app_codes', 'oauth_codes']) q(`DELETE FROM ${table} WHERE expires_at < ?`).run(t);
     },
     setPlan(userId, plan) { q('UPDATE users SET plan = ? WHERE id = ?').run(plan, userId); },
     hasSession(userId, kind) { return !!q('SELECT 1 FROM sessions WHERE user_id = ? AND kind = ? LIMIT 1').get(userId, kind); },
@@ -148,6 +153,46 @@ export function openStore(file) {
     },
 
     // ---- apps, versions, sharing
+    // ---- OAuth for Claude, ChatGPT and other AI apps (see oauth.js). Access and refresh tokens are
+    // sessions of kind 'mcp' and 'mcp_refresh', with the client id kept in app_slug.
+    oauthClient(id) {
+      const c = q('SELECT * FROM oauth_clients WHERE client_id = ?').get(id || '');
+      return c ? { ...c, redirect_uris: JSON.parse(c.redirect_uris) } : null;
+    },
+    saveOAuthClient(id, name, redirectUris) {
+      q('INSERT INTO oauth_clients VALUES (?, ?, ?, ?) ON CONFLICT(client_id) DO UPDATE SET name = excluded.name, redirect_uris = excluded.redirect_uris')
+        .run(id, name, JSON.stringify(redirectUris), now());
+    },
+    createOAuthCode(clientId, userId, redirectUri, challenge, scope) {
+      const c = token();
+      q('INSERT INTO oauth_codes VALUES (?, ?, ?, ?, ?, ?, ?)').run(hash(c), clientId, userId, redirectUri, challenge, scope, now() + 5 * 60e3);
+      return c;
+    },
+    consumeOAuthCode(c) {
+      const row = q('SELECT * FROM oauth_codes WHERE code_hash = ?').get(hash(c || ''));
+      if (!row) return null;
+      q('DELETE FROM oauth_codes WHERE code_hash = ?').run(row.code_hash);
+      return row.expires_at < now() ? null : row;
+    },
+    // Refresh tokens rotate: using one deletes it. Returns { user, client_id } or null.
+    consumeRefreshToken(t) {
+      const s = q("SELECT * FROM sessions WHERE token_hash = ? AND kind = 'mcp_refresh'").get(hash(t || ''));
+      if (!s) return null;
+      q('DELETE FROM sessions WHERE token_hash = ?').run(s.token_hash);
+      const user = s.expires_at < now() ? null : store.userById(s.user_id);
+      return user ? { user, client_id: s.app_slug } : null;
+    },
+    mcpClientOf(t) { return t ? q("SELECT app_slug FROM sessions WHERE token_hash = ? AND kind = 'mcp'").get(hash(t))?.app_slug || null : null; },
+    // The AI apps this person has connected: one row per client, newest first.
+    connections(userId) {
+      return q(`SELECT s.app_slug AS client_id, COALESCE(c.name, s.app_slug) AS name, c.redirect_uris, MAX(s.expires_at) AS expires_at
+        FROM sessions s LEFT JOIN oauth_clients c ON c.client_id = s.app_slug
+        WHERE s.user_id = ? AND s.kind = 'mcp_refresh' AND s.expires_at > ? GROUP BY s.app_slug ORDER BY MAX(s.expires_at) DESC`).all(userId, now());
+    },
+    disconnect(userId, clientId) {
+      return q("DELETE FROM sessions WHERE user_id = ? AND app_slug = ? AND kind IN ('mcp', 'mcp_refresh')").run(userId, clientId).changes > 0;
+    },
+
     app(slug) { return q('SELECT * FROM apps WHERE slug = ?').get(slug); },
     createApp(slug, name, ownerId) {
       const t = now();
@@ -265,6 +310,7 @@ export function openStore(file) {
       return q('DELETE FROM records WHERE app_slug = ? AND collection = ? AND id = ?').run(slug, collection, id).changes === 1;
     },
     dataBytes(slug) { return q('SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM records WHERE app_slug = ?').get(slug).n; },
+    collections(slug) { return q('SELECT collection AS name, COUNT(*) AS count FROM records WHERE app_slug = ? GROUP BY collection ORDER BY collection').all(slug); },
     countRecords(slug) { return q('SELECT COUNT(*) AS n FROM records WHERE app_slug = ?').get(slug).n; },
   };
   return store;

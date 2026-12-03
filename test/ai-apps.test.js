@@ -1,0 +1,336 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
+import { createShed } from '../src/server.js';
+import { filesFromChat, withSdk, slugFromTitle, reactPage } from '../src/wrap.js';
+import { TOOLS } from '../src/remote.js';
+
+// Shed as a connector in Claude and ChatGPT: OAuth, the hosted MCP endpoint, and paste-to-publish.
+let shed, port, dataDir;
+const HOST = 'shed.test', ORIGIN = `http://${HOST}`;
+const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
+const freePort = () => new Promise((r) => { const s = http.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
+
+before(async () => {
+  port = await freePort();
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-ai-'));
+  shed = createShed({ port, dataDir, baseUrl: ORIGIN, sendEmail: () => {}, log: () => {}, requestLog: false, freePlan: { apps: 3, deploy_mb: 5, records: 10000, data_mb: 10, versions: 5 } });
+  await shed.listen(port, '127.0.0.1');
+});
+after(async () => { await shed.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+
+function req(method, p, { body, headers = {}, host = HOST, form } = {}) {
+  return new Promise((resolve, reject) => {
+    const data = form ? new URLSearchParams(form).toString() : body === undefined ? undefined : JSON.stringify(body);
+    const type = form ? 'application/x-www-form-urlencoded' : 'application/json';
+    const r = http.request({ host: '127.0.0.1', port, method, path: p, headers: { host, ...(data ? { 'content-type': type, 'content-length': Buffer.byteLength(data) } : {}), ...headers } }, (res) => {
+      let text = '';
+      res.on('data', (c) => (text += c));
+      res.on('end', () => { let j = null; try { j = JSON.parse(text); } catch {} resolve({ status: res.statusCode, headers: res.headers, text, json: j }); });
+    });
+    r.on('error', reject);
+    if (data) r.write(data);
+    r.end();
+  });
+}
+
+const webCookie = (email) => `shed_session=${shed.store.createSession(shed.store.ensureUser(email).id, 'web')}`;
+const pkce = () => { const verifier = randomBytes(32).toString('base64url'); return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }; };
+
+async function register(redirect = CLAUDE, name = 'Claude') {
+  const r = await req('POST', '/oauth/register', { body: { client_name: name, redirect_uris: [redirect], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'] } });
+  assert.equal(r.status, 201, r.text);
+  return r.json.client_id;
+}
+
+/** The whole dance: register, approve as email, swap the code. Returns the token response. */
+async function connect(email, { redirect = CLAUDE } = {}) {
+  const clientId = await register(redirect);
+  const { verifier, challenge } = pkce();
+  const params = { response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', state: 'xyz', scope: 'shed offline_access', resource: `${ORIGIN}/mcp` };
+  const cookie = webCookie(email);
+  const page = await req('GET', '/oauth/authorize?' + new URLSearchParams(params), { headers: { cookie } });
+  assert.equal(page.status, 200);
+  const ok = await req('POST', '/oauth/authorize', { form: { ...params, decision: 'allow' }, headers: { cookie, 'sec-fetch-site': 'same-origin' } });
+  assert.equal(ok.status, 302);
+  const to = new URL(ok.headers.location);
+  assert.equal(to.origin + to.pathname, redirect);
+  const tok = await req('POST', '/oauth/token', { form: { grant_type: 'authorization_code', code: to.searchParams.get('code'), redirect_uri: redirect, client_id: clientId, code_verifier: verifier, resource: `${ORIGIN}/mcp` } });
+  assert.equal(tok.status, 200, tok.text);
+  return { ...tok.json, clientId, cookie };
+}
+
+let rpcId = 0;
+async function rpc(tokenValue, method, params) {
+  const r = await req('POST', '/mcp', { body: { jsonrpc: '2.0', id: ++rpcId, method, params }, headers: { authorization: `Bearer ${tokenValue}`, accept: 'application/json, text/event-stream' } });
+  assert.equal(r.status, 200, r.text);
+  return r.json.result;
+}
+const tool = async (t, name, args) => {
+  const r = await rpc(t, 'tools/call', { name, arguments: args });
+  return { text: r.content[0].text, isError: !!r.isError };
+};
+
+test('the MCP endpoint asks for sign-in the way Claude and ChatGPT discover OAuth', async () => {
+  const r = await req('POST', '/mcp', { body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} } });
+  assert.equal(r.status, 401);
+  assert.match(r.headers['www-authenticate'], new RegExp(`^Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource"`));
+  const prm = (await req('GET', '/.well-known/oauth-protected-resource')).json;
+  assert.equal(prm.resource, `${ORIGIN}/mcp`);
+  assert.deepEqual(prm.authorization_servers, [ORIGIN]);
+  assert.deepEqual((await req('GET', '/.well-known/oauth-protected-resource/mcp')).json, prm);
+  const as = (await req('GET', '/.well-known/oauth-authorization-server')).json;
+  assert.equal(as.issuer, ORIGIN);
+  assert.deepEqual(as.code_challenge_methods_supported, ['S256']);
+  assert.ok(as.registration_endpoint && as.client_id_metadata_document_supported && as.authorization_response_iss_parameter_supported);
+  assert.ok(as.token_endpoint_auth_methods_supported.includes('none'));
+  assert.ok(as.scopes_supported.includes('offline_access'));
+  // GET has no stream to offer.
+  assert.equal((await req('GET', '/mcp')).status, 405);
+});
+
+test('approving a connection: sign-in first, a consent page that names the app, then a code with state and iss', async () => {
+  const clientId = await register();
+  const { challenge } = pkce();
+  const params = { response_type: 'code', client_id: clientId, redirect_uri: CLAUDE, code_challenge: challenge, code_challenge_method: 'S256', state: 's1' };
+  const anon = await req('GET', '/oauth/authorize?' + new URLSearchParams(params));
+  assert.equal(anon.status, 302);
+  assert.match(anon.headers.location, /^\/login\?next=%2Foauth%2Fauthorize%3F/);
+  const cookie = webCookie('ana@acme.com');
+  const page = await req('GET', '/oauth/authorize?' + new URLSearchParams(params), { headers: { cookie } });
+  assert.match(page.text, /Let Claude use your Shed\?/);
+  assert.match(page.text, /ana@acme\.com/);
+  const no = await req('POST', '/oauth/authorize', { form: { ...params, decision: 'deny' }, headers: { cookie } });
+  const to = new URL(no.headers.location);
+  assert.equal(to.searchParams.get('error'), 'access_denied');
+  assert.equal(to.searchParams.get('state'), 's1');
+  assert.equal(to.searchParams.get('iss'), ORIGIN);
+  // Another site can't post the approval.
+  assert.equal((await req('POST', '/oauth/authorize', { form: { ...params, decision: 'allow' }, headers: { cookie, 'sec-fetch-site': 'cross-site' } })).status, 403);
+});
+
+test('a bad client or redirect is shown on Shed, never redirected to', async () => {
+  const clientId = await register();
+  const { challenge } = pkce();
+  const base = { response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256' };
+  const wrongRedirect = await req('GET', '/oauth/authorize?' + new URLSearchParams({ ...base, client_id: clientId, redirect_uri: 'https://evil.example/cb' }));
+  assert.equal(wrongRedirect.status, 400);
+  assert.equal(wrongRedirect.headers.location, undefined);
+  const unknown = await req('GET', '/oauth/authorize?' + new URLSearchParams({ ...base, client_id: 'nope', redirect_uri: CLAUDE }));
+  assert.equal(unknown.status, 400);
+  // Client ID metadata documents are only fetched from public https hosts.
+  const cimd = await req('GET', '/oauth/authorize?' + new URLSearchParams({ ...base, client_id: 'https://127.0.0.1/client.json', redirect_uri: CLAUDE }));
+  assert.equal(cimd.status, 400);
+  assert.match(cimd.text, /https on a domain name/);
+  // Registration refuses non-https redirects, except loopback.
+  assert.equal((await req('POST', '/oauth/register', { body: { redirect_uris: ['http://evil.example/cb'] } })).status, 400);
+  assert.equal((await req('POST', '/oauth/register', { body: { redirect_uris: ['http://localhost:3000/callback'] } })).status, 201);
+});
+
+test('the code needs the right PKCE verifier, works once, and refresh tokens rotate', async () => {
+  const clientId = await register();
+  const { verifier, challenge } = pkce();
+  const params = { response_type: 'code', client_id: clientId, redirect_uri: CLAUDE, code_challenge: challenge, code_challenge_method: 'S256' };
+  const cookie = webCookie('pk@acme.com');
+  const ok = await req('POST', '/oauth/authorize', { form: { ...params, decision: 'allow' }, headers: { cookie } });
+  const code = new URL(ok.headers.location).searchParams.get('code');
+  const bad = await req('POST', '/oauth/token', { form: { grant_type: 'authorization_code', code, redirect_uri: CLAUDE, client_id: clientId, code_verifier: pkce().verifier } });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.json.error, 'invalid_grant');
+  // The failed try used the code up.
+  const again = await req('POST', '/oauth/token', { form: { grant_type: 'authorization_code', code, redirect_uri: CLAUDE, client_id: clientId, code_verifier: verifier } });
+  assert.equal(again.json.error, 'invalid_grant');
+
+  const t = await connect('pk@acme.com');
+  assert.equal(t.token_type, 'Bearer');
+  assert.equal(t.expires_in, 3600);
+  const r1 = await req('POST', '/oauth/token', { form: { grant_type: 'refresh_token', refresh_token: t.refresh_token, client_id: t.clientId } });
+  assert.equal(r1.status, 200);
+  assert.notEqual(r1.json.refresh_token, t.refresh_token);
+  const reused = await req('POST', '/oauth/token', { form: { grant_type: 'refresh_token', refresh_token: t.refresh_token } });
+  assert.equal(reused.json.error, 'invalid_grant');
+  assert.match((await rpc(r1.json.access_token, 'tools/call', { name: 'my_account', arguments: {} })).content[0].text, /pk@acme\.com/);
+});
+
+test('every tool has a title and read/write hints, and read-only tools say so', async () => {
+  for (const t of TOOLS) {
+    assert.ok(t.name.length <= 64 && t.title && t.annotations, t.name);
+    assert.equal(typeof t.annotations.readOnlyHint, 'boolean', t.name);
+    assert.equal(typeof t.annotations.destructiveHint, 'boolean', t.name);
+  }
+  assert.ok(TOOLS.find((t) => t.name === 'delete_app').annotations.destructiveHint);
+  for (const n of ['list_apps', 'get_app', 'get_app_code', 'get_app_data', 'my_account']) assert.ok(TOOLS.find((t) => t.name === n).annotations.readOnlyHint, n);
+});
+
+test('from a chat: publish a page, share it, read its data, change it, undo, delete', async () => {
+  const { access_token: t } = await connect('maya@acme.com');
+  const init = await rpc(t, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-ai', version: '1' } });
+  assert.equal(init.protocolVersion, '2025-06-18');
+  assert.match(init.instructions, /never mention terminals/);
+  assert.equal((await rpc(t, 'tools/list')).tools.length, TOOLS.length);
+
+  const pub = await tool(t, 'publish_app', { title: 'Beach clean-up sign-up', html: '<!DOCTYPE html><html><head><title>x</title></head><body><h1>Sign up</h1><script>shed.db("names")</script></body></html>' });
+  assert.ok(!pub.isError, pub.text);
+  assert.match(pub.text, /Published "Beach clean-up sign-up": http:\/\/beach-clean-up-sign-up\.shed\.test\//);
+  assert.match(pub.text, /only the user can open it/);
+  // The SDK was added, since the page uses it.
+  const idx = fs.readFileSync(path.join(dataDir, 'apps', 'beach-clean-up-sign-up', 'v1', 'index.html'), 'utf8');
+  assert.match(idx, /<head><script src="\/_shed\/sdk.js"><\/script>/);
+
+  // Same title again makes a second app; it never overwrites the first.
+  const dup = await tool(t, 'publish_app', { title: 'Beach clean-up sign-up', html: '<p>two</p>' });
+  assert.match(dup.text, /beach-clean-up-sign-up-2\.shed\.test/);
+
+  const share = await tool(t, 'share_app', { app: 'beach-clean-up-sign-up', add: [{ email: 'sam@acme.com', can: 'edit' }], anyone_with_link: 'view' });
+  assert.ok(!share.isError, share.text);
+  assert.match(share.text, /sam@acme\.com \(can edit\)/);
+  assert.match(share.text, /anyone with the link can view/);
+  assert.match(share.text, /Invite emails sent to sam@acme\.com|Couldn't email sam@acme\.com/);
+  const app = shed.store.app('beach-clean-up-sign-up');
+  assert.equal(app.public_role, 'viewer');
+
+  shed.store.putRecord('beach-clean-up-sign-up', 'names', 'a1', { name: 'Sam', day: 'Saturday' }, 'sam@acme.com');
+  const data = await tool(t, 'get_app_data', { app: 'beach-clean-up-sign-up' });
+  assert.match(data.text, /Collection "names": 1 record/);
+  assert.match(data.text, /"name":"Sam".*"by":"sam@acme\.com"/);
+
+  const code = await tool(t, 'get_app_code', { app: 'beach-clean-up-sign-up' });
+  assert.match(code.text, /--- index\.html ---[\s\S]*<h1>Sign up<\/h1>/);
+  const upd = await tool(t, 'publish_app', { app: 'beach-clean-up-sign-up', title: 'Beach clean-up sign-up', html: '<h1>Sign up v2</h1>' });
+  assert.match(upd.text, /Updated [\s\S]* version 2/);
+  const back = await tool(t, 'restore_version', { app: 'beach-clean-up-sign-up', version: 1 });
+  assert.match(back.text, /back to version 1/);
+  assert.equal(shed.store.app('beach-clean-up-sign-up').current_version, 1);
+
+  const info = await tool(t, 'get_app', { app: 'beach-clean-up-sign-up' });
+  assert.match(info.text, /v2 .*v1 .*\(live\)/);
+  assert.match((await tool(t, 'list_apps', {})).text, /beach-clean-up-sign-up-2/);
+
+  const noConfirm = await tool(t, 'delete_app', { app: 'beach-clean-up-sign-up-2', confirm: 'yes' });
+  assert.ok(noConfirm.isError);
+  const del = await tool(t, 'delete_app', { app: 'beach-clean-up-sign-up-2', confirm: 'beach-clean-up-sign-up-2' });
+  assert.match(del.text, /Deleted beach-clean-up-sign-up-2/);
+  assert.equal(shed.store.app('beach-clean-up-sign-up-2'), undefined);
+});
+
+test('a React component (a Claude artifact) publishes as a page, and comes back as the component', async () => {
+  const { access_token: t } = await connect('rex@acme.com');
+  const jsx = "import { useState } from 'react';\nimport { Heart } from 'lucide-react';\nexport default function Counter() { const [n, setN] = useState(0); return <button className=\"p-4\" onClick={() => setN(n + 1)}><Heart /> {n} </button>; }\n// </script> stays inside";
+  const pub = await tool(t, 'publish_app', { title: 'Kudos counter', react: jsx });
+  assert.ok(!pub.isError, pub.text);
+  const idx = fs.readFileSync(path.join(dataDir, 'apps', 'kudos-counter', 'v1', 'index.html'), 'utf8');
+  assert.match(idx, /<script type="importmap">/);
+  assert.match(idx, /cdn\.tailwindcss\.com/);
+  assert.ok(!idx.includes('// </script> stays'), 'the component cannot close the script tag');
+  const code = await tool(t, 'get_app_code', { app: 'kudos-counter' });
+  assert.match(code.text, /published from a React component/);
+  assert.ok(code.text.includes(jsx));
+  const shadcn = await tool(t, 'publish_app', { title: 'Card', react: "import { Card } from '@/components/ui/card';\nexport default () => <Card/>;" });
+  assert.ok(shadcn.isError);
+  assert.match(shadcn.text, /@\/components\/ui\/card/);
+});
+
+test('a connector can only reach apps its person can, and owners-only actions stay with owners', async () => {
+  const { access_token: owner } = await connect('olga@acme.com');
+  await tool(owner, 'publish_app', { title: 'Olga budget', html: '<p>secret</p>' });
+  const { access_token: other } = await connect('ivan@acme.com');
+  const peek = await tool(other, 'get_app_code', { app: 'olga-budget' });
+  assert.ok(peek.isError);
+  assert.match(peek.text, /no app called "olga-budget"/);
+  const take = await tool(other, 'publish_app', { app: 'olga-budget', title: 'mine', html: '<p>x</p>' });
+  assert.ok(take.isError);
+  await tool(owner, 'share_app', { app: 'olga-budget', add: [{ email: 'ivan@acme.com', can: 'view' }], invite: false });
+  assert.ok(!(await tool(other, 'get_app', { app: 'olga-budget' })).isError);
+  const edit = await tool(other, 'publish_app', { app: 'olga-budget', title: 'x', html: '<p>x</p>' });
+  assert.match(edit.text, /Only an owner/);
+});
+
+test('disconnecting from /connect stops the connector at once', async () => {
+  const c = await connect('dee@acme.com');
+  const list = await req('GET', '/api/connections', { headers: { cookie: c.cookie, 'x-shed-csrf': '1' } });
+  assert.equal(list.json.connections.length, 1);
+  assert.equal(list.json.connections[0].name, 'Claude');
+  const page = await req('GET', '/connect', { headers: { cookie: c.cookie } });
+  assert.match(page.text, /data-disconnect=/);
+  const del = await req('DELETE', '/api/connections/' + encodeURIComponent(c.clientId), { headers: { cookie: c.cookie, 'x-shed-csrf': '1' } });
+  assert.equal(del.status, 200);
+  const r = await req('POST', '/mcp', { body: { jsonrpc: '2.0', id: 1, method: 'tools/list' }, headers: { authorization: `Bearer ${c.access_token}` } });
+  assert.equal(r.status, 401);
+  assert.match(r.headers['www-authenticate'], /error="invalid_token"/);
+  const refresh = await req('POST', '/oauth/token', { form: { grant_type: 'refresh_token', refresh_token: c.refresh_token } });
+  assert.equal(refresh.json.error, 'invalid_grant');
+});
+
+test('paste it in: publish from the browser, then share', async () => {
+  const cookie = webCookie('pat@gmail.com');
+  assert.equal((await req('GET', '/new')).status, 302);
+  assert.match((await req('GET', '/new', { headers: { cookie } })).text, /Put what the chat made online/);
+  const r = await req('POST', '/api/publish', { body: { title: 'Pat’s Quiz!', html: '<h1>Quiz</h1>' }, headers: { cookie, 'x-shed-csrf': '1' } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.slug, 'pat-s-quiz');
+  // No CSRF header, no publish.
+  assert.equal((await req('POST', '/api/publish', { body: { title: 'x', html: '<p>x</p>' }, headers: { cookie } })).status, 401);
+  // Free plan limits apply the same way.
+  for (const n of ['b', 'c']) await req('POST', '/api/publish', { body: { title: n, html: '<p>x</p>' }, headers: { cookie, 'x-shed-csrf': '1' } });
+  const over = await req('POST', '/api/publish', { body: { title: 'd', html: '<p>x</p>' }, headers: { cookie, 'x-shed-csrf': '1' } });
+  assert.equal(over.status, 402);
+});
+
+test('onboarding pages point people in chats at the connector', async () => {
+  assert.match((await req('GET', '/connect')).text, /http:\/\/shed\.test\/mcp/);
+  assert.match((await req('GET', '/')).text, /Made something in Claude or ChatGPT\?/);
+  assert.match((await req('GET', '/start')).text, /Connect Claude or ChatGPT/);
+  const dash = await req('GET', '/', { headers: { cookie: webCookie('new@acme.com') } });
+  assert.match(dash.text, /Connect Claude or ChatGPT/);
+  assert.match((await req('GET', '/docs/ai-apps')).text, /Add custom connector/);
+  assert.equal((await req('GET', '/_shed/storage.js', { host: 'any.shed.test' })).status, 200);
+});
+
+test('chat content becomes files: pages get the SDK when they need it, fragments get a page', () => {
+  assert.equal(withSdk('<html><head></head><body>hi</body></html>'), '<html><head></head><body>hi</body></html>');
+  assert.match(withSdk('<html><head></head><body><script>window.storage.get("k", true)</script></body></html>'), /<head><script src="\/_shed\/sdk.js"><\/script><script src="\/_shed\/storage.js"><\/script>/);
+  const [f] = filesFromChat({ html: '<h1>Hello</h1>', title: 'Hi <there>' });
+  const page = Buffer.from(f.data, 'base64').toString();
+  assert.match(page, /^<!DOCTYPE html>/);
+  assert.match(page, /<title>Hi &lt;there&gt;<\/title>/);
+  assert.throws(() => filesFromChat({ html: '<p>', react: 'x' }), /not both/);
+  assert.throws(() => filesFromChat({}), /Nothing to publish/);
+  assert.equal(slugFromTitle('Team Lunch Poll!'), 'team-lunch-poll');
+  assert.equal(slugFromTitle('Café crème'), 'cafe-creme');
+  assert.equal(slugFromTitle('!!!'), 'my-app');
+  assert.match(reactPage('export default () => null', 'T'), /id="shed-source">"export default/);
+});
+
+test('signing in from the connect window: it waits while the email link is opened in another tab', async () => {
+  const next = '/oauth/authorize?client_id=x&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback';
+  const page = await req('GET', '/login?next=' + encodeURIComponent(next));
+  assert.match(page.text, /Sign in to connect your AI app\./);
+  let link;
+  shed.cfg.sendEmail = ({ link: l }) => { link = l; };
+  const sent = await req('POST', '/login', { form: { email: 'wait@acme.com', next } });
+  assert.match(sent.text, /Keep this window open/);
+  assert.match(sent.text, /\/login\/status/);
+  assert.deepEqual((await req('GET', '/login/status')).json, { signed_in: false });
+  const t = new URL(link).searchParams.get('token');
+  const v = await req('POST', '/login/verify', { form: { token: t, next } });
+  assert.equal(v.status, 200);
+  assert.match(v.text, /Go back to the Shed window/);
+  const cookie = v.headers['set-cookie'][0].split(';')[0];
+  assert.deepEqual((await req('GET', '/login/status', { headers: { cookie } })).json, { signed_in: true });
+});
+
+test('a client can call itself Claude, but only Claude\'s own address is shown as Claude', async () => {
+  const { clientLabel } = await import('../src/oauth.js');
+  assert.equal(clientLabel({ name: 'Claude' }, CLAUDE), 'Claude');
+  assert.equal(clientLabel({ name: 'whatever' }, 'https://chatgpt.com/connector_platform_oauth_redirect'), 'ChatGPT');
+  assert.equal(clientLabel({ name: 'Claude' }, 'https://evil.example/cb'), 'evil.example');
+  assert.equal(clientLabel({ name: 'Notes bot' }, 'https://notes.example/cb'), 'Notes bot (notes.example)');
+  assert.equal(clientLabel({ name: 'Claude Code' }, 'http://localhost:4545/callback'), 'Claude Code on this computer');
+  const id = await register('https://evil.example/cb', 'Claude');
+  const page = await req('GET', '/oauth/authorize?' + new URLSearchParams({ response_type: 'code', client_id: id, redirect_uri: 'https://evil.example/cb', code_challenge: pkce().challenge, code_challenge_method: 'S256' }), { headers: { cookie: webCookie('phish@acme.com') } });
+  assert.match(page.text, /Let evil\.example use your Shed\?/);
+});

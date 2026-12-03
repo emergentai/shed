@@ -97,7 +97,7 @@ ${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${
 </div></header>
 <main id="main" class="sh-frame page${opts.wide ? ' is-wide' : ''}">${body}</main>${opts.after || ''}
 <footer class="sh-foot"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
-<span class="sh-label">Shed 0.6 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
+<span class="sh-label">Shed 0.7 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
 <script>
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
   navigator.clipboard.writeText(b.parentElement.dataset.text).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1400); });
@@ -117,15 +117,17 @@ export const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 
 export { home } from './home.js';
 export { start, pricing } from './onboard.js';
+export { connect, newApp } from './connect.js';
 export { teamPage, teamHome } from './teams.js';
 import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
 import { DEFAULT_SERVER } from './client.js';
 
 export function login(next, { email = '', error = '', appName = '', google = false } = {}) {
-  return layout(appName ? `Sign in to open ${appName}` : 'Sign in', `
+  const connecting = String(next).startsWith('/oauth/authorize');
+  return layout(appName ? `Sign in to open ${appName}` : connecting ? 'Sign in to connect' : 'Sign in', `
 <div class="narrow">
-  <h1 class="h-msg">${appName ? `Sign in to open ${esc(appName)}.` : 'Sign in.'}</h1>
-  <p class="lead">${appName ? 'If it was shared with you, use that address. ' : ''}No password. We email you a link that works once, for fifteen minutes.</p>
+  <h1 class="h-msg">${appName ? `Sign in to open ${esc(appName)}.` : connecting ? 'Sign in to connect your AI app.' : 'Sign in.'}</h1>
+  <p class="lead">${appName ? 'If it was shared with you, use that address. ' : connecting ? 'New to Shed? This makes your free account. Keep this window open: when you click the link in the email, it carries on here. ' : ''}No password. We email you a link that works once, for fifteen minutes.</p>
   <form method="post" action="/login" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}">
     ${error ? `<p class="form-error" id="login-error" role="alert">${esc(error)}</p>` : ''}
     <label>Work email<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
@@ -138,14 +140,32 @@ export function login(next, { email = '', error = '', appName = '', google = fal
 
 const GOOGLE_G = `<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>`;
 
-export function sent(email, devLink, appName = '') {
+export function sent(email, devLink, appName = '', next = '/') {
+  // Connecting Claude or ChatGPT happens in a small window. The email link opens elsewhere, so this
+  // window waits for the sign-in (same browser, same cookie) and carries on by itself.
+  const waiting = String(next).startsWith('/oauth/authorize');
   return layout('Check your email', `
 <div class="narrow">
   <h1 class="h-msg">Check your inbox.</h1>
   <p class="lead">A sign-in link is on its way to <b>${esc(email)}</b>. It expires in fifteen minutes.${appName ? ` It takes you straight to <b>${esc(appName)}</b>.` : ''}</p>
+  ${waiting ? '<p class="sh-note" style="margin:0 0 18px"><b>Keep this window open.</b> Click the link in the email, in this same browser, and this window carries on by itself.</p>' : ''}
   <p class="sh-mute">Nothing after a minute? Look in spam, or <a href="/login">send another</a>.</p>
   ${devLink ? `<div class="sh-note" style="margin-top:24px"><span class="sh-tape is-signal">Dev mode</span><p style="margin:10px 0 6px">Email isn't configured on this server, so here is the link:</p><a href="${esc(devLink)}" style="word-break:break-all">${esc(devLink)}</a></div>` : ''}
-</div>`, null, { signingIn: true });
+</div>${waiting ? `<script>
+const next = ${JSON.stringify(next).replace(/</g, '\\u003c')};
+const tick = () => fetch('/login/status', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j.signed_in) location.replace(next); else setTimeout(tick, 2000); }, () => setTimeout(tick, 4000));
+setTimeout(tick, 2000);
+</script>` : ''}`, null, { signingIn: true });
+}
+
+// The email link, opened in another tab while Claude or ChatGPT's sign-in window waits.
+export function connectSignedIn(user, next) {
+  return layout('Signed in', `
+<div class="narrow">
+  <h1 class="h-msg">You're signed in.</h1>
+  <p class="lead">Go back to the Shed window that Claude or ChatGPT opened: it carries on by itself. You can close this tab.</p>
+  <p class="sh-mute">No Shed window any more? <a href="${esc(next)}">Continue here</a>.</p>
+</div>`, user, { signingIn: true });
 }
 
 export function confirm(token, next, row, code = null, appName = '') {
@@ -207,6 +227,7 @@ const OB_CSS = `
 .ob > li.is-done > b { text-decoration: line-through; text-decoration-color: var(--mute) }
 .ob > li.is-done > :not(b) { display: none }
 .ob > li.is-done[data-step=signin] > span { display: block }
+.ob-acts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px }
 `;
 
 // Client helpers shared by the dashboard and an app's settings page.
@@ -246,12 +267,14 @@ function access(a) {
 // initial: { onboarding, apps } from the server, so the first paint is the finished page.
 export function dashboard(user, cfg, initial = null) {
   return layout('Your apps', `<style>${PROMPT_CSS}${OB_CSS}</style>
-<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div></div>
+<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div><div class="head-acts" style="display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-quiet is-small" href="/connect">Claude &amp; ChatGPT</a><a class="sh-btn is-small" href="/new">Paste it in</a></div></div>
 <div id="onboard" hidden>
   <div class="ob-head"><h2>Get your first app live</h2><span class="sh-label" id="ob-count"></span></div>
   <ol class="ob">
     <li class="is-done" data-step="signin"><b>Sign in</b><span>Done. You're ${esc(user.email)}.</span></li>
-    <li data-step="deployed"><b>Deploy something</b><span>Paste this into your coding agent, in the project you want online:</span>
+    <li data-step="deployed"><b>Put something online</b><span><b>Made it in Claude or ChatGPT?</b> Connect Shed to your chat once, then say “put this on Shed”. Or paste the code in.</span>
+      <span class="ob-acts"><a class="sh-btn is-small" href="/connect">Connect Claude or ChatGPT</a><a class="sh-btn is-quiet is-small" href="/new">Paste it in</a><span class="sh-mute" data-connected hidden>✓ Your chat is connected: ask it to “put this on Shed”.</span></span>
+      <span style="margin-top:14px"><b>Using a coding agent?</b> Paste this into it, in the project you want online:</span>
       ${promptBox(agentPrompt(cfg))}
       <span class="sh-mute">Or in a terminal: <code>npx shedcloud deploy ./folder</code> (any folder with an <code>index.html</code>), or <code>npx shedcloud init my-app</code> for a working starter.</span></li>
     <li data-step="shared"><b>Share it</b><span>Click <b>Manage</b> next to the app below, or tell your agent who should have it. People you add sign in with their email; viewers are free.</span></li>
@@ -260,6 +283,10 @@ export function dashboard(user, cfg, initial = null) {
 <div id="teams"></div>
 <div id="apps"><p class="sh-mute">Loading…</p></div>
 
+<section class="section split">
+  <div><h2>From Claude or ChatGPT</h2><p class="sh-mute" style="margin-top:10px">Connect Shed to your chat once, then say “put this on Shed”. It can share, update and read your apps for you, too.</p></div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><a class="sh-btn" href="/connect">Connect Claude or ChatGPT</a><a class="sh-btn is-quiet" href="/new">Paste it in</a></div>
+</section>
 <section class="section split">
   <div><h2>Deploy a folder</h2><p class="sh-mute" style="margin-top:10px">Any folder with an <code>index.html</code>. Run it again to publish a new version.</p></div>
   ${cmd([...(server(cfg) === DEFAULT_SERVER ? [] : ['npx shedcloud login --server ' + server(cfg)]), 'npx shedcloud deploy ./my-tool', '# give your agent deploy and share tools:', 'claude mcp add shed -- npx -y shedcloud@latest mcp'])}
@@ -273,6 +300,7 @@ function onboarding(o) {
   const done = { signin: true, deployed: o.deployed, shared: o.shared };
   box.hidden = o.deployed && o.shared;
   box.querySelectorAll('[data-step]').forEach((li) => li.classList.toggle('is-done', !!done[li.dataset.step]));
+  box.querySelector('[data-connected]').hidden = !o.connected;
   const n = Object.values(done).filter(Boolean).length;
   document.getElementById('ob-count').textContent = n + ' of 3 done';
 }
@@ -395,7 +423,8 @@ async function load() {
   el.innerHTML = head +
     section('People', 'They sign in with the email you add here. Viewers are free.', people) +
     section('General access', 'On top of the people above. Right now: <b>' + esc(access(a)) + '</b>.', general) +
-    section('Versions', 'Every deploy is a new version. Restoring changes the code people see; data stays as it is.', versions) +
+    section('Versions', 'Every deploy is a new version. Restoring changes the code people see; data stays as it is.', versions +
+      '<p style="margin-top:14px"><a class="sh-btn is-quiet is-small" href="/new?app=' + encodeURIComponent(SLUG) + '">Paste a new version</a> <span class="sh-mute" style="font-size:14px">or ask Claude or ChatGPT to change it, if it’s <a href="/connect">connected</a>.</span></p>') +
     (a.owner === ME ? section('Delete app', 'Removes the app, its ' + plural(a.versions.length, 'version') + ' and ' + plural(a.records, 'record') + ' for good, and frees its name. There is no undo.',
       '<button class="is-quiet is-danger" data-delete>Delete ' + esc(a.name) + '…</button>', 'is-danger') : '');
 }
