@@ -43,7 +43,7 @@ async function callTool(name, a) {
   switch (name) {
     case 'shed_deploy': {
       const r = await deployDir(a.folder, { name: a.name });
-      return `Deployed ${r.slug} v${r.version}: ${r.url}\nAccess: ${access(r)}.${r.version === 1 ? ' Only the user can open it so far. Give them the link, and offer to share it: shed_share with people (viewer, or editor to change data), signin_role "editor" for a team whose emails you don't have, or public_role "viewer" for anyone with the link.' : ' Same address, new version; data is unchanged.'}`;
+      return `Deployed ${r.slug} v${r.version}: ${r.url}\nAccess: ${access(r)}.${r.version === 1 ? ' Only the user can open it so far. Give them the link, and offer to share it: shed_share with people (viewer, or editor to change data), signin_role "editor" for a team whose emails you do not have, or public_role "viewer" for anyone with the link.' : ' Same address, new version; data is unchanged.'}`;
     }
     case 'shed_share': {
       const members = [...(a.add || []).map((m) => ({ email: m.email, role: m.role || 'viewer' })), ...(a.remove || []).map((email) => ({ email, role: 'none' }))];
