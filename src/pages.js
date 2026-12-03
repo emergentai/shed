@@ -82,7 +82,7 @@ export function layout(title, body, user, opts = {}) {
 <link rel="preload" href="/_shed/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/_shed/kit.css"><style>${PAGE_CSS}</style></head><body>
 <header class="sh-top"><div class="sh-frame"><a class="sh-mark" href="${esc(opts.home || '/')}">${MARK}shed</a>
-${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</nav>` : ''}${opts.home ? '' : user ? `<div class="who"><span class="sh-mono sh-mute">${esc(user.email)}</span><form method="post" action="/logout"><button class="is-quiet is-small">Sign out</button></form></div>`
+${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</nav>` : ''}${opts.home || opts.signingIn ? '' : user ? `<div class="who"><span class="sh-mono sh-mute">${esc(user.email)}</span><form method="post" action="/logout"><button class="is-quiet is-small">Sign out</button></form></div>`
     : '<a class="sh-btn is-quiet is-small" href="/login" style="padding:8px 12px;font-size:14px">Sign in</a>'}
 </div></header>
 <main class="sh-frame page">${body}</main>${opts.after || ''}
@@ -117,7 +117,7 @@ export function login(next, { email = '', error = '', appName = '' } = {}) {
     <label>Work email<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
     <div><button>Email me a link</button></div>
   </form>
-</div>`);
+</div>`, null, { signingIn: true });
 }
 
 export function sent(email, devLink, appName = '') {
@@ -127,7 +127,7 @@ export function sent(email, devLink, appName = '') {
   <p class="lead">A sign-in link is on its way to <b>${esc(email)}</b>. It expires in fifteen minutes.${appName ? ` It takes you straight to <b>${esc(appName)}</b>.` : ''}</p>
   <p class="sh-mute">Nothing after a minute? Look in spam, or <a href="/login">send another</a>.</p>
   ${devLink ? `<div class="sh-note" style="margin-top:24px"><span class="sh-tape is-signal">Dev mode</span><p style="margin:10px 0 6px">Email isn't configured on this server, so here is the link:</p><a href="${esc(devLink)}" style="word-break:break-all">${esc(devLink)}</a></div>` : ''}
-</div>`);
+</div>`, null, { signingIn: true });
 }
 
 export function confirm(token, next, row, code = null) {
@@ -135,13 +135,15 @@ export function confirm(token, next, row, code = null) {
   return layout('Confirm sign-in', `
 <div class="narrow">
   <h1 class="h-msg">${device ? 'Approve this terminal?' : 'One more click.'}</h1>
-  <p class="lead">${device ? `A terminal asked to sign in as <b>${esc(row.email)}</b>. Approve it only if you just ran <code>shed login</code> yourself and your terminal shows this code:` : `Continue as <b>${esc(row.email)}</b>.`}</p>
+  <p class="lead">${device ? `A terminal asked to sign in as <b>${esc(row.email)}</b>. Approve it only if you just ran <code>shed login</code> yourself and your terminal shows this code:` : `You are signing in to Shed as <b>${esc(row.email)}</b>.`}</p>
   ${code ? `<p class="device-code sh-mono" aria-label="Code ${esc(code.split('').join(' '))}">${esc(code)}</p><p class="sh-mute" style="font-size:14px">Different code, or you didn't run it? Choose Not me.</p>` : ''}
   <form method="post" action="/login/verify" style="margin-top:28px"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="next" value="${esc(next)}">
-    <div class="row"><button>${device ? 'Approve terminal' : 'Sign in'}</button>${device ? '<a class="sh-btn is-quiet" href="/">Not me</a>' : ''}</div>
+    <div class="row">${device
+      ? '<button>Approve terminal</button><a class="sh-btn is-quiet" href="/">Not me</a>'
+      : `<button autofocus>Continue as ${esc(row.email)}</button><a class="sh-btn is-quiet" href="/login">Not you?</a>`}</div>
   </form>
   <p class="sh-mute" style="font-size:14px;margin-top:18px">This step stops mail scanners from using your link before you do.</p>
-</div>`);
+</div>`, null, { signingIn: true });
 }
 
 export function message(text, link, opts = {}) {

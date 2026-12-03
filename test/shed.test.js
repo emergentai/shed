@@ -45,7 +45,7 @@ async function webLogin(email) {
   const link = lastLink(email);
   const page = await req('GET', base, link.pathname + link.search);
   assert.equal(page.status, 200);
-  assert.match(page.text, /Sign in/);
+  assert.match(page.text, /<button autofocus>Continue as /);
   const res = await req('POST', base, '/login/verify', { headers: FORM, body: form({ token: link.searchParams.get('token'), next: '/' }) });
   assert.equal(res.status, 302);
   return cookieOf(res, 'shed_session');
