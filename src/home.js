@@ -215,7 +215,7 @@ export function home(cfg) {
   <div class="hero-grid">
     <div>
       <p class="lead">Your team builds tools with agents every week. Shed is where they live: one command gives a folder an address, sign-in, a database and a share button.</p>
-      <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a href="#demos">See the demos</a><a href="${REPO}">View on GitHub</a></div>
+      <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/connect">I use Claude or ChatGPT</a><a href="#demos">See the demos</a></div>
       <p class="note">Free plan, no card · Works with any agent · Open source</p>
       <a class="chat-cta" href="/connect"><span class="sh-tape is-signal">New</span> Made something in Claude or ChatGPT? Give it a link →</a>
     </div>

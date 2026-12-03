@@ -105,7 +105,8 @@ function consentPage(user, client, params, cfg) {
 <ul>
   <li>Put pages and apps online for you, and update them when you ask</li>
   <li>Share them with the people you name, and change who can open them</li>
-  <li>See your apps, and what people have entered in them, so it can answer questions about them</li>
+  <li>See your apps, and what people have entered in them (with who entered it, unless an app collects answers anonymously), so it can answer questions</li>
+  <li>Remove entries and delete apps, but only when you ask it to</li>
   <li class="no">It can't see your email inbox, your password, or apps nobody shared with you</li>
 </ul>
 <form method="post" action="/oauth/authorize" class="acts">${hidden}

@@ -269,7 +269,7 @@ test('"author" rule: editors add, but change and delete only their own records',
   assert.deepEqual(me.app.rules, { posts: 'author' });
   const badRule = await req('POST', base, '/api/apps/votes/deploy', { headers: auth(owner), body: { files: files({ 'index.html': 'x' }), rules: { posts: 'admin' } } });
   assert.equal(badRule.status, 400);
-  assert.match(badRule.json().error, /the only rule is "author"/);
+  assert.match(badRule.json().error, /Rules are "author"/);
   const keep = await req('POST', base, '/api/apps/votes/deploy', { headers: auth(owner), body: { files: files({ 'index.html': 'y' }) } });
   assert.deepEqual(keep.json().rules, { posts: 'author' }, 'a deploy without rules keeps the existing ones');
 });

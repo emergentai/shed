@@ -195,7 +195,7 @@ test('from a chat: publish a page, share it, read its data, change it, undo, del
 
   shed.store.putRecord('beach-clean-up-sign-up', 'names', 'a1', { name: 'Sam', day: 'Saturday' }, 'sam@acme.com');
   const data = await tool(t, 'get_app_data', { app: 'beach-clean-up-sign-up' });
-  assert.match(data.text, /Collection "names": 1 record/);
+  assert.match(data.text, /Collection "names": 1 entry/);
   assert.match(data.text, /"name":"Sam".*"by":"sam@acme\.com"/);
 
   const code = await tool(t, 'get_app_code', { app: 'beach-clean-up-sign-up' });
@@ -333,4 +333,74 @@ test('a client can call itself Claude, but only Claude\'s own address is shown a
   const id = await register('https://evil.example/cb', 'Claude');
   const page = await req('GET', '/oauth/authorize?' + new URLSearchParams({ response_type: 'code', client_id: id, redirect_uri: 'https://evil.example/cb', code_challenge: pkce().challenge, code_challenge_method: 'S256' }), { headers: { cookie: webCookie('phish@acme.com') } });
   assert.match(page.text, /Let evil\.example use your Shed\?/);
+});
+
+test('privacy: private entries are each person\'s own, anonymous ones only the owner\'s and without names', async () => {
+  const { access_token: t } = await connect('hr@bramble.test');
+  const pub = await tool(t, 'publish_app', { title: 'Pulse', html: '<script>shed.db("answers")</script>', privacy: { answers: 'anonymous', signups: 'private' } });
+  assert.match(pub.text, /"answers" is anonymous/);
+  await tool(t, 'share_app', { app: 'pulse', add: [{ email: 'kim@bramble.test', can: 'edit' }, { email: 'raj@bramble.test', can: 'edit' }], invite: false });
+  const appCookie = (email) => `shed_app=${shed.store.createSession(shed.store.ensureUser(email).id, 'app', 'pulse')}`;
+  const as = (email, method, p, body) => req(method, '/_shed/db/' + p, { host: 'pulse.shed.test', body, headers: { cookie: appCookie(email), 'x-shed': '1' } });
+  assert.equal((await as('kim@bramble.test', 'POST', 'answers', { score: 4 })).status, 201);
+  assert.equal((await as('raj@bramble.test', 'POST', 'answers', { score: 2, text: 'deadlines' })).status, 201);
+  assert.equal((await as('kim@bramble.test', 'POST', 'signups', { slot: 'am' })).status, 201);
+  assert.equal((await as('raj@bramble.test', 'POST', 'signups', { slot: 'pm' })).status, 201);
+  // Colleagues: no anonymous answers at all, and only their own sign-up.
+  assert.deepEqual((await as('kim@bramble.test', 'GET', 'answers')).json.records, []);
+  const kimSignups = (await as('kim@bramble.test', 'GET', 'signups')).json.records;
+  assert.deepEqual(kimSignups.map((r) => r.slot), ['am']);
+  const rajId = (await as('raj@bramble.test', 'GET', 'signups')).json.records[0].id;
+  assert.equal((await as('kim@bramble.test', 'GET', 'signups/' + rajId)).status, 404);
+  assert.equal((await as('kim@bramble.test', 'PUT', 'signups/' + rajId, { slot: 'hijack' })).status, 403);
+  // The owner sees everything; anonymous answers carry no email anywhere.
+  const owner = await tool(t, 'get_app_data', { app: 'pulse' });
+  assert.match(owner.text, /"score":2/);
+  assert.doesNotMatch(owner.text, /"by":"(kim|raj)@bramble\.test".*"score"/);
+  assert.equal(shed.store.db.prepare("SELECT COUNT(*) AS n FROM records WHERE app_slug = 'pulse' AND collection = 'answers' AND created_by IS NOT NULL").get().n, 0);
+  // And a colleague's own connector can't read past the rules either.
+  const { access_token: kim } = await connect('kim@bramble.test');
+  const kd = await tool(kim, 'get_app_data', { app: 'pulse' });
+  assert.doesNotMatch(kd.text, /deadlines|"pm"/);
+  assert.match(kd.text, /visible only to the app's owner/);
+});
+
+test('owners remove one entry, from the settings page or from a chat', async () => {
+  const c = await connect('rosa@maple.test');
+  await tool(c.access_token, 'publish_app', { title: 'Bake sale', html: '<p>x</p>' });
+  shed.store.putRecord('bake-sale', 'slots', 's1', { name: 'Dan' }, null);
+  shed.store.putRecord('bake-sale', 'slots', 's2', { name: 'Dan' }, null);
+  const list = await req('GET', '/api/apps/bake-sale/entries', { headers: { cookie: c.cookie, 'x-shed-csrf': '1' } });
+  assert.equal(list.json.collections[0].count, 2);
+  assert.equal((await req('DELETE', '/api/apps/bake-sale/entries/slots/s1', { headers: { cookie: c.cookie, 'x-shed-csrf': '1' } })).status, 200);
+  const r = await tool(c.access_token, 'remove_entries', { app: 'bake-sale', collection: 'slots', ids: ['s2', 'nope'] });
+  assert.match(r.text, /Removed 1 entry .*Not found: nope/);
+  assert.equal(shed.store.countRecords('bake-sale'), 0);
+  // Someone else can't.
+  const other = webCookie('dan@maple.test');
+  assert.equal((await req('DELETE', '/api/apps/bake-sale/entries/slots/s1', { headers: { cookie: other, 'x-shed-csrf': '1' } })).status, 404);
+});
+
+test('the sign-in email has a code to type into the waiting window', async () => {
+  let mail;
+  shed.cfg.sendEmail = (m) => { mail = m; };
+  const next = '/oauth/authorize?client_id=x';
+  const sent = await req('POST', '/login', { form: { email: 'theo@walkers.test', next } });
+  assert.match(sent.text, /Code from the email/);
+  assert.match(mail.subject, /^Sign in to Shed: \d{3} \d{3}$/);
+  assert.match(mail.text, /Or type this code/);
+  const bad = await req('POST', '/login/code', { form: { email: 'theo@walkers.test', code: '000000' === mail.code ? '111111' : '000000', next } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.text, /didn&#39;t work/);
+  const ok = await req('POST', '/login/code', { form: { email: 'theo@walkers.test', code: mail.code.slice(0, 3) + ' ' + mail.code.slice(3), next } });
+  assert.equal(ok.status, 302);
+  assert.equal(ok.headers.location, next);
+  assert.match(ok.headers['set-cookie'][0], /^shed_session=/);
+  // Used once.
+  assert.equal((await req('POST', '/login/code', { form: { email: 'theo@walkers.test', code: mail.code, next } })).status, 400);
+});
+
+test('a page that saves in the browser can share what it saves', () => {
+  const [f] = filesFromChat({ html: '<html><head></head><body><script>localStorage.setItem("a","b")</script></body></html>', shareSaved: true });
+  assert.match(Buffer.from(f.data, 'base64').toString(), /<head><script src="\/_shed\/sdk.js"><\/script><script src="\/_shed\/shared-storage.js"><\/script>/);
 });

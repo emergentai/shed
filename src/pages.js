@@ -82,7 +82,8 @@ button.is-danger.is-quiet:hover { background: var(--stop); color: #fff }
 .people .sh-mono { overflow: hidden; text-overflow: ellipsis }
 .people select { padding: 6px 28px 6px 8px; font-size: 14px }
 .add { display: grid; grid-template-columns: 1fr auto auto; gap: 8px }
-@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 50% } .apps col.c-you { width: 24% } .apps col.c-act { width: 26% } .apps th:first-child, .apps td:first-child { padding-left: 12px } .apps th:last-child, .apps td:last-child { padding-right: 12px } }
+@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps .name, .apps .addr { white-space: normal; overflow-wrap: anywhere } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 50% } .apps col.c-you { width: 24% } .apps col.c-act { width: 26% } .apps th:first-child, .apps td:first-child { padding-left: 12px } .apps th:last-child, .apps td:last-child { padding-right: 12px } }
+.entries + .entries { margin-top: 26px }
 .empty { padding: 34px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
 `;
 
@@ -127,10 +128,10 @@ export function login(next, { email = '', error = '', appName = '', google = fal
   return layout(appName ? `Sign in to open ${appName}` : connecting ? 'Sign in to connect' : 'Sign in', `
 <div class="narrow">
   <h1 class="h-msg">${appName ? `Sign in to open ${esc(appName)}.` : connecting ? 'Sign in to connect your AI app.' : 'Sign in.'}</h1>
-  <p class="lead">${appName ? 'If it was shared with you, use that address. ' : connecting ? 'New to Shed? This makes your free account. Keep this window open: when you click the link in the email, it carries on here. ' : ''}No password. We email you a link that works once, for fifteen minutes.</p>
+  <p class="lead">${appName ? 'If someone shared it with you, use the email address they sent it to. ' : connecting ? 'New to Shed? This makes your free account. Keep this window open: when you click the link in the email, it carries on here. ' : ''}No password. We email you a link and a code that work once, for fifteen minutes.</p>
   <form method="post" action="/login" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}">
     ${error ? `<p class="form-error" id="login-error" role="alert">${esc(error)}</p>` : ''}
-    <label>Work email<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
+    <label>Your email<input type="email" name="email" value="${esc(email)}" placeholder="you@example.com" autocomplete="email" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
     <div><button>Email me a link</button></div>
   </form>
   ${google ? `<form method="post" action="/login/google" class="google-row"><input type="hidden" name="next" value="${esc(next)}">
@@ -140,7 +141,7 @@ export function login(next, { email = '', error = '', appName = '', google = fal
 
 const GOOGLE_G = `<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>`;
 
-export function sent(email, devLink, appName = '', next = '/') {
+export function sent(email, devLink, appName = '', next = '/', { devCode = null, codeError = '' } = {}) {
   // Connecting Claude or ChatGPT happens in a small window. The email link opens elsewhere, so this
   // window waits for the sign-in (same browser, same cookie) and carries on by itself.
   const waiting = String(next).startsWith('/oauth/authorize');
@@ -148,7 +149,12 @@ export function sent(email, devLink, appName = '', next = '/') {
 <div class="narrow">
   <h1 class="h-msg">Check your inbox.</h1>
   <p class="lead">A sign-in link is on its way to <b>${esc(email)}</b>. It expires in fifteen minutes.${appName ? ` It takes you straight to <b>${esc(appName)}</b>.` : ''}</p>
-  ${waiting ? '<p class="sh-note" style="margin:0 0 18px"><b>Keep this window open.</b> Click the link in the email, in this same browser, and this window carries on by itself.</p>' : ''}
+  ${waiting ? '<p class="sh-note" style="margin:0 0 18px"><b>Keep this window open.</b> Click the link in the email and this window carries on by itself. Reading email on another device or app? Type the code from the email here instead.</p>' : ''}
+  <form method="post" action="/login/code" class="code-form" style="margin:6px 0 22px"><input type="hidden" name="email" value="${esc(email)}"><input type="hidden" name="next" value="${esc(next)}">
+    ${codeError ? `<p class="form-error" role="alert">${esc(codeError)}</p>` : ''}
+    <label>Code from the email<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="123 456" required style="font:600 24px/1.2 var(--mono);letter-spacing:.12em;max-width:200px"></label>
+    <div style="margin-top:12px"><button>Sign in</button></div>
+  </form>${devCode ? `<p class="sh-mute" style="font-size:14px">Dev mode code: <b>${esc(devCode)}</b></p>` : ''}
   <p class="sh-mute">Nothing after a minute? Look in spam, or <a href="/login">send another</a>.</p>
   ${devLink ? `<div class="sh-note" style="margin-top:24px"><span class="sh-tape is-signal">Dev mode</span><p style="margin:10px 0 6px">Email isn't configured on this server, so here is the link:</p><a href="${esc(devLink)}" style="word-break:break-all">${esc(devLink)}</a></div>` : ''}
 </div>${waiting ? `<script>
@@ -287,10 +293,11 @@ export function dashboard(user, cfg, initial = null) {
   <div><h2>From Claude or ChatGPT</h2><p class="sh-mute" style="margin-top:10px">Connect Shed to your chat once, then say “put this on Shed”. It can share, update and read your apps for you, too.</p></div>
   <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><a class="sh-btn" href="/connect">Connect Claude or ChatGPT</a><a class="sh-btn is-quiet" href="/new">Paste it in</a></div>
 </section>
-<section class="section split">
+<details class="section dev-box"${initial?.onboarding?.terminal ? ' open' : ''}><summary class="sh-label" style="cursor:pointer">For developers: deploy from a terminal</summary>
+<section class="split" style="margin-top:18px">
   <div><h2>Deploy a folder</h2><p class="sh-mute" style="margin-top:10px">Any folder with an <code>index.html</code>. Run it again to publish a new version.</p></div>
   ${cmd([...(server(cfg) === DEFAULT_SERVER ? [] : ['npx shedcloud login --server ' + server(cfg)]), 'npx shedcloud deploy ./my-tool', '# give your agent deploy and share tools:', 'claude mcp add shed -- npx -y shedcloud@latest mcp'])}
-</section>
+</section></details>
 
 <script>${clientBase(user, cfg)}
 let plan = null;
@@ -398,7 +405,7 @@ async function load() {
   const note = flash; flash = '';
   const head = '<header class="app-head"><div class="row"><span class="sh-label">App</span><span class="sh-tape' + (owner ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></div>' +
     '<h1 class="h-msg">' + esc(a.name) + '</h1>' +
-    '<div class="app-meta"><a href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span>v' + a.version + ', ' + ago(a.updated_at) + '</span><span>' + plural(a.records, 'record') + ' saved</span></div>' +
+    '<div class="app-meta"><a href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span>v' + a.version + ', ' + ago(a.updated_at) + '</span><span>' + plural(a.records, 'entry').replace('entrys', 'entries') + ' saved</span></div>' +
     '<div class="row"><a class="sh-btn" href="' + esc(a.url) + '">Open app</a><button class="is-quiet" data-copy-link="' + esc(a.url) + '">Copy link</button></div></header>';
   if (!owner) {
     el.innerHTML = head + section('Who can open it', esc(access(a)) + '.', '<p class="sh-mute">Only an owner can change who has access. Ask ' + esc(a.owner) + '.</p>');
@@ -407,7 +414,7 @@ async function load() {
   const people = '<div class="people">' +
     '<div><span class="sh-mono">' + esc(a.owner) + '</span><span class="sh-label">Creator</span></div>' +
     a.members.map((m) => '<div><span class="sh-mono">' + esc(m.email) + '</span>' + sel(m.role, roles, 'data-member="' + esc(m.email) + '" aria-label="Role for ' + esc(m.email) + '"') + '</div>').join('') + '</div>' +
-    '<form data-act="add" style="margin-top:18px"><div class="add"><input type="email" name="email" placeholder="name@company.com" required aria-label="Email to add">' + sel('viewer', roles.slice(0, 3), 'name="role" aria-label="Role"') + '<button>Add</button></div>' +
+    '<form data-act="add" style="margin-top:18px"><div class="add"><input type="email" name="email" placeholder="name@example.com" required aria-label="Email to add">' + sel('viewer', roles.slice(0, 3), 'name="role" aria-label="Role"') + '<button>Add</button></div>' +
     '<label class="inv"><input type="checkbox" name="invite" checked> Email them an invite with a sign-in link</label></form>' +
     (note ? '<p class="sh-note" role="status" style="margin-top:14px">' + esc(note) + '</p>' : '');
   const signedIn = a.signin_role && a.signin_role !== 'none';
@@ -423,15 +430,54 @@ async function load() {
   el.innerHTML = head +
     section('People', 'They sign in with the email you add here. Viewers are free.', people) +
     section('General access', 'On top of the people above. Right now: <b>' + esc(access(a)) + '</b>.', general) +
-    section('Versions', 'Every deploy is a new version. Restoring changes the code people see; data stays as it is.', versions +
+    section('Entries', 'What people have entered in the app. Remove a duplicate or a mistake here, or download it all.', '<div id="entries"><p class="sh-mute">Loading…</p></div>') +
+    section('Versions', 'Every publish is a new version. Restoring changes the code people see; data stays as it is.', versions +
       '<p style="margin-top:14px"><a class="sh-btn is-quiet is-small" href="/new?app=' + encodeURIComponent(SLUG) + '">Paste a new version</a> <span class="sh-mute" style="font-size:14px">or ask Claude or ChatGPT to change it, if it’s <a href="/connect">connected</a>.</span></p>') +
-    (a.owner === ME ? section('Delete app', 'Removes the app, its ' + plural(a.versions.length, 'version') + ' and ' + plural(a.records, 'record') + ' for good, and frees its name. There is no undo.',
+    (a.owner === ME ? section('Delete app', 'Removes the app, its ' + plural(a.versions.length, 'version') + ' and ' + plural(a.records, 'entry').replace('entrys', 'entries') + ' for good, and frees its name. There is no undo.',
       '<button class="is-quiet is-danger" data-delete>Delete ' + esc(a.name) + '…</button>', 'is-danger') : '');
+  loadEntries();
 }
+const RULE = { private: 'Private: each person sees only their own', anonymous: 'Anonymous: only you see these, without names', author: 'Shared: people change only their own' };
+let entryData = [];
+async function loadEntries() {
+  const box = document.getElementById('entries'); if (!box) return;
+  try { entryData = (await api('/api/apps/' + SLUG + '/entries')).collections; } catch (err) { box.innerHTML = '<p class="sh-mute">' + esc(err.message) + '</p>'; return; }
+  if (!entryData.length) { box.innerHTML = '<p class="sh-mute">Nothing yet. When people enter things in the app, they show up here.</p>'; return; }
+  const show = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v); return esc(t.length > 80 ? t.slice(0, 80) + '…' : t); };
+  box.innerHTML = entryData.map((c) => {
+    const keys = [...new Set(c.records.flatMap((r) => Object.keys(r).filter((k) => k !== 'id' && k !== '_meta')))].slice(0, 5);
+    const rows = c.records.slice().reverse();
+    return '<div class="entries"><div class="row" style="justify-content:space-between"><b>' + esc(c.name) + '</b><span class="sh-mute" style="font-size:14px">' + c.count + (c.count === 1 ? ' entry' : ' entries') + (c.rule ? ' · ' + esc(RULE[c.rule] || c.rule) : '') +
+      ' · <a href="#" data-csv="' + esc(c.name) + '">Download</a></span></div><div style="overflow-x:auto"><table class="sh-ledger" style="margin-top:8px;font-size:14px"><thead><tr>' + keys.map((k) => '<th>' + esc(k) + '</th>').join('') + '<th>By</th><th>When</th><th></th></tr></thead><tbody>' +
+      rows.slice(0, 50).map((r) => '<tr>' + keys.map((k) => '<td>' + (r[k] === undefined ? '' : show(r[k])) + '</td>').join('') + '<td class="sh-mono">' + esc(r._meta.created_by || (c.rule === 'anonymous' ? 'anonymous' : 'visitor')) + '</td><td>' + ago(r._meta.created_at) + '</td>' +
+        '<td><button class="is-quiet is-small" data-entry="' + esc(r.id) + '" data-col="' + esc(c.name) + '">Remove</button></td></tr>').join('') + '</tbody></table></div>' +
+      (rows.length > 50 ? '<p class="sh-mute" style="font-size:14px">Showing the newest 50. Download has them all.</p>' : '') + '</div>';
+  }).join('');
+}
+document.addEventListener('click', async (e) => {
+  const rm = e.target.closest('[data-entry]');
+  if (rm) {
+    if (!confirm('Remove this entry for good? Everyone with the app open sees it go.')) return;
+    rm.disabled = true;
+    try { await api('/api/apps/' + SLUG + '/entries/' + encodeURIComponent(rm.dataset.col) + '/' + encodeURIComponent(rm.dataset.entry), null, 'DELETE'); } catch (err) { alert(err.message); }
+    return loadEntries();
+  }
+  const dl = e.target.closest('[data-csv]');
+  if (dl) {
+    e.preventDefault();
+    const c = entryData.find((x) => x.name === dl.dataset.csv);
+    const keys = [...new Set(c.records.flatMap((r) => Object.keys(r).filter((k) => k !== 'id' && k !== '_meta')))];
+    const cell = (v) => { const t = v === undefined || v === null ? '' : typeof v === 'string' ? v : JSON.stringify(v); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    const csv = [[...keys, 'by', 'when'].join(','), ...c.records.map((r) => [...keys.map((k) => cell(r[k])), cell(r._meta.created_by || ''), new Date(r._meta.created_at).toISOString()].join(','))].join('\\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = SLUG + '-' + c.name + '.csv'; a.click();
+  }
+});
 const share = async (body) => {
   try {
     const r = await api('/api/apps/' + SLUG + '/share', body);
-    if (r.invited && r.invited.length) flash = 'Invite emailed to ' + r.invited.join(', ') + '. Its link signs them in and opens the app.';
+    const can = (e) => { const m = (r.members || []).find((x) => x.email === e); return m ? e + (m.role === 'viewer' ? ' (can view)' : m.role === 'editor' ? ' (can edit)' : ' (owner)') : e; };
+    if (r.invited && r.invited.length) flash = 'Invite emailed to ' + r.invited.map(can).join(', ') + '. Its link signs them in and opens the app.';
+    else if (body.members && body.members.length) flash = 'Added ' + body.members.map((m) => can(String(m.email).trim().toLowerCase())).join(', ') + '.';
     if (r.invite_failed && r.invite_failed.length) flash = "Couldn't email " + r.invite_failed.join(', ') + ': send them the link yourself (Copy link).';
   } catch (err) { alert(err.message); }
   await load();

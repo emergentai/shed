@@ -78,8 +78,14 @@ try {
 }
 
 /** Load Shed's SDK (and window.storage, for Claude artifacts that save data) into an HTML page. */
-export function withSdk(html) {
-  const s = String(html);
+export function withSdk(html, { shareSaved = false } = {}) {
+  let s = String(html);
+  // localStorage, shared: loaded before the page's own scripts, so they read shared data from the start.
+  if (shareSaved && !s.includes('/_shed/shared-storage.js')) {
+    const tags = '<script src="/_shed/sdk.js"></script><script src="/_shed/shared-storage.js"></script>';
+    const head = s.match(/<head[^>]*>/i);
+    s = head ? s.replace(head[0], head[0] + tags) : tags + s;
+  }
   const needsStorage = /window\.storage|\bstorage\.(get|set|list|delete)\(/.test(s) && !s.includes('/_shed/storage.js');
   const needsSdk = !s.includes('/_shed/sdk.js') && (needsStorage || /\bshed\.(db|me|can|login|on)\b/.test(s));
   if (!needsSdk && !needsStorage) return s;
@@ -93,7 +99,7 @@ export function withSdk(html) {
  * Files to deploy from chat content: { html } a whole page, or { react } a component; plus
  * optional extra { files: [{ path, content } | { path, base64 }] }. Returns [{ path, data (base64) }].
  */
-export function filesFromChat({ html, react, files = [], title = 'App' }) {
+export function filesFromChat({ html, react, files = [], title = 'App', shareSaved = false }) {
   if (html != null && react != null) throw new HttpError(400, 'Send the page as html or as react, not both.');
   const out = [];
   const add = (p, buf) => {
@@ -103,7 +109,7 @@ export function filesFromChat({ html, react, files = [], title = 'App' }) {
   if (html != null) {
     let page = String(html);
     if (!/<html|<body|<head|<!doctype/i.test(page)) page = `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title></head><body>\n${page}\n</body></html>\n`;
-    add('index.html', Buffer.from(withSdk(page)));
+    add('index.html', Buffer.from(withSdk(page, { shareSaved })));
   } else if (react != null) {
     add('index.html', Buffer.from(reactPage(react, title)));
   }
@@ -112,7 +118,7 @@ export function filesFromChat({ html, react, files = [], title = 'App' }) {
     if (!p) throw new HttpError(400, 'Every extra file needs a path, such as "style.css".');
     if (p === 'index.html' && out.length) throw new HttpError(400, 'index.html came twice: once as the page and once in files.');
     const buf = f.base64 != null ? Buffer.from(String(f.base64), 'base64') : Buffer.from(String(f.content ?? ''));
-    add(p, p.endsWith('.html') ? Buffer.from(withSdk(buf.toString())) : buf);
+    add(p, p.endsWith('.html') ? Buffer.from(withSdk(buf.toString(), { shareSaved })) : buf);
   }
   if (!out.some((f) => f.path === 'index.html')) throw new HttpError(400, 'Nothing to publish: send the page as html (a full HTML document) or react (a component).');
   return out;
@@ -166,5 +172,58 @@ export const STORAGE_JS = `// SPDX-License-Identifier: MIT. window.storage on Sh
       return { keys: keys.filter((k) => String(k).startsWith(prefix || '')), prefix, shared };
     },
   };
+})();
+`;
+
+/** Does a page keep its data in the browser only? (Then nobody else sees it unless it's shared.) */
+export const savesLocally = (code) => /\blocalStorage\b/.test(String(code)) && !/shed\.db\(|window\.storage|\/_shed\/shared-storage\.js/.test(String(code));
+
+// localStorage, shared through Shed, served at /_shed/shared-storage.js. For pages made elsewhere
+// (a ChatGPT canvas, say) that save in the browser: what one person saves, everyone with access sees.
+// It loads the shared data before the page's own scripts run, so the page's code works unchanged.
+export const SHARED_STORAGE_JS = `// SPDX-License-Identifier: MIT. localStorage shared through Shed.
+(function () {
+  var COL = 'localstorage', map = Object.create(null), ids = Object.create(null), canWrite = true;
+  function idFor(key) { // FNV-1a, twice, for a short stable id
+    var h1 = 0x811c9dc5, h2 = 0x01000193 ^ key.length;
+    for (var i = 0; i < key.length; i++) { var c = key.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2 ^ c, 2246822507); }
+    return 'k' + (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16);
+  }
+  try {
+    var x = new XMLHttpRequest();
+    x.open('GET', '/_shed/db/' + COL + '?limit=5000', false); x.setRequestHeader('x-shed', '1'); x.send();
+    if (x.status === 200) JSON.parse(x.responseText).records.forEach(function (r) { map[r.key] = r.value; ids[r.key] = r.id; });
+  } catch (e) {}
+  function note(text) {
+    var n = document.getElementById('shed-note');
+    if (!n) { n = document.createElement('div'); n.id = 'shed-note'; n.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483647;background:#15140f;color:#f4f4f0;font:15px/1.4 system-ui,sans-serif;padding:10px 14px;box-shadow:0 4px 18px rgba(0,0,0,.25);cursor:pointer'; document.body.appendChild(n); }
+    n.textContent = text; return n;
+  }
+  function save(key, value) {
+    if (!canWrite) return;
+    var body = value === null ? null : JSON.stringify({ key: key, value: value });
+    fetch('/_shed/db/' + COL + '/' + (ids[key] || (ids[key] = idFor(key))), { method: value === null ? 'DELETE' : 'PUT', credentials: 'same-origin', headers: { 'x-shed': '1', 'content-type': 'application/json' }, body: body })
+      .then(function (r) { if (r.status === 403 || r.status === 401) { canWrite = false; note('You can look at this, but your changes aren\\'t saved. Ask its owner for edit access.'); } });
+  }
+  var store = {
+    getItem: function (k) { k = String(k); return k in map ? map[k] : null; },
+    setItem: function (k, v) { k = String(k); v = String(v); if (map[k] === v) return; map[k] = v; save(k, v); },
+    removeItem: function (k) { k = String(k); if (!(k in map)) return; delete map[k]; save(k, null); },
+    clear: function () { Object.keys(map).forEach(function (k) { store.removeItem(k); }); },
+    key: function (i) { return Object.keys(map)[i] || null; },
+    get length() { return Object.keys(map).length; },
+  };
+  try { Object.defineProperty(window, 'localStorage', { configurable: true, get: function () { return store; } }); } catch (e) {}
+  // Someone else changed something: update, tell the page, and offer a refresh for pages that only draw once.
+  if (window.shed) window.shed.on(function (ev) {
+    if (ev.collection !== COL) return;
+    var key = ev.record ? ev.record.key : Object.keys(ids).find(function (k) { return ids[k] === ev.id; });
+    if (key === undefined) return;
+    var old = key in map ? map[key] : null, val = ev.op === 'delete' ? null : ev.record.value;
+    if (old === val) return;
+    if (val === null) delete map[key]; else { map[key] = val; ids[key] = ev.id; }
+    try { window.dispatchEvent(new StorageEvent('storage', { key: key, oldValue: old, newValue: val })); } catch (e) {}
+    note('Someone made a change. Tap to see it.').onclick = function () { location.reload(); };
+  });
 })();
 `;

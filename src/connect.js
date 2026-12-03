@@ -53,36 +53,40 @@ const CSS = `${PROMPT_CSS}
 
 export function connect(cfg, user, connections = []) {
   const free = (cfg.freePlan || FREE_DEFAULTS).apps;
-  const claude = `<ol class="howto">
+  const google = !!cfg.google;
+  const claude = `<p class="plan-note" style="margin:18px 0 4px"><b>On a phone?</b> Do this part once on a computer, or at claude.ai in your phone’s browser. After that, Shed works in the Claude phone app too.</p>
+  <ol class="howto">
     <li><span>Open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Claude’s connector settings</a>: <b class="ui">Customize</b> → <b class="ui">Connectors</b>.</span></li>
     <li><span>Click <b class="ui">+ Add</b>, then <b class="ui">Add custom connector</b>. Name it <b>Shed</b> and paste this address:</span>${addressBox(cfg)}</li>
-    <li><span>Click <b class="ui">Add</b>, then <b class="ui">Connect</b>. A Shed window opens: sign in with your email or Google, and click <b class="ui">Allow</b>.</span></li>
+    <li><span>Click <b class="ui">Add</b>, then <b class="ui">Connect</b>. A Shed window opens: sign in with your email${google ? ' or Google' : ''}, and click <b class="ui">Allow</b>.</span></li>
     <li><span>That’s it. In any chat, say <b>“Put this on Shed.”</b> If Claude doesn’t reach for it, switch Shed on under <b class="ui">+</b> → <b class="ui">Connectors</b>.</span></li>
   </ol>
   <p class="plan-note">Works on every Claude plan, including Free (which allows one custom connector), on the web, desktop and phone apps. On a Team or Enterprise plan, an owner adds it once under <b>Organization settings → Connectors</b>, then everyone clicks <b>Connect</b>.</p>`;
-  const chatgpt = `<ol class="howto">
+  const chatgpt = `<div class="sh-note" style="margin:18px 0 8px"><b>ChatGPT Free, Plus or Pro?</b> ChatGPT doesn’t let these plans add apps that publish. Use <b>Paste it in</b> instead: copy what ChatGPT made, paste it into Shed, get a link. About thirty seconds.<div style="margin-top:12px"><a class="sh-btn is-small" href="/new">Paste it in</a></div></div>
+  <p class="plan-note" style="margin:14px 0 4px"><b>ChatGPT Business, Enterprise or Edu:</b></p>
+  <ol class="howto">
     <li><span>In ChatGPT on the web, open <b class="ui">Settings</b> → <b class="ui">Apps</b> (on some accounts it’s called <b>Plugins</b> or <b>Connectors</b>). If you don’t see a way to add one, turn on <b class="ui">Advanced settings</b> → <b class="ui">Developer mode</b>.</span></li>
     <li><span>Choose <b class="ui">Create</b> or <b class="ui">Add custom MCP server</b>. Name it <b>Shed</b>, paste this address as the <b>Server URL</b>, and pick <b class="ui">OAuth</b> for authentication:</span>${addressBox(cfg)}</li>
     <li><span>Tick <b class="ui">I understand</b>, click <b class="ui">Create</b>, then sign in to Shed in the window that opens and click <b class="ui">Allow</b>.</span></li>
     <li><span>In a new chat, type <b>@Shed</b> (or pick it under <b class="ui">+</b>) and say <b>“Put this on Shed.”</b> ChatGPT asks you to confirm before it publishes or shares.</span></li>
   </ol>
-  <p class="plan-note">ChatGPT lets <b>Business, Enterprise and Edu</b> workspaces add apps that can publish; on those, an admin may need to allow it first. On <b>Free, Plus and Pro</b>, use <a href="/new">Paste it in</a> instead: it takes about thirty seconds.</p>`;
+  <p class="plan-note">In a Business, Enterprise or Edu workspace, an admin may need to allow custom apps first.</p>`;
   const other = `<ol class="howto">
     <li><span>Any AI app that can add a <b>remote MCP server</b> or <b>custom connector</b> works: Claude Desktop, Cursor, VS Code, Le Chat, Goose and others. Paste this address:</span>${addressBox(cfg)}</li>
-    <li><span>When it asks you to sign in, use your email or Google, and click <b class="ui">Allow</b>.</span></li>
+    <li><span>When it asks you to sign in, use your email${google ? ' or Google' : ''}, and click <b class="ui">Allow</b>.</span></li>
     <li><span>Coding in a terminal instead? <a href="/start">Get started</a> has the one-line setup for coding agents.</span></li>
   </ol>`;
 
   const conns = user ? `<div><span class="sh-label">Connected to your Shed</span>
     ${connections.length ? `<ul class="conns" id="conns">${connections.map((c) => `<li><span><b>${esc(c.name)}</b></span><button class="sh-btn is-quiet is-small" data-disconnect="${esc(c.id)}">Disconnect</button></li>`).join('')}</ul>
       <p class="sh-mute" style="font-size:14px;margin-top:10px">Disconnecting stops it at once. Apps it published stay online.</p>`
-      : '<p class="sh-mute" style="margin-top:10px">Nothing yet. When you click <b>Allow</b> in Claude or ChatGPT, it shows up here.</p>'}
+      : '<p class="sh-mute" style="margin-top:10px">Nothing connected. When you click <b>Allow</b> in Claude or ChatGPT, it shows up here.</p>'}
   </div>` : '';
 
   const body = `<div class="cx">
 <span class="sh-label">For Claude and ChatGPT · Free</span>
 <h1>Made something in a chat? Give it a link.</h1>
-<p class="lead">Connect Shed to Claude or ChatGPT once. After that, say <b>“put this on Shed”</b> and the page, calculator, poll or tracker you just made is online at its own address, with sign-in, saved data and a share button. No code, no terminal, nothing to install.</p>
+<p class="lead">Connect Shed to Claude or ChatGPT once (a “connector” is the switch that lets your chat send things to Shed). After that, say <b>“put this on Shed”</b> and the page, calculator, poll or tracker you just made is online at its own address, with sign-in, saved data and a share button. No code, no terminal, nothing to install.</p>
 
 <div class="cx-grid">
   <div>
@@ -114,6 +118,7 @@ export function connect(cfg, user, connections = []) {
   <div><h3>What can I make?</h3><p>Anything that fits in a web page: a sign-up sheet, a poll, a team tracker, a calculator, a quiz, a menu, an event page. If people enter things into it, Shed saves them and everyone sees them live.</p></div>
   <div><h3>Who can see it?</h3><p>Only you, until you say otherwise. Then add people by email (they get an invite), your whole company, or anyone with the link. You can change it any time.</p></div>
   <div><h3>What can Claude or ChatGPT do with my Shed?</h3><p>Publish and update your apps, share them when you ask, and read what people entered so it can answer questions. It can’t see your email or password. Disconnect it here any time.</p></div>
+  <div><h3>Can people see each other’s answers?</h3><p>You choose. For a team list, everyone sees everything. For a form, each person sees only their own. For a survey, answers can be anonymous: only you see them, with no names. Tell Claude which when you ask, or it will ask you.</p></div>
   <div><h3>What does it cost?</h3><p>Nothing. Cloud Free includes ${free} apps and unlimited people opening them, with no card. Your Claude or ChatGPT plan stays the same.</p></div>
 </div>
 </div>
@@ -128,7 +133,7 @@ if (want) document.querySelector('[data-tab="' + CSS.escape(want) + '"]')?.click
 document.querySelectorAll('[data-disconnect]').forEach((b) => b.addEventListener('click', async () => {
   b.disabled = true;
   const r = await fetch('/api/connections/' + encodeURIComponent(b.dataset.disconnect), { method: 'DELETE', headers: { 'x-shed-csrf': '1' } });
-  if (r.ok) b.closest('li').remove(); else { b.disabled = false; b.textContent = 'Try again'; }
+  if (r.ok) { const ul = b.closest('ul'); b.closest('li').remove(); if (!ul.children.length) ul.outerHTML = '<p class="sh-mute" style="margin-top:10px">Disconnected. Nothing is connected to your Shed now.</p>'; } else { b.disabled = false; b.textContent = 'Try again'; }
 }));
 </script>`;
   return layout('Use Shed from Claude or ChatGPT', body, user, {
@@ -150,6 +155,8 @@ const NEW_CSS = `
 .drop .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--hair); padding: 10px 14px; font-size: 14px; color: var(--ink-2); flex-wrap: wrap }
 .drop .bar label { cursor: pointer; text-decoration: underline }
 .drop .bar input[type=file] { display: none }
+.shareopt { display: flex; gap: 10px; align-items: baseline; margin-top: 18px; max-width: 640px; font: 15px/1.45 var(--sans); text-transform: none; letter-spacing: 0; color: var(--ink) }
+.shareopt[hidden] { display: none }
 .field { margin-top: 22px; display: grid; gap: 8px; max-width: 520px }
 .field input, .share select, .share input { font: 16px/1.3 var(--sans); padding: 11px 12px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink) }
 .go { margin-top: 22px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap }
@@ -175,9 +182,10 @@ export function newApp(user, cfg) {
 <div class="nw-grid">
 <div id="form">
   <div class="drop" id="drop">
-    <textarea id="code" spellcheck="false" placeholder="Paste the code here: a whole HTML page, or a React component from a Claude artifact or ChatGPT canvas.&#10;&#10;Or drop the file the chat gave you onto this box."></textarea>
+    <textarea id="code" spellcheck="false" placeholder="In Claude or ChatGPT, tap Copy on the thing it made. Then tap here and Paste.&#10;&#10;On a computer you can also drop the file it gave you onto this box."></textarea>
     <div class="bar"><span id="kind">Waiting for code</span><span><label>Choose a file<input type="file" id="file" multiple accept=".html,.htm,.jsx,.tsx,.js,.css,.json,.svg,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv"></label></span></div>
   </div>
+  <label class="shareopt" id="shareopt" hidden><input type="checkbox" id="sharesaved" checked> <span><b>Share what people save in it.</b> This page saves in each person’s own browser, so nobody else would see their entries. Leave this ticked and everyone with the link sees the same list, live.</span></label>
   <div class="field"><label class="sh-label" for="title">Name</label><input id="title" maxlength="80" placeholder="e.g. Team lunch poll" autocomplete="off"></div>
   <div class="go"><button class="sh-btn" id="publish">Put it online</button><span class="sh-mute" id="status"></span></div>
 </div>
@@ -209,6 +217,7 @@ const looksReact = (s) => !/<html|<body|<!doctype/i.test(s) && (/export\\s+defau
 function update() {
   const s = $('code').value.trim();
   $('kind').textContent = !s ? 'Waiting for code' : looksReact(s) ? 'React component · ' + s.split('\\n').length + ' lines' : 'Web page · ' + s.split('\\n').length + ' lines';
+  $('shareopt').hidden = !(/\\blocalStorage\\b/.test(s) && !/shed\\.db\\(|window\\.storage/.test(s));
   if (extra.length) $('kind').textContent += ' · plus ' + extra.length + ' file' + (extra.length === 1 ? '' : 's');
   if (!$('title').value) {
     const t = s.match(/<title>([^<]{1,80})<\\/title>/i) || s.match(/<h1[^>]*>([^<]{1,80})<\\/h1>/i) || s.match(/function\\s+([A-Z][A-Za-z0-9]+)/);
@@ -239,7 +248,7 @@ $('publish').addEventListener('click', async () => {
   const title = $('title').value.trim() || guess || 'My app';
   $('publish').disabled = true; $('status').textContent = 'Putting it online…';
   try {
-    const r = await api('/api/publish', { title, ...(UPDATE ? { app: UPDATE } : {}), ...(looksReact(code) ? { react: code } : { html: code }), files: extra });
+    const r = await api('/api/publish', { title, ...(UPDATE ? { app: UPDATE } : {}), ...(looksReact(code) ? { react: code } : { html: code }), files: extra, share_saved_data: !$('shareopt').hidden && $('sharesaved').checked });
     if (UPDATE) { $('form').closest('.nw-grid').hidden = true; const el = $('result'); el.hidden = false;
       el.innerHTML = '<div class="done"><span class="sh-label">Version ' + r.version + ' is live</span><a class="link" href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(host(r.url)) + '</a><div class="go" style="margin-top:0"><a class="sh-btn" href="' + esc(r.url) + '" target="_blank" rel="noopener">Open it</a><a href="/apps/' + encodeURIComponent(r.slug) + '">Settings</a></div></div>'; return; }
     showDone(r);

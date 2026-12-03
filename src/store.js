@@ -61,6 +61,8 @@ export function openStore(file) {
   if (!hasCol('apps', 'signin_role')) db.exec("ALTER TABLE apps ADD COLUMN signin_role TEXT NOT NULL DEFAULT 'none'");
   if (!hasCol('apps', 'rules')) db.exec('ALTER TABLE apps ADD COLUMN rules TEXT');
   // Added in 0.4: limit signed-in link access to one email domain ("anyone at startup.com").
+  // Added in 0.7: a six-digit code in the sign-in email, for when the link opens in another browser.
+  if (!hasCol('login_tokens', 'code_hash')) db.exec('ALTER TABLE login_tokens ADD COLUMN code_hash TEXT');
   if (!hasCol('apps', 'signin_domain')) db.exec('ALTER TABLE apps ADD COLUMN signin_domain TEXT');
   // Added in 0.6: Cloud Team. An app may belong to a team, whose members get team_role on it.
   if (!hasCol('apps', 'team_slug')) db.exec('ALTER TABLE apps ADD COLUMN team_slug TEXT REFERENCES teams(slug)');
@@ -110,8 +112,20 @@ export function openStore(file) {
     // ---- magic links, CLI device codes, app handoff codes (all single-use)
     createLoginToken(email, deviceCode = null, ttlMs = 15 * 60e3) {
       const t = token();
-      q('INSERT INTO login_tokens VALUES (?, ?, ?, ?)').run(hash(t), email, deviceCode, now() + ttlMs);
+      q('INSERT INTO login_tokens (token_hash, email, device_code, expires_at) VALUES (?, ?, ?, ?)').run(hash(t), email, deviceCode, now() + ttlMs);
       return t;
+    },
+    // A code typed in instead of clicking the link: same sign-in, used once. Six digits, so callers rate-limit tries.
+    addLoginCode(t, email) {
+      const code = String(randomBytes(4).readUInt32BE() % 1e6).padStart(6, '0');
+      q('UPDATE login_tokens SET code_hash = ? WHERE token_hash = ?').run(hash(email + ':' + code), hash(t));
+      return code;
+    },
+    consumeLoginCode(email, code) {
+      const row = q('SELECT * FROM login_tokens WHERE email = ? AND code_hash = ? AND device_code IS NULL').get(email, hash(email + ':' + String(code).replace(/\D/g, '')));
+      if (!row) return null;
+      q('DELETE FROM login_tokens WHERE token_hash = ?').run(row.token_hash);
+      return row.expires_at < now() ? null : row;
     },
     peekLoginToken(t) {
       const row = q('SELECT email, device_code, expires_at FROM login_tokens WHERE token_hash = ?').get(hash(t || ''));
@@ -294,6 +308,10 @@ export function openStore(file) {
     listRecords(slug, collection, limit = 1000) {
       return q('SELECT * FROM records WHERE app_slug = ? AND collection = ? ORDER BY created_at LIMIT ?')
         .all(slug, collection, limit).map(rowToRecord);
+    },
+    listRecordsBy(slug, collection, email, limit = 1000) {
+      return q('SELECT * FROM records WHERE app_slug = ? AND collection = ? AND created_by = ? ORDER BY created_at LIMIT ?')
+        .all(slug, collection, email, limit).map(rowToRecord);
     },
     getRecord(slug, collection, id) {
       const r = q('SELECT * FROM records WHERE app_slug = ? AND collection = ? AND id = ?').get(slug, collection, id);
