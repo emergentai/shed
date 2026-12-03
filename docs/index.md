@@ -5,7 +5,7 @@ description: Shed hosts the small tools your team builds. Deploy a folder, get a
 ---
 
 :::cards
-- [Quickstart](quickstart.md) Deploy and share your first app in five minutes.
+- [Quickstart](quickstart.md) Deploy and share your first app in two minutes, free.
 - [Build an app](build-an-app.md) Write a team voting board with sign-in, roles and live data.
 - [Use it from your agent](agents.md) Let Claude Code, Cursor or any MCP client deploy and share for you.
 :::

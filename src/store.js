@@ -42,6 +42,12 @@ CREATE TABLE IF NOT EXISTS records (
 export function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  // Added in 0.3: a user's plan. NULL means "whatever the server's default is".
+  const hasCol = (t, c) => !!db.prepare(`SELECT 1 FROM pragma_table_info('${t}') WHERE name = ?`).get(c);
+  if (!hasCol('users', 'plan')) db.exec('ALTER TABLE users ADD COLUMN plan TEXT');
+  // Added in 0.3: access for anyone signed in who has the link, and per-collection write rules.
+  if (!hasCol('apps', 'signin_role')) db.exec("ALTER TABLE apps ADD COLUMN signin_role TEXT NOT NULL DEFAULT 'none'");
+  if (!hasCol('apps', 'rules')) db.exec('ALTER TABLE apps ADD COLUMN rules TEXT');
   const q = (sql) => db.prepare(sql);
   const now = () => Date.now();
 
@@ -78,6 +84,8 @@ export function openStore(file) {
       const t = now();
       for (const table of ['sessions', 'login_tokens', 'devices', 'app_codes']) q(`DELETE FROM ${table} WHERE expires_at < ?`).run(t);
     },
+    setPlan(userId, plan) { q('UPDATE users SET plan = ? WHERE id = ?').run(plan, userId); },
+    hasSession(userId, kind) { return !!q('SELECT 1 FROM sessions WHERE user_id = ? AND kind = ? LIMIT 1').get(userId, kind); },
     deleteSessionsFor(userId, kind) { q('DELETE FROM sessions WHERE user_id = ? AND kind = ?').run(userId, kind); },
 
     // ---- magic links, CLI device codes, app handoff codes (all single-use)
@@ -138,6 +146,7 @@ export function openStore(file) {
       return q(`SELECT DISTINCT a.* FROM apps a LEFT JOIN members m ON m.app_slug = a.slug
         WHERE a.owner_id = ? OR m.email = ?${orgClause} ORDER BY a.updated_at DESC`).all(user.id, user.email);
     },
+    appsOwnedBy(userId) { return q('SELECT COUNT(*) AS n FROM apps WHERE owner_id = ?').get(userId).n; },
     addVersion(slug, userEmail, files, bytes) {
       const v = (q('SELECT MAX(version) AS v FROM versions WHERE app_slug = ?').get(slug).v || 0) + 1;
       q('INSERT INTO versions VALUES (?, ?, ?, ?, ?, ?)').run(slug, v, userEmail, now(), files, bytes);
@@ -146,13 +155,19 @@ export function openStore(file) {
     setCurrentVersion(slug, v) { q('UPDATE apps SET current_version = ?, updated_at = ? WHERE slug = ?').run(v, now(), slug); },
     deleteVersion(slug, v) { q('DELETE FROM versions WHERE app_slug = ? AND version = ?').run(slug, v); },
     versions(slug) { return q('SELECT * FROM versions WHERE app_slug = ? ORDER BY version DESC').all(slug); },
+    sharedCount(userId) {
+      return q(`SELECT COUNT(*) AS n FROM apps a WHERE a.owner_id = ? AND (a.org_role != 'none' OR a.public_role != 'none' OR a.signin_role != 'none'
+        OR EXISTS (SELECT 1 FROM members m WHERE m.app_slug = a.slug))`).get(userId).n;
+    },
     isMemberAnywhere(email) { return !!q('SELECT 1 FROM members WHERE email = ? LIMIT 1').get(email); },
     members(slug) { return q('SELECT email, role FROM members WHERE app_slug = ? ORDER BY email').all(slug); },
     setMember(slug, email, role) {
       if (role === 'none') q('DELETE FROM members WHERE app_slug = ? AND email = ?').run(slug, email);
       else q('INSERT INTO members VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role').run(slug, email, role);
     },
-    setAccess(slug, { org_role, public_role }) {
+    setRules(slug, rules) { q('UPDATE apps SET rules = ? WHERE slug = ?').run(rules ? JSON.stringify(rules) : null, slug); },
+    setAccess(slug, { org_role, public_role, signin_role }) {
+      if (signin_role) q('UPDATE apps SET signin_role = ? WHERE slug = ?').run(signin_role, slug);
       if (org_role) q('UPDATE apps SET org_role = ? WHERE slug = ?').run(org_role, slug);
       if (public_role) q('UPDATE apps SET public_role = ? WHERE slug = ?').run(public_role, slug);
     },
@@ -167,6 +182,7 @@ export function openStore(file) {
       const m = q('SELECT role FROM members WHERE app_slug = ? AND email = ?').get(app.slug, user.email);
       if (m) up(m.role);
       if (orgDomain && user.email.endsWith('@' + orgDomain)) up(app.org_role);
+      up(app.signin_role || 'none');
       return best;
     },
 

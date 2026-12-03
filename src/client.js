@@ -2,9 +2,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
+// Shed Cloud. Self-hosters pass --server once; it's saved with the sign-in.
+export const DEFAULT_SERVER = 'https://shed.emergentai.ca';
 const configPath = () => process.env.SHED_CONFIG || path.join(os.homedir(), '.shed', 'config.json');
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '.hg', '__pycache__']);
+const BUILD_DIRS = new Set(['dist', 'build', 'out', '_site', 'www']);
 const SKIP_FILES = new Set(['shed.json', '.DS_Store', 'Thumbs.db']);
 
 export function loadConfig() {
@@ -20,8 +24,32 @@ export function saveConfig(c) {
   fs.writeFileSync(configPath(), JSON.stringify(c, null, 2), { mode: 0o600 });
 }
 
-export async function request(method, p, body, { server, token } = loadConfig()) {
-  if (!server) throw new Error('Not signed in to a Shed yet. Run: npx shedcloud login --server <your Shed\'s address>\n(The exact command is on your Shed\'s home page, under "How it works".)');
+export class NotSignedIn extends Error {}
+
+export const notSignedInHelp = (server = DEFAULT_SERVER) => `Not signed in to Shed yet. Sign in once per computer (free, no password):
+  npx shedcloud login --email you@example.com${server === DEFAULT_SERVER ? '' : ' --server ' + server}
+It emails a sign-in link; whoever owns that address clicks it and approves the terminal.
+Coding agent? Ask the user for their email, run the command above with --no-wait, ask them to click the link, then carry on: the next shed command finishes the sign-in.`;
+
+// The saved sign-in, finishing one that's waiting on its email if there is one.
+export async function session() {
+  const c = loadConfig();
+  if (c.token) return c;
+  const p = c.pending;
+  if (!p) throw new NotSignedIn(notSignedInHelp(c.server));
+  const r = await request('POST', '/api/cli/poll', { device_code: p.device_code }, { server: p.server });
+  if (r.status === 'approved') {
+    const next = { server: p.server, token: r.token, email: r.email };
+    saveConfig(next);
+    return next;
+  }
+  if (r.status === 'pending') throw new NotSignedIn(`Sign-in is waiting on ${p.email}: open the email "Sign in to Shed", click the link, and choose Approve terminal (the page shows ${p.user_code}). Then run this again.`);
+  delete c.pending; saveConfig(c);
+  throw new NotSignedIn('The sign-in link expired before it was approved.\n' + notSignedInHelp(p.server));
+}
+
+export async function request(method, p, body, conn) {
+  const { server, token } = conn || await session();
   const r = await fetch(new URL(p, server), {
     method,
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
@@ -48,6 +76,14 @@ export function shareNote(app, addedEmails) {
     `  I've shared "${app.name}" with you: ${app.url}  (sign in with the email address I used: ${addedEmails.join(', ')})`;
 }
 
+// The address git already knows for this person, offered as the default at the email prompt.
+export function gitEmail() {
+  try {
+    const out = execFileSync('git', ['config', '--get', 'user.email'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out) && !out.endsWith('users.noreply.github.com') ? out : '';
+  } catch { return ''; }
+}
+
 export function slugify(s) {
   return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'app';
 }
@@ -72,29 +108,46 @@ export function collectFiles(dir) {
 export async function deployDir(dir, { name } = {}, conn) {
   const root = path.resolve(dir || '.');
   if (!fs.statSync(root).isDirectory()) throw new Error(`${root} is not a folder.`);
-  const manifestPath = path.join(root, 'shed.json');
+  // A build's output folder (dist/, build/…) is wiped on every build, so its project root keeps
+  // shed.json, and the app is named after the project, not "dist".
+  const parent = path.dirname(root);
+  const isBuildOutput = BUILD_DIRS.has(path.basename(root)) && fs.existsSync(path.join(parent, 'package.json'));
+  const home = isBuildOutput ? parent : root;
+  const manifestPath = path.join(home, 'shed.json');
   let manifest = {};
   try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); } catch {}
-  const slug = slugify(name || manifest.name || path.basename(root));
+  const slug = slugify(name || manifest.name || path.basename(home));
   const files = collectFiles(root);
   if (!files.some((f) => f.path === 'index.html')) throw new Error(`No index.html in ${root}. Shed serves a folder with an index.html at its top.`);
-  const result = await request('POST', `/api/apps/${slug}/deploy`, { name: manifest.title || slug, files }, conn);
+  const result = await request('POST', `/api/apps/${slug}/deploy`, { name: manifest.title || slug, files, ...(manifest.rules !== undefined ? { rules: manifest.rules } : {}) }, conn);
   if (manifest.name !== slug) fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, name: slug }, null, 2) + '\n');
   return result;
 }
 
-export async function login(server, email, { onLink = () => {}, pollMs = 2000, timeoutMs = 15 * 60e3 } = {}) {
+// Terminal sign-in. The pending request is saved first, so if the process is stopped while
+// waiting (an agent's command timeout, Ctrl+C), the next command can still finish it.
+export async function login(server, email, { onLink = () => {}, pollMs = 2000, timeoutMs = 15 * 60e3, wait = true, resend = false } = {}) {
   const conn = { server };
-  const { device_code, user_code, dev_link } = await request('POST', '/api/cli/login', { email }, conn);
-  onLink(dev_link, user_code);
-  const until = Date.now() + timeoutMs;
+  const cfg = loadConfig();
+  let p = cfg.pending;
+  const resumable = p && p.server === server && p.email === String(email).trim().toLowerCase() && p.expires_at > Date.now() + 30e3 && !resend;
+  if (resumable) {
+    onLink(null, p.user_code, true);
+  } else {
+    const { device_code, user_code, dev_link } = await request('POST', '/api/cli/login', { email }, conn);
+    p = { server, email: String(email).trim().toLowerCase(), device_code, user_code, expires_at: Date.now() + 15 * 60e3 };
+    saveConfig({ ...cfg, pending: p });
+    onLink(dev_link, user_code, false);
+  }
+  if (!wait) return null;
+  const until = Math.min(Date.now() + timeoutMs, p.expires_at);
   while (Date.now() < until) {
-    const r = await request('POST', '/api/cli/poll', { device_code }, conn);
+    const r = await request('POST', '/api/cli/poll', { device_code: p.device_code }, conn);
     if (r.status === 'approved') {
       saveConfig({ server, token: r.token, email: r.email });
       return r.email;
     }
-    if (r.status === 'expired') throw new Error('The sign-in link expired. Run `npx shedcloud login` again.');
+    if (r.status === 'expired') { const c = loadConfig(); delete c.pending; saveConfig(c); throw new Error('The sign-in link expired. Run `npx shedcloud login` again.'); }
     await new Promise((res) => setTimeout(res, pollMs));
   }
   throw new Error('Timed out waiting for sign-in.');

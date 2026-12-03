@@ -12,7 +12,9 @@ primary_region = "yyz"
   SHED_EMAIL_FROM = "Shed <login@shed.emergentai.ca>"
   SHED_MAX_DEPLOY_MB = "20"
   SHED_CLIENT_IP_HEADER = "fly-client-ip"
-  # SHED_ALLOWED_EMAILS and RESEND_API_KEY are set as secrets.
+  # Cloud Free: open sign-up, 3 apps per person. The allow list gets Team limits.
+  SHED_FREE_PLAN = "on"
+  # SHED_ALLOWED_EMAILS, SHED_ADMIN_EMAILS and RESEND_API_KEY are set as secrets.
 
 [mounts]
   source = "shed_data"

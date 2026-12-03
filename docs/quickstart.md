@@ -1,31 +1,20 @@
 ---
 title: Quickstart
-description: Deploy an app and share it with a teammate in about five minutes. You need Node 22.13 or later and your Shed's address.
+description: Deploy an app and share it with a teammate in about two minutes, free. You need Node 22.13 or later.
 steps: true
 ---
 
-You'll sign in from your terminal, create a starter app, deploy it, open it, and share it with someone. Every command runs with `npx`, so there's nothing to install first.
+You'll deploy a starter app, open it, and share it with someone. Every command runs with `npx`, so there's nothing to install first. On Shed Cloud it's free: no card, no trial clock.
 
-:::note
-**Your Shed's address** is the site you sign in to, such as `https://shed.example.com`. If you use EmergentAI's, it's `https://shed.emergentai.ca`. Running your own? See [Self-host](self-host.md).
+:::tip
+**Using a coding agent?** Skip this page. Paste this into Claude Code, Cursor, Codex or any agent, in the project you want online:
+
+```text
+Put this on Shed so I can share it. Follow https://shed.emergentai.ca/start.md
+```
+
+It asks for your email, you click one link, and it hands you back the address. [More on agents](agents.md).
 :::
-
-## Sign in
-
-```sh
-$ npx shedcloud login --server https://shed.example.com --email you@example.com
-Check you@example.com for a sign-in link.
-The page will show this code. Approve only if it matches:  WQKL-U9UN
-Waiting…
-```
-
-Open the email and click the link. Check that the page shows the same code as your terminal, then choose **Approve terminal**. The terminal finishes on its own:
-
-```sh
-Signed in to https://shed.example.com as you@example.com.
-```
-
-The sign-in is saved in `~/.shed/config.json`, so you do this once per computer.
 
 ## Create an app
 
@@ -40,23 +29,34 @@ That's a complete app in one file: a shared list of notes with sign-in and live 
 
 ```sh
 $ npx shedcloud deploy my-app
+First, sign in to Shed (free, no password). This happens once per computer.
+Email [you@example.com]:
+Sent a sign-in link to you@example.com. Open the email "Sign in to Shed" and click the link.
+Approve the terminal only if the page shows this code:  WQKL-U9UN
+Waiting…
 Deployed my-app v1 (1 file)
-  https://my-app.shed.example.com/
+  https://my-app.shed.emergentai.ca/
   Access: people you add
 ```
 
+The first deploy signs you in: open the email, check the page shows the same code as your terminal, and choose **Approve terminal**. The sign-in is saved in `~/.shed/config.json`, so later deploys go straight through.
+
 The folder's name becomes the app's name and its subdomain. Open the address. You're the owner, so it lets you straight in. Add a note.
+
+:::note
+**Running your own Shed?** Sign in to it first with `npx shedcloud login --server https://shed.example.com`. Every command after that uses it.
+:::
 
 ## Share it
 
 ```sh
 $ npx shedcloud share my-app --add sam@example.com
-https://my-app.shed.example.com/
+https://my-app.shed.emergentai.ca/
   access: people you add
   sam@example.com (viewer)
 
 Shed doesn't email anyone. Send them this:
-  I've shared "my-app" with you: https://my-app.shed.example.com/  (sign in with the email address I used: sam@example.com)
+  I've shared "my-app" with you: https://my-app.shed.emergentai.ca/  (sign in with the email address I used: sam@example.com)
 ```
 
 Send Sam that message. When Sam opens the link, Shed asks for their email, sends a sign-in link, and opens the app. As a viewer, Sam sees your notes but no Add box. To let Sam add notes too, make them an editor:

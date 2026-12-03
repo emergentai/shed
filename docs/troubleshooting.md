@@ -17,7 +17,7 @@ The Shed you're signing in to only lets listed people publish, and nobody has sh
 
 ### The terminal is still "Waiting…"
 
-Open the link from the email, check the code matches, and choose **Approve terminal**. Opening the link isn't enough. The terminal stops waiting after 15 minutes; run `shed login` again.
+Open the link from the email, check the code matches, and choose **Approve terminal**. Opening the link isn't enough. If you stopped the terminal (or your agent's command timed out), that's fine: approve the email, then run any `shed` command and it finishes the sign-in. Links last 15 minutes; after that, run `shed login` again.
 
 ### I signed in with the wrong email
 

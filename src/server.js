@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { openStore, rank, token } from './store.js';
 import * as pages from './pages.js';
 import { docsPage, docsMarkdown, llmsTxt } from './docs.js';
+import { startMarkdown, skillMarkdown } from './start.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = path.join(HERE, '..', 'sdk');
@@ -98,6 +99,10 @@ export function createShed(opts = {}) {
     clientIpHeader: (opts.clientIpHeader || '').toLowerCase() || null,
     maxStreamsPerIp: opts.maxStreamsPerIp || 8,
     maxStreams: opts.maxStreams || 150,
+    // Cloud Free: when set, anyone may sign up and publish within these limits (see plans.js).
+    freePlan: opts.freePlan || null,
+    admins: opts.adminEmails || null, // optional (email) => boolean: may delete any app, to take down abuse
+    contact: opts.contact || 'https://emergentai.ca',
   };
   fs.mkdirSync(path.join(cfg.dataDir, 'apps'), { recursive: true });
   const store = openStore(path.join(cfg.dataDir, 'shed.db'));
@@ -129,6 +134,34 @@ export function createShed(opts = {}) {
   const appUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.baseHost}${p}`;
   const appDir = (slug) => path.join(cfg.dataDir, 'apps', slug);
 
+  // ---------------------------------------------------------------- plans
+  // 'free' (Cloud Free limits), 'team' (the server's limits) or 'self-hosted' (no plans at all).
+  function planFor(user) {
+    if (!cfg.freePlan) return 'self-hosted';
+    if (!user) return 'team'; // an app whose creator is gone keeps the server's limits
+    if (user.plan) return user.plan;
+    return cfg.allowedEmails?.(user.email) ? 'team' : 'free';
+  }
+  function limitsFor(user) {
+    const f = cfg.freePlan;
+    if (planFor(user) === 'free') {
+      return { apps: f.apps, deployBytes: f.deploy_mb * 1024 * 1024, recordsPerApp: f.records, dataBytesPerApp: f.data_mb * 1024 * 1024, keepVersions: f.versions };
+    }
+    return { apps: Infinity, deployBytes: cfg.maxDeployBytes, recordsPerApp: cfg.maxRecordsPerApp, dataBytesPerApp: cfg.maxDataBytesPerApp, keepVersions: cfg.keepVersions };
+  }
+  function planInfo(user) {
+    const plan = planFor(user);
+    const l = limitsFor(user);
+    const mb = (b) => Math.round(b / 1024 / 1024);
+    return {
+      name: plan, label: { free: 'Cloud Free', team: 'Cloud Team', 'self-hosted': 'Self-hosted' }[plan] || plan,
+      limits: { apps: Number.isFinite(l.apps) ? l.apps : null, deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions },
+      usage: { apps: store.appsOwnedBy(user.id) },
+      ...(plan === 'free' ? { upgrade_url: platformUrl('/pricing') } : {}),
+    };
+  }
+  const freeNote = (user) => planFor(user) === 'free' ? ` Need more? Cloud Team has no app limit: ${platformUrl('/pricing')}` : '';
+
   function cookie(name, value, maxAgeSec) {
     return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${cfg.secure ? '; Secure' : ''}`;
   }
@@ -143,12 +176,7 @@ export function createShed(opts = {}) {
       return html(res, 200, webUser ? pages.dashboard(webUser, cfg) : pages.home(cfg));
     }
     // Sign-in that starts from an app link names the app, so people know why they're here.
-    const appFor = (next) => {
-      const m = String(next || '').match(/^\/auth\/app\?(.*)$/);
-      // Names the requested address, not the stored app, so the page doesn't reveal which apps exist.
-      const slug = m ? new URLSearchParams(m[1]).get('app') || '' : '';
-      return SLUG_RE.test(slug) ? slug : '';
-    };
+    const appFor = appFromNext;
     if (p === '/login' && req.method === 'GET') {
       const next = safeNext(url.searchParams.get('next'));
       return html(res, 200, pages.login(next, { appName: appFor(next) }));
@@ -207,6 +235,11 @@ export function createShed(opts = {}) {
       return redirect(res, appUrl(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
     }
     if (p.startsWith('/api/')) return api(req, res, url, webUser);
+    // Getting started: a page for people, and the same steps written for coding agents.
+    if (p === '/start' && req.method === 'GET') return html(res, 200, pages.start(cfg, webUser));
+    if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
+    if (p === '/skill.md' && req.method === 'GET') return send(res, 200, skillMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
+    if (p === '/pricing' && req.method === 'GET') return html(res, 200, pages.pricing(cfg, webUser));
     if ((p === '/docs' || p.startsWith('/docs/')) && req.method === 'GET') {
       const slug = p.slice('/docs'.length).replace(/^\/|\/$/g, '');
       if (slug === 'llms.txt') return send(res, 200, llmsTxt(platformUrl('').replace(/\/$/, '')), { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -224,7 +257,9 @@ export function createShed(opts = {}) {
   async function startLogin(email, ip, { next = '/', device = false } = {}) {
     if (!email) throw new HttpError(400, 'A valid email is required.');
     // Invite-only servers: allowed people may publish; anyone an app was shared with may still sign in to open it.
-    if (cfg.allowedEmails && !cfg.allowedEmails(email) && !store.isMemberAnywhere(email)) throw new HttpError(403, 'This server is invite-only.');
+    const linkApp = store.app(appFromNext(next));
+    const openToSignedIn = linkApp && linkApp.signin_role !== 'none';
+    if (!cfg.freePlan && cfg.allowedEmails && !cfg.allowedEmails(email) && !store.isMemberAnywhere(email) && !openToSignedIn) throw new HttpError(403, 'This server is invite-only.');
     limit('login-email:' + email, 5, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
     limit('login-ip:' + ip, 20, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
     const deviceCode = device ? store.createDevice(email) : null;
@@ -258,7 +293,11 @@ export function createShed(opts = {}) {
       : req.headers['x-shed-csrf'] ? webUser : null;
     if (!user) throw new HttpError(401, `Sign in first: npx shedcloud login --server ${platformUrl().replace(/\/$/, '')}`);
 
-    if (p === '/api/me' && m === 'GET') return json(res, 200, { email: user.email, server: platformUrl(), org_domain: cfg.orgDomain });
+    if (p === '/api/me' && m === 'GET') return json(res, 200, { email: user.email, server: platformUrl(), org_domain: cfg.orgDomain, plan: planInfo(user) });
+    // The dashboard's getting-started checklist: what this person has done so far.
+    if (p === '/api/onboarding' && m === 'GET') {
+      return json(res, 200, { terminal: store.hasSession(user.id, 'cli'), deployed: store.appsOwnedBy(user.id) > 0, shared: store.sharedCount(user.id) > 0, plan: planInfo(user) });
+    }
     if (p === '/api/apps' && m === 'GET') {
       return json(res, 200, { apps: store.appsFor(user, cfg.orgDomain).map((a) => ({ ...describe(a, user), members: store.members(a.slug).length })) });
     }
@@ -272,12 +311,12 @@ export function createShed(opts = {}) {
     const app = store.app(slug);
     if (!app) throw new HttpError(404, `No app named "${slug}".`);
     const role = store.roleFor(app, user, cfg.orgDomain);
-    if (rank(role) < rank('viewer')) throw new HttpError(404, `No app named "${slug}".`);
+    if (rank(role) < rank('viewer') && !(m === 'DELETE' && cfg.admins?.(user.email))) throw new HttpError(404, `No app named "${slug}".`);
 
     if (action === '' && m === 'GET') {
       return json(res, 200, { ...describe(app, user), members: store.members(slug), versions: store.versions(slug), records: store.countRecords(slug) });
     }
-    if (role !== 'owner') throw new HttpError(403, 'Only an owner can change this app.');
+    if (role !== 'owner' && !(action === '' && m === 'DELETE' && cfg.admins?.(user.email))) throw new HttpError(403, 'Only an owner can change this app.');
 
     if (action === '/share' && m === 'POST') {
       const body = await readJson(req);
@@ -287,7 +326,7 @@ export function createShed(opts = {}) {
         if (!email) throw new HttpError(400, `Not an email: ${c.email}`);
         if (!MEMBER_ROLES.includes(c.role)) throw new HttpError(400, `Role must be one of ${MEMBER_ROLES.join(', ')}.`);
       }
-      for (const k of ['org_role', 'public_role']) {
+      for (const k of ['org_role', 'public_role', 'signin_role']) {
         if (body[k] !== undefined && !ACCESS_ROLES.includes(body[k])) throw new HttpError(400, `${k} must be one of ${ACCESS_ROLES.join(', ')}.`);
       }
       if (body.org_role && body.org_role !== 'none' && !cfg.orgDomain) throw new HttpError(400, 'This server has no organization domain set (--org-domain).');
@@ -307,7 +346,7 @@ export function createShed(opts = {}) {
       return json(res, 200, describe(store.app(slug), user));
     }
     if (action === '' && m === 'DELETE') {
-      if (app.owner_id !== user.id) throw new HttpError(403, 'Only the creator can delete an app.');
+      if (app.owner_id !== user.id && !cfg.admins?.(user.email)) throw new HttpError(403, 'Only the creator can delete an app.');
       store.deleteApp(slug);
       await fsp.rm(appDir(slug), { recursive: true, force: true });
       return json(res, 200, { deleted: slug });
@@ -318,7 +357,8 @@ export function createShed(opts = {}) {
   function describe(app, user) {
     return {
       slug: app.slug, name: app.name, url: appUrl(app.slug), version: app.current_version,
-      role: store.roleFor(app, user, cfg.orgDomain), org_role: app.org_role, public_role: app.public_role,
+      role: store.roleFor(app, user, cfg.orgDomain), org_role: app.org_role, public_role: app.public_role, signin_role: app.signin_role,
+      rules: app.rules ? JSON.parse(app.rules) : {},
       owner: store.userById(app.owner_id)?.email, updated_at: app.updated_at,
     };
   }
@@ -328,7 +368,7 @@ export function createShed(opts = {}) {
       throw new HttpError(400, 'App names are 1-40 lowercase letters, digits or dashes, and not a reserved word.');
     }
     let app = store.app(slug);
-    if (!app && cfg.allowedEmails && !cfg.allowedEmails(user.email)) throw new HttpError(403, 'Publishing on this server is invite-only.');
+    if (!app && !cfg.freePlan && cfg.allowedEmails && !cfg.allowedEmails(user.email)) throw new HttpError(403, 'Publishing on this server is invite-only.');
     const role = app ? store.roleFor(app, user, cfg.orgDomain) : null;
     if (app && role !== 'owner') {
       // Someone who can already open the app is updating it, not grabbing its name.
@@ -338,14 +378,27 @@ export function createShed(opts = {}) {
       }
       throw new HttpError(403, `"${slug}" is taken. Pick another name with --name.`);
     }
-    const body = await readJson(req, cfg.maxDeployBytes * 1.4);
+    // Limits follow the app's creator, so an owner they added can update it but not grow it past its plan.
+    const owner = app ? store.userById(app.owner_id) || user : user;
+    const lim = limitsFor(owner);
+    if (!app) {
+      const have = store.appsOwnedBy(user.id);
+      if (have >= lim.apps) {
+        const mine = store.appsFor(user, null).filter((a) => a.owner_id === user.id).map((a) => a.slug);
+        throw new HttpError(402, `Cloud Free includes ${lim.apps} apps, and you have ${have} (${mine.join(', ')}). Deploy a new version of one of them, or delete one you no longer need with: npx shedcloud rm <app> --yes.${freeNote(user)}`);
+      }
+    }
+    // Read up to the server's own cap (base64 adds a third), so a deploy over the plan's limit gets a clear message, not a dropped connection.
+    const body = await readJson(req, Math.max(lim.deployBytes, cfg.maxDeployBytes) * 1.4);
     const files = Array.isArray(body.files) ? body.files : [];
     if (!files.length) throw new HttpError(400, 'Nothing to deploy.');
     if (files.length > cfg.maxFiles) throw new HttpError(413, `Too many files (max ${cfg.maxFiles}).`);
 
     const decoded = files.map((f) => ({ path: safeRelPath(f.path), data: Buffer.from(String(f.data || ''), 'base64') }));
     const bytes = decoded.reduce((n, f) => n + f.data.length, 0);
-    if (bytes > cfg.maxDeployBytes) throw new HttpError(413, 'Deploy is too large.');
+    if (bytes > lim.deployBytes) {
+      throw new HttpError(413, `Deploy is too large: ${(bytes / 1048576).toFixed(1)} MB, and the limit is ${Math.round(lim.deployBytes / 1048576)} MB. Deploy only the built output (for example dist/), without source maps, videos or data files.${freeNote(owner)}`);
+    }
 
     const tmp = path.join(cfg.dataDir, 'apps', `.tmp-${randomUUID()}`);
     try {
@@ -355,15 +408,17 @@ export function createShed(opts = {}) {
         await fsp.writeFile(dest, f.data);
       }
       const name = String(body.name || slug).slice(0, 80);
+      const rules = body.rules === undefined ? undefined : parseRules(body.rules);
       const version = store.tx(() => {
         if (!app) app = store.createApp(slug, name, user.id);
+        if (rules !== undefined) store.setRules(slug, rules);
         return store.addVersion(slug, user.email, decoded.length, bytes);
       });
       await fsp.mkdir(appDir(slug), { recursive: true });
       await fsp.rename(tmp, path.join(appDir(slug), `v${version}`));
       store.setCurrentVersion(slug, version);
       // Keep the newest versions; older ones are deleted so deploys can't fill the disk.
-      for (const old of store.versions(slug).slice(cfg.keepVersions)) {
+      for (const old of store.versions(slug).slice(lim.keepVersions)) {
         store.deleteVersion(slug, old.version);
         await fsp.rm(path.join(appDir(slug), `v${old.version}`), { recursive: true, force: true });
       }
@@ -417,7 +472,7 @@ export function createShed(opts = {}) {
     }
 
     const owner = store.userById(app.owner_id)?.email || null;
-    if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name, owner: user ? owner : null } });
+    if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name, owner: user ? owner : null, rules: app.rules ? JSON.parse(app.rules) : {} } });
     if (p === '/_shed/events') return events(req, res, slug, !user);
     if (p.startsWith('/_shed/db/')) return data(req, res, url, app, user, role);
     if (p.startsWith('/_shed/')) throw new HttpError(404, 'Not found.');
@@ -436,8 +491,15 @@ export function createShed(opts = {}) {
     const slug = app.slug;
     const m = req.method;
     const by = user?.email || null;
+    const lim = limitsFor(store.userById(app.owner_id));
     const show = user ? (r) => r : redactRecord; // what this person may see of _meta
     const needEdit = () => { if (rank(role) < rank('editor')) throw new HttpError(403, 'You can view this app but not change it.'); };
+    // "author" rule: editors add records; only whoever created one (or an owner) changes or deletes it.
+    const rule = app.rules ? JSON.parse(app.rules)[collection] : null;
+    const needAuthor = (rec) => {
+      if (rule !== 'author' || !rec || role === 'owner') return;
+      if (!user || rec._meta.created_by !== user.email) throw new HttpError(403, `In "${collection}", only the person who added a record can change it.`);
+    };
 
     if (m === 'GET' && !id) {
       const n = Math.trunc(Number(url.searchParams.get('limit')) || 1000);
@@ -449,6 +511,7 @@ export function createShed(opts = {}) {
     }
     needEdit();
     if (m === 'DELETE' && id) {
+      needAuthor(store.getRecord(slug, collection, id));
       const ok = store.deleteRecord(slug, collection, id);
       if (ok) broadcast(slug, { op: 'delete', collection, id, by });
       return json(res, ok ? 200 : 404, ok ? { deleted: id } : { error: 'Not found.' });
@@ -458,17 +521,21 @@ export function createShed(opts = {}) {
     const { id: bodyId, _meta, ...fields } = body;
     let recId = id, merged = fields;
     if (m === 'POST' && !id) {
-      if (store.countRecords(slug) >= cfg.maxRecordsPerApp) throw new HttpError(413, 'This app has reached its record limit.');
+      if (rule === 'author' && bodyId && store.getRecord(slug, collection, String(bodyId))) throw new HttpError(409, `A record with id "${bodyId}" already exists in "${collection}".`);
+      if (store.countRecords(slug) >= lim.recordsPerApp) throw new HttpError(413, `This app has reached its record limit (${lim.recordsPerApp.toLocaleString('en-US')}). Delete records it no longer needs.`);
       recId = bodyId && ID_RE.test(String(bodyId)) ? String(bodyId) : randomUUID();
     } else if (m === 'PATCH' && id) {
       const cur = store.getRecord(slug, collection, id);
       if (!cur) throw new HttpError(404, 'Not found.');
+      needAuthor(cur);
       const { id: _i, _meta: _m, ...old } = cur;
       merged = { ...old, ...fields };
-    } else if (!(m === 'PUT' && id)) {
+    } else if (m === 'PUT' && id) {
+      needAuthor(store.getRecord(slug, collection, id));
+    } else {
       throw new HttpError(405, 'Method not allowed.');
     }
-    if (store.dataBytes(slug) + JSON.stringify(merged).length > cfg.maxDataBytesPerApp) throw new HttpError(413, 'This app has reached its data limit.');
+    if (store.dataBytes(slug) + JSON.stringify(merged).length > lim.dataBytesPerApp) throw new HttpError(413, `This app has reached its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB). Delete records it no longer needs.`);
     const rec = store.putRecord(slug, collection, recId, merged, by);
     broadcast(slug, { op: 'put', collection, id: recId, record: rec, by });
     return json(res, m === 'POST' ? 201 : 200, show(rec));
@@ -569,9 +636,30 @@ function normEmail(e) {
 }
 
 // Only same-host relative paths: never "//evil.com" or "https://...".
+// The app a sign-in started from (/auth/app?app=<slug>), or ''. Names the requested address,
+// not a stored app, so sign-in pages don't reveal which apps exist.
+function appFromNext(next) {
+  const m = String(next || '').match(/^\/auth\/app\?(.*)$/);
+  const slug = m ? new URLSearchParams(m[1]).get('app') || '' : '';
+  return SLUG_RE.test(slug) ? slug : '';
+}
+
 export function safeNext(next) {
   const s = String(next || '/');
   return s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') && !/[\r\n]/.test(s) ? s : '/';
+}
+
+// shed.json "rules": { "<collection>": "author" }. The only rule so far: editors add, authors change their own.
+export function parseRules(r) {
+  if (r === null) return null;
+  if (typeof r !== 'object' || Array.isArray(r)) throw new HttpError(400, 'rules in shed.json is an object: { "collection": "author" }.');
+  const out = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (!NAME_RE.test(k)) throw new HttpError(400, `rules: "${k}" isn't a collection name.`);
+    if (v !== 'author') throw new HttpError(400, `rules: "${k}" is "${v}"; the only rule is "author" (editors add records, only their author or an owner changes them).`);
+    out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 export function safeRelPath(p) {
