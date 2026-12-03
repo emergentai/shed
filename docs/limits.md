@@ -9,9 +9,9 @@ On Shed Cloud, everyone starts on **Cloud Free**: $0, no card. A self-hosted She
 
 | | Cloud Free | Cloud Team | Self-hosted |
 |---|---|---|---|
-| Price | $0 | $0 for now, [on request](https://emergentai.ca) | Free |
+| Price | $0 | $25/month per team, [on request](https://emergentai.ca) | Free |
 | Apps | 3 you create | 20 per team | No limit |
-| Team members | | 50 | No limit |
+| Team members | | 10 | No limit |
 | Viewers and editors | No limit | No limit | No limit |
 | Deploy size | 5 MB | 25 MB | 50 MB |
 | Records per app | 10,000 | 50,000 | 50,000 |

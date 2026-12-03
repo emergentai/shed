@@ -65,7 +65,7 @@ ${u.limits_hit.length ? `<table class="sh-ledger"><thead><tr><th>Limit</th><th c
 </div>
 
 <h2>Cloud Team</h2>
-<p class="sh-mute" style="max-width:70ch">Teams are switched on here, for organizations that asked. The admin you name manages the team's people; they get ${'$'}0 Cloud Team limits for the team's apps.</p>
+<p class="sh-mute" style="max-width:70ch">Teams are switched on here, for organizations that asked. The admin you name manages the team's people; they get Cloud Team limits for the team's apps. Cloud Team is $25 a month per team, invoiced.</p>
 ${teams.length ? `<div class="scroll"><table class="sh-ledger"><thead><tr><th>Team</th><th>Address</th><th class="num">Apps</th><th class="num">People</th><th>Since</th></tr></thead><tbody>${teams.map((t) => `<tr><td><a href="/teams/${esc(t.slug)}">${esc(t.name)}</a></td><td class="sh-mono"><a href="${esc(t.url)}">${esc(t.url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a></td><td class="num">${n(t.usage.apps)}${t.limits.apps ? ' / ' + n(t.limits.apps) : ''}</td><td class="num">${n(t.usage.members)}</td><td class="sh-mono">${t.created_at ? when(t.created_at).slice(0, 10) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sh-mute">No teams yet.</p>'}
 <form id="new-team" class="stack" style="max-width:560px;margin-top:22px">
   <label>Team name<input name="name" placeholder="Acme" required></label>

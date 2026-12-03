@@ -280,7 +280,7 @@ async function team([sub, ...rest], args) {
   switch (sub) {
     case 'ls': case undefined: {
       const { teams } = await request('GET', '/api/teams');
-      if (!teams.length) return console.log('You\'re not on a team. Cloud Team is $0 for now and switched on per organization: reach out at https://emergentai.ca');
+      if (!teams.length) return console.log('You\'re not on a team. Cloud Team ($25/month per team) is switched on per organization: reach out at https://emergentai.ca');
       for (const t of teams) show(t);
       return;
     }

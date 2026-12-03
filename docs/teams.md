@@ -1,18 +1,18 @@
 ---
 title: Teams (Cloud Team)
-description: Give a group its own address, its own 20 apps and one place to find them, with Google sign-in. $0 for now, switched on by Shed for your organization.
+description: Give a group its own address, its own 20 apps and one place to find them, with Google sign-in. $25 a month per team, switched on by Shed for your organization.
 ---
 
 A **team** is a group of people who share their tools. On Shed Cloud a team gets:
 
 | | Cloud Team |
 |---|---|
-| Price | $0 for now |
+| Price | $25 a month per team, flat, invoiced |
 | Apps | 20 per team, on top of each member's own Cloud Free apps |
 | Team address | `your-team.shedcloud.dev`: every team app, in one list, for members only |
 | Who can open team apps | Everyone on the team (editors by default; each app's owner can make the team viewers, or turn it off) |
 | Sign-in | Email link, or **Continue with Google** |
-| Members | Up to 50, plus unlimited people you share single apps with |
+| Members | Up to 10 (more on request), plus unlimited people you share single apps with |
 | Deploy size | 25 MB |
 | Data per app | 100 MB, 50,000 records |
 | Versions kept | The last 10, with one-click rollback |

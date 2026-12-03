@@ -129,7 +129,7 @@ export function pricing(cfg, user) {
     <a class="sh-btn is-quiet" href="/docs/self-host">Self-host guide</a></div>`;
   const body = `<span class="sh-label">Pricing</span>
 <h1 style="margin-top:14px;max-width:16ch">Viewers are free. Always.</h1>
-<p class="lead" style="margin-top:22px">Cloud Free is open to everyone, with no card. Cloud Team is $0 for now, for groups we set up with you. Or run the same open-source server yourself.</p>
+<p class="lead" style="margin-top:22px">Cloud Free is open to everyone, with no card. Cloud Team is $25 a month per team, set up with you. Or run the same open-source server yourself.</p>
 <div class="plans">${cards}${oss}</div>
 <div class="faq">
   <div><h3>Who counts against my limits?</h3><p>Only apps you create. People you share with, as viewers or editors, don't count and need no account of their own beyond an email.</p></div>
@@ -137,7 +137,7 @@ export function pricing(cfg, user) {
   <div><h3>Do I need a card for Cloud Free?</h3><p>No. Sign in with your email and deploy. There's no trial clock.</p></div>
   <div><h3>Can my agent sign me up?</h3><p>Yes. Paste <a href="/start">one sentence</a> into it. It asks for your email; you click one link.</p></div>
   <div><h3>Is my data private?</h3><p>An app opens only for the people you add until you choose otherwise. Each app has its own origin, so no app can read another's data. See <a href="/docs/security">Security</a>.</p></div>
-  <div><h3>How do we get Cloud Team?</h3><p><a href="${esc(cfg.contact)}">Reach out to EmergentAI</a>. We switch it on for your organization and make you its admin; you add your people. It's $0 while we learn what teams need.</p></div>
+  <div><h3>How do we get Cloud Team?</h3><p><a href="${esc(cfg.contact)}">Reach out to EmergentAI</a>. We switch it on for your organization and make you its admin; you add your people. It's $25 a month per team, flat, for up to ${t.members} members, billed by invoice. Need more members? Ask.</p></div>
   <div><h3>Do team apps use up my free apps?</h3><p>No. A team's ${t.apps} apps are its own; your Cloud Free apps stay yours. Move an app between them any time.</p></div>
   <div><h3>Need more than that?</h3><p><a href="${esc(cfg.contact)}">Talk to us</a>, or self-host: the open-source server has no limits you didn't set.</p></div>
   <div><h3>Can I leave?</h3><p>Any time. Shed is open source: run the same server yourself and deploy the same folders to it.</p></div>
