@@ -159,8 +159,8 @@ test('getting-started pages: /start, /start.md, /skill.md, /pricing', async () =
   assert.match(skill.text, /^---\nname: shed\ndescription: /);
   const price = await req('GET', base, '/pricing');
   assert.match(price.text, /Viewers are free/);
-  // Cloud Team is $0, and asked for rather than bought: its button reaches out to EmergentAI.
-  assert.match(price.text, /Cloud Team<\/span>\s*<div><div class="price">\$0/);
+  // Cloud Team is $25 a month, and asked for rather than bought: its button reaches out to EmergentAI.
+  assert.match(price.text, /Cloud Team<\/span>\s*<div><div class="price">\$25<\/div><div class="per">per team \/ month, flat/);
   assert.match(price.text, /href="https:\/\/emergentai\.ca">Reach out to EmergentAI/);
   assert.doesNotMatch(price.text, /Cloud Business|per publisher|\$15|\$35/);
 });

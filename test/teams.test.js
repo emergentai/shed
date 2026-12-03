@@ -80,7 +80,7 @@ test('team plan spec: defaults are 20 apps, and typos are refused', () => {
   assert.equal(parseTeamPlan('apps=7').apps, 7);
   assert.throws(() => parseTeamPlan('aps=7'), /SHED_TEAM_PLAN/);
   const team = PLANS.find((p) => p.id === 'team');
-  assert.equal(team.price, '$0');
+  assert.equal(team.price, '$25');
   assert.match(team.cta, /EmergentAI/);
 });
 

@@ -69,7 +69,7 @@ async function load() {
   el.innerHTML = head +
     section('Apps', 'Everyone on the team can open these. Each app\\'s owner chooses whether the team can view or edit it.', apps + deployHint) +
     section('People', admin ? 'Members open and deploy team apps. Admins also manage people and every team app.' : 'Only a team admin can add or remove people.', people) +
-    section('Plan', esc(t.plan) + (t.plan === 'Cloud Team' ? ' is $0 for now.' : '.'), limits);
+    section('Plan', esc(t.plan) + (t.plan === 'Cloud Team' ? ' is $25 a month per team, flat.' : '.'), limits);
 }
 const change = async (members, invite) => {
   try {
