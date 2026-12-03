@@ -38,6 +38,8 @@ const TOOLS = [
   { name: 'shed_whoami', description: 'Who is signed in, on which Shed, their plan and how much of it is used.', inputSchema: { type: 'object', properties: {} } },
   { name: 'shed_list', description: 'List the apps the signed-in user can open.', inputSchema: { type: 'object', properties: {} } },
   { name: 'shed_info', description: 'Show an app: URL, sharing, versions, record count.', inputSchema: { type: 'object', properties: { app: { type: 'string' } }, required: ['app'] } },
+  { name: 'shed_delete', description: 'Delete an app for good: every version, all of its data, and its address. There is no undo. Only call this after the user has explicitly asked to delete this app by name in this conversation; never to free a slot or clean up on your own.',
+    inputSchema: { type: 'object', properties: { app: { type: 'string' }, confirm: { type: 'string', description: 'The app name again, exactly, to confirm.' } }, required: ['app', 'confirm'] } },
   { name: 'shed_init', description: 'Write a starter app (a shared notes list using the SDK) into a folder.', inputSchema: { type: 'object', properties: { folder: { type: 'string' } }, required: ['folder'] } },
 ];
 
@@ -69,6 +71,12 @@ async function callTool(name, a) {
     case 'shed_list': {
       const { apps } = await request('GET', '/api/apps');
       return apps.length ? apps.map((x) => `${x.slug} v${x.version} (${x.role}) ${x.url}`).join('\n') : 'No apps yet.';
+    }
+    case 'shed_delete': {
+      if (a.confirm !== a.app) throw new Error(`Not deleted: confirm must be the app name, "${a.app}".`);
+      const info = await request('GET', `/api/apps/${a.app}`);
+      await request('DELETE', `/api/apps/${a.app}`);
+      return `Deleted ${a.app}: ${info.versions.length} version${info.versions.length === 1 ? '' : 's'} and ${info.records} record${info.records === 1 ? '' : 's'}. Its address ${info.url} no longer works, and the name is free again.`;
     }
     case 'shed_info': return JSON.stringify(await request('GET', `/api/apps/${a.app}`), null, 2);
     case 'shed_init': {

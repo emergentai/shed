@@ -69,6 +69,8 @@ main { flex: 1 0 auto; width: 100% }
 .apps .access-m { display: none }
 .inv { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink-2); margin-top: 10px; text-transform: none; letter-spacing: 0; font-weight: 400 }
 .inv input { width: auto; margin: 0 }
+button.is-danger.is-quiet { color: var(--stop); border-color: var(--stop) }
+button.is-danger.is-quiet:hover { background: var(--stop); color: #fff }
 .apps tr.is-open td { background: var(--paper-2) }
 .drawer td { background: var(--paper-2); padding: 4px 18px 22px !important }
 .drawer .split { gap: 36px }
@@ -221,9 +223,10 @@ export function dashboard(user, cfg) {
 
 <script>
 const ORG = ${JSON.stringify(cfg.orgDomain)};
+const ME = ${JSON.stringify(user.email).replace(/</g, '\\u003c')};
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const api = async (p, body) => {
-  const r = await fetch(p, { method: body ? 'POST' : 'GET', headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+const api = async (p, body, method) => {
+  const r = await fetch(p, { method: method || (body ? 'POST' : 'GET'), headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
   const j = await r.json(); if (!r.ok) throw new Error(j.error); return j;
 };
 const sel = (cur, list, attrs) => '<select ' + attrs + '>' + list.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
@@ -288,7 +291,9 @@ async function fillDrawer(slug) {
     a.versions.slice(0, 6).map((v) => '<div><span class="sh-mono">v' + v.version + ' <span class="sh-mute">' + ago(v.created_at) + ' · ' + esc(v.created_by) + '</span></span>' +
       (v.version === a.version ? '<span class="sh-tape is-signal">Live</span>' : '<button class="is-quiet is-small" data-restore="' + v.version + '">Restore</button>') + '</div>').join('') + '</div>' +
     (a.versions.length > 6 ? '<p class="sh-mute" style="font-size:14px;margin-top:8px">' + (a.versions.length - 6) + ' older versions: <code>npx shedcloud info ' + esc(slug) + '</code></p>' : '') +
-    '<p class="sh-mute" style="font-size:14px;margin-top:8px">Restoring changes the code people see. Data stays as it is.</p></div></div>';
+    '<p class="sh-mute" style="font-size:14px;margin-top:8px">Restoring changes the code people see. Data stays as it is.</p>' +
+    (a.owner === ME ? '<div class="sh-label" style="margin:22px 0 6px">Delete</div><p class="sh-mute" style="font-size:14px;margin:0 0 10px">Removes the app, its ' + a.versions.length + (a.versions.length === 1 ? ' version' : ' versions') + ' and ' + a.records + (a.records === 1 ? ' record' : ' records') + ' for good, and frees its name. Nobody can open it after this.</p><button class="is-quiet is-small is-danger" data-delete="' + esc(slug) + '">Delete app…</button>' : '') +
+    '</div></div>';
 }
 const share = async (slug, body) => {
   try {
@@ -301,6 +306,16 @@ const share = async (slug, body) => {
 document.addEventListener('click', async (e) => {
   const c = e.target.closest('[data-copy-link]');
   if (c) { await navigator.clipboard.writeText(c.dataset.copyLink); c.textContent = 'Copied'; setTimeout(() => (c.textContent = 'Copy link'), 1400); return; }
+  const del = e.target.closest('[data-delete]');
+  if (del) {
+    const slug = del.dataset.delete;
+    const typed = prompt('This deletes ' + slug + ', every version and all its data. There is no undo.\\n\\nType the app name to confirm:');
+    if (typed === null) return;
+    if (typed.trim() !== slug) { alert('That isn\\'t "' + slug + '", so nothing was deleted.'); return; }
+    del.disabled = true; del.textContent = 'Deleting…';
+    try { await api('/api/apps/' + slug, null, 'DELETE'); open = null; } catch (err) { alert(err.message); }
+    await onboarding().catch(() => {}); return load();
+  }
   const r = e.target.closest('[data-restore]');
   if (r) {
     r.disabled = true; r.textContent = 'Restoring…';
