@@ -11,7 +11,7 @@ import fs from 'node:fs';
 
 const DAY = 864e5;
 const BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
-export const EVENT_KINDS = ['signup', 'login', 'deploy', 'share', 'invite', 'rollback', 'app_deleted', 'app_open', 'limit_hit', 'error'];
+export const EVENT_KINDS = ['signup', 'login', 'deploy', 'share', 'invite', 'rollback', 'app_deleted', 'app_open', 'limit_hit', 'error', 'ai_connect', 'ai_disconnect', 'ai_publish', 'ai_tool_error', 'web_publish', 'entries_removed'];
 
 // A short, low-cardinality name for a request, for metrics and logs. Never includes ids, tokens or app names.
 export function routeOf(host, baseHost, method, pathname) {
@@ -21,6 +21,10 @@ export function routeOf(host, baseHost, method, pathname) {
   if (onPlatform) {
     if (p === '/') return 'home';
     if (p === '/healthz') return 'health';
+    if (p === '/mcp') return 'mcp';
+    if (p.startsWith('/oauth/') || p.startsWith('/.well-known/')) return 'oauth';
+    if (p === '/connect' || p === '/new') return 'start';
+    if (p === '/api/publish') return 'api_deploy';
     if (p.startsWith('/login') || p === '/logout' || p === '/auth/app' || p.startsWith('/api/auth/')) return 'auth';
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return 'api_teams';
     if (p.startsWith('/teams/')) return 'team_settings';

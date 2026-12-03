@@ -1,0 +1,253 @@
+// The hosted MCP server at <server>/mcp: Shed as a connector in Claude, ChatGPT and any AI app
+// that speaks MCP over HTTP. The people using it are in a chat, not a terminal: they have a page
+// or a component the AI just made, never a folder. So the tools take code, not paths, and every
+// answer is written for the AI to pass on in plain words.
+//
+// Transport: Streamable HTTP, stateless (each POST is answered with JSON). Auth: OAuth (oauth.js).
+import { filesFromChat, slugFromTitle } from './wrap.js';
+import { HttpError } from './errors.js';
+
+export const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
+const MAX_CODE_CHARS = 120000;
+
+export const instructions = (origin) => `Shed puts the pages and small apps you make in this chat online, with a link the user can share like a Google Doc. The user is usually not technical: never mention terminals, folders, deploys, the CLI, JSON or "the API". Say "put it online", "publish", "your link", "share".
+
+How to help:
+1. When the user wants something they made here online ("put this on Shed", "make this a link", "share this with my team"), call publish_app with the complete code: html for a full HTML page, or react for a single React component with a default export (what a Claude artifact or ChatGPT canvas holds). Give it a short human title.
+2. Give the user the link from the result. A new app is private to them until shared, so ask who should have it: specific people (by email; they get an invite), anyone with the link, or everyone at their company. Then call share_app. Prefer "can view" unless people need to add or change things (polls, sign-up sheets, trackers need "can edit").
+3. Before publishing anything people type into, decide who may see the entries, and say it to the user in plain words:
+   - Everyone with access sees everything, with who wrote it (the default): fine for a team tracker, a shared list, a public poll's totals.
+   - "private": each person sees only what they entered; the user (the owner) sees all of it. Use for sign-up forms with personal details, requests, feedback with names.
+   - "anonymous": people submit; only the owner sees the answers, and no email is kept with them. Use for surveys and anything sensitive (HR, wellbeing, votes people may not want traced).
+   Set it with publish_app's privacy, e.g. { "responses": "anonymous" }, and write the page to match (with private/anonymous, a person's list only shows their own entries, or none). Tell respondents on the page what happens to their answers.
+4. To change an app later, call get_app_code, edit that code, and publish_app again with app set to its name. The address stays the same and the data people entered is kept.
+5. To answer "what did people submit / who signed up / summarise the responses", call get_app_data.
+
+Making apps that work on Shed:
+- A page can save shared data that everyone with access sees, live. Load <script src="/_shed/sdk.js"></script>, then: const c = shed.db('responses'); await c.add({...}); const all = await c.list(); c.subscribe((records) => render(records)); c.update(id, patch); c.remove(id). Records get id and _meta {created_by, created_at}. await shed.me() gives { user: { email } | null, role: 'viewer'|'editor'|'owner' }.
+- A page that saves with localStorage keeps data in each person's own browser, so nobody else sees it. When publishing such a page (e.g. one pasted from another chat), set share_saved_data: true and Shed shares what it saves with everyone who has access; or rewrite it to use shed.db.
+- To take out one entry (a duplicate, a mistake, something rude), use get_app_data to find it, then remove_entries.
+- Claude artifacts that use window.storage work unchanged: shared: true data is shared by everyone with access; personal data stays in each person's browser.
+- People who can only view can't save. For a poll, form or sign-up sheet, share it with "can edit".
+- No server code and no secret API keys: a page can't call paid APIs or window.claude. Everything runs in the browser.
+- React components may use Tailwind classes, lucide-react, recharts, and most npm packages by name. shadcn/ui (imports from "@/components/ui/...") does not exist outside Claude: rewrite those parts as plain elements with Tailwind classes before publishing.
+Help: ${origin}/docs/ai-apps`;
+
+const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
+const APP = str('The app\'s name, as list_apps or an earlier result shows it, e.g. "team-lunch-poll".');
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+export const TOOLS = [
+  {
+    name: 'publish_app', title: 'Put a page or app online',
+    description: 'Put a web page or small app online with Shed and get its link. Send the complete code, either as html (a full HTML document) or as react (one React component with a default export, like a Claude artifact or a ChatGPT canvas). To update an app published before, set app to its name: the address stays the same, data people entered is kept, and the previous version is kept so it can be restored. A new app is private to the user until shared with share_app.',
+    inputSchema: { type: 'object', properties: {
+      title: str('A short human name, e.g. "Team lunch poll". A new app\'s address is made from it.'),
+      html: str('The complete HTML page. Inline its CSS and JavaScript, or add them as files.'),
+      react: str('A React component (JSX or TSX) with a default export. Shed adds React, Tailwind and the imports it uses.'),
+      files: { type: 'array', description: 'Optional extra files the page links to, e.g. style.css or data.json.', items: { type: 'object', properties: {
+        path: str('Path relative to the page, e.g. "style.css" or "img/logo.svg".'), content: str('Text content.'), base64: str('Binary content, base64-encoded, instead of content.') }, required: ['path'] } },
+      app: str('Only to update an existing app: its name. Leave out to make a new app.'),
+      privacy: { type: 'object', description: 'Who sees the entries in each collection the page saves to, e.g. { "responses": "anonymous" }. "shared": everyone with access sees all (default). "private": each person sees only their own; the owner sees all. "anonymous": only the owner sees them, with no names. When updating an app, send it again or it goes back to shared.',
+        additionalProperties: { type: 'string', enum: ['shared', 'private', 'anonymous'] } },
+      share_saved_data: { type: 'boolean', description: 'For a page that saves with localStorage: share what it saves with everyone who has access, live. Without it, each person only sees what they saved in their own browser.' },
+    }, required: ['title'] },
+    annotations: { title: 'Put a page or app online', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  },
+  {
+    name: 'share_app', title: 'Share an app',
+    description: 'Change who can open an app the user owns: add people by email (they get an email invite with a link that signs them in), remove people, or open it to anyone with the link, to everyone at the user\'s company, or to anyone who signs in. "edit" lets people add and change the app\'s data (needed for polls, forms, sign-up sheets); "view" only lets them look.',
+    inputSchema: { type: 'object', properties: {
+      app: APP,
+      add: { type: 'array', description: 'People to give access.', items: { type: 'object', properties: { email: str('Their email address. Never guess one; ask the user.'), can: str('view or edit. Defaults to view.', { enum: ['view', 'edit'] }) }, required: ['email'] } },
+      remove: { type: 'array', items: { type: 'string' }, description: 'Emails of people to take off.' },
+      invite: { type: 'boolean', description: 'Email the people in add an invite. Defaults to true; set false only if the user will send the link themselves.' },
+      anyone_with_link: str('Anyone with the link, no account needed. "edit" means strangers could change the data: only for things like a public poll, and say so to the user.', { enum: ['off', 'view', 'edit'] }),
+      company: str('Everyone with an email at the user\'s company domain (not available for gmail.com and other personal addresses).', { enum: ['off', 'view', 'edit'] }),
+      anyone_signed_in: str('Anyone who signs in with their email and has the link. Every change shows who made it. Use for "my team" when you don\'t have their emails.', { enum: ['off', 'view', 'edit'] }),
+      only_domain: str('With anyone_signed_in: only emails at this domain, e.g. "acme.com". Empty string removes the limit.'),
+    }, required: ['app'] },
+    annotations: { title: 'Share an app', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  { name: 'remove_entries', title: 'Remove entries', description: 'Remove entries from an app the user owns: a duplicate sign-up, a mistake, something rude. get_app_data shows each entry\'s id and collection. Only after the user has asked to remove these.',
+    inputSchema: { type: 'object', properties: { app: APP, collection: str('The collection the entries are in, as get_app_data shows it.'), ids: { type: 'array', items: { type: 'string' }, description: 'The ids of the entries to remove.' } }, required: ['app', 'collection', 'ids'] },
+    annotations: { title: 'Remove entries', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } },
+  { name: 'list_apps', title: 'List my apps', description: 'List the user\'s apps on Shed: the ones they made and the ones someone added them to by email, with links and who can open each. Apps opened to a whole company or to anyone with the link aren\'t listed unless the user was added; get_app works on those by name.',
+    inputSchema: { type: 'object', properties: {} }, annotations: { title: 'List my apps', ...READ } },
+  { name: 'get_app', title: 'Show an app', description: 'Show one app: its link, who can open it, its versions, and how much data it holds.',
+    inputSchema: { type: 'object', properties: { app: APP }, required: ['app'] }, annotations: { title: 'Show an app', ...READ } },
+  { name: 'get_app_code', title: 'Get an app\'s code', description: 'Get the code of an app the user owns, to change it and publish it again with publish_app. Apps published from a React component return that component.',
+    inputSchema: { type: 'object', properties: { app: APP }, required: ['app'] }, annotations: { title: 'Get an app\'s code', ...READ } },
+  { name: 'get_app_data', title: 'Read an app\'s data', description: 'Read what people have entered in an app (votes, responses, sign-ups, items), with who added each and when. Use it to answer questions about the data or summarise it.',
+    inputSchema: { type: 'object', properties: { app: APP, collection: str('Only this collection. Leave out to get all of them.'), limit: { type: 'integer', description: 'Most records per collection (default 200, max 1000).' } }, required: ['app'] },
+    annotations: { title: 'Read an app\'s data', ...READ } },
+  { name: 'restore_version', title: 'Restore an earlier version', description: 'Put an app back to an earlier version of its page (undo a publish). Data people entered is not changed. get_app lists the versions.',
+    inputSchema: { type: 'object', properties: { app: APP, version: { type: 'integer', description: 'The version number to go back to.' } }, required: ['app', 'version'] },
+    annotations: { title: 'Restore an earlier version', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+  { name: 'delete_app', title: 'Delete an app', description: 'Delete an app for good: its page, every version, all of its data, and its address. There is no undo. Only when the user has asked, in this conversation, to delete this app by name.',
+    inputSchema: { type: 'object', properties: { app: APP, confirm: str('The app name again, exactly, to confirm.') }, required: ['app', 'confirm'] },
+    annotations: { title: 'Delete an app', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } },
+  { name: 'my_account', title: 'My Shed account', description: 'Who the user is signed in as on Shed, their plan, how many apps they have and how many it includes.',
+    inputSchema: { type: 'object', properties: {} }, annotations: { title: 'My Shed account', ...READ } },
+];
+
+const ROLE = { off: 'none', view: 'viewer', edit: 'editor' };
+// publish_app's privacy -> shed.json-style rules. Undefined: leave the app's rules as they are (only on a new app).
+function privacyRules(p) {
+  if (p === undefined || p === null) return undefined;
+  if (typeof p !== 'object' || Array.isArray(p)) throw new HttpError(400, 'privacy is an object like { "responses": "anonymous" }.');
+  const out = {};
+  for (const [k, v] of Object.entries(p)) {
+    if (!['shared', 'private', 'anonymous'].includes(v)) throw new HttpError(400, `privacy for "${k}" is shared, private or anonymous.`);
+    if (v !== 'shared') out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+const CAN = { viewer: 'can view', editor: 'can edit', owner: 'owns it' };
+
+/** Who can open an app, in a sentence. */
+export function accessSentence(a) {
+  const can = (r) => (r === 'editor' ? 'edit' : 'view');
+  const parts = [];
+  const n = Array.isArray(a.members) ? a.members.length : 0;
+  if (n) parts.push(`you and ${n} ${n === 1 ? 'person' : 'people'} you added`);
+  if (a.team && a.team_role && a.team_role !== 'none') parts.push(`team ${a.team} can ${can(a.team_role)}`);
+  if (a.signin_role && a.signin_role !== 'none') parts.push(`${a.signin_domain ? `anyone at ${a.signin_domain} who signs in` : 'anyone who signs in'} with the link can ${can(a.signin_role)}`);
+  if (a.public_role && a.public_role !== 'none') parts.push(`anyone with the link can ${can(a.public_role)}, no sign-in needed`);
+  const s = parts.join('; ') || 'only you';
+  return s.charAt(0).toUpperCase() + s.slice(1) + '.';
+}
+
+/**
+ * ops (from server.js): me, apps, app(user, slug, { owner }), deploy, share, info, code, data, rollback, remove, freeSlug
+ */
+export function createRemoteMcp({ ops, origin, tel }) {
+  async function call(user, name, a) {
+    switch (name) {
+      case 'publish_app': {
+        const title = String(a.title || '').trim().slice(0, 80) || 'My app';
+        const files = filesFromChat({ html: a.html, react: a.react, files: a.files, title, shareSaved: !!a.share_saved_data });
+        const rules = privacyRules(a.privacy);
+        let slug, update = false;
+        if (a.app) {
+          const app = ops.app(user, String(a.app).trim().toLowerCase(), { owner: true });
+          slug = app.slug; update = true;
+        } else slug = ops.freeSlug(slugFromTitle(title));
+        const r = await ops.deploy(user, slug, { name: title, files, ...(rules !== undefined ? { rules } : {}) });
+        tel?.track('ai_publish', { user, app: slug, meta: { kind: a.react != null ? 'react' : 'html', update } });
+        const said = r.rules && Object.keys(r.rules).length ? `\nEntries: ${Object.entries(r.rules).map(([c, v]) => `"${c}" ${v === 'private' ? 'is private: each person sees only their own; the user sees all' : v === 'anonymous' ? 'is anonymous: only the user sees answers, without names' : 'is shared; people change only their own'}`).join('; ')}.` : '';
+        if (update) return `Updated "${r.name}": ${r.url}\nThis is version ${r.version}. Same link as before; the data people entered is unchanged. If the user wants the previous version back, use restore_version with version ${r.version - 1}.${said}`;
+        return `Published "${r.name}": ${r.url}\nRight now only the user can open it (they'll be asked to sign in with ${user.email}). Give them the link, then ask who should have it: specific people by email (they get an invite), everyone at their company, or anyone with the link. Use share_app. If people need to add or change things in it (a poll, form, sign-up sheet, tracker), they need "edit".${said}${said ? '' : ' Everyone who can open it will see everything entered in it, with who entered it; for a survey or form, publish again with privacy if that isn\'t what the user wants.'}`;
+      }
+      case 'remove_entries': {
+        const app = ops.app(user, a.app, { owner: true });
+        const r = ops.removeEntries(user, app, a.collection, Array.isArray(a.ids) ? a.ids : []);
+        return `Removed ${r.removed.length} entr${r.removed.length === 1 ? 'y' : 'ies'} from ${app.slug}.${r.missing.length ? ` Not found: ${r.missing.join(', ')}.` : ''} Everyone with the app open sees it go.`;
+      }
+      case 'share_app': {
+        const app = ops.app(user, a.app, { owner: true });
+        const body = {
+          members: [...(a.add || []).map((m) => ({ email: m.email, role: ROLE[m.can] || 'viewer' })), ...(a.remove || []).map((email) => ({ email, role: 'none' }))],
+          invite: a.invite !== false,
+        };
+        for (const [k, field] of [['anyone_with_link', 'public_role'], ['company', 'org_role'], ['anyone_signed_in', 'signin_role']]) {
+          if (a[k] !== undefined) { if (!ROLE[a[k]]) throw new HttpError(400, `${k} is off, view or edit.`); body[field] = ROLE[a[k]]; }
+        }
+        if (a.only_domain !== undefined) body.signin_domain = a.only_domain;
+        const r = await ops.share(user, app, body);
+        const lines = [`${r.url}`, `Who can open it: ${accessSentence(r)}`];
+        if (r.members.length) lines.push('People: ' + r.members.map((m) => `${m.email} (${CAN[m.role] || m.role})`).join(', '));
+        if (r.invited?.length) lines.push(`Invite emails sent to ${r.invited.join(', ')}. Their link signs them in and opens the app.`);
+        if (r.invite_failed?.length) lines.push(`Couldn't email ${r.invite_failed.join(', ')}. Ask the user to send them the link: they sign in with that address.`);
+        if (!body.invite && body.members.some((m) => m.role !== 'none')) lines.push('No emails were sent: the user should send the link. People sign in with the email address they were added with.');
+        const open = [r.public_role, r.signin_role, r.org_role].includes('editor') || (a.add || []).some((m) => m.can === 'edit');
+        const shown = Object.entries(r.rules || {}).filter(([, v]) => v === 'private' || v === 'anonymous');
+        if (open && !shown.length) lines.push('Note for the user: people who can edit also see everything entered in it, with who entered it. If they shouldn\'t see each other\'s answers (a survey, a form with personal details), publish it again with privacy "private" or "anonymous".');
+        if (r.public_role === 'editor') lines.push('Note for the user: anyone with the link can change the data. Fine for a public poll; otherwise use "view".');
+        return lines.join('\n');
+      }
+      case 'list_apps': {
+        const apps = ops.apps(user);
+        if (!apps.length) return 'The user has no apps on Shed yet. Make something here, then publish it with publish_app.';
+        return apps.map((x) => `${x.name} (${x.slug}) ${x.url}\n  ${x.role === 'owner' ? accessSentence({ ...x, members: Array(x.members).fill(0) }) : `Shared with the user by ${x.owner}; they ${CAN[x.role] || x.role}.`} Version ${x.version}.`).join('\n');
+      }
+      case 'get_app': {
+        const app = ops.app(user, a.app);
+        const r = ops.info(user, app);
+        return [`${r.name} (${r.slug}) ${r.url}`, r.role === 'owner' ? `Who can open it: ${accessSentence(r)}` : `Shared with the user by ${r.owner}; they ${CAN[r.role] || r.role}.`,
+          r.members.length ? 'People: ' + r.members.map((m) => `${m.email} (${CAN[m.role] || m.role})`).join(', ') : '',
+          `Data: ${r.records} record${r.records === 1 ? '' : 's'}.`,
+          `Versions (newest first): ${r.versions.map((v) => `v${v.version} ${new Date(v.created_at).toISOString().slice(0, 16).replace('T', ' ')} UTC${v.version === r.version ? ' (live)' : ''}`).join(', ')}`].filter(Boolean).join('\n');
+      }
+      case 'get_app_code': {
+        const app = ops.app(user, a.app, { owner: true });
+        const { files, react, skipped } = await ops.code(app);
+        let out = react != null
+          ? `${app.slug} was published from a React component. Edit it and publish again with publish_app { app: "${app.slug}", title, react }.\n\n--- react ---\n${react}`
+          : `${app.slug}'s files. Edit and publish again with publish_app { app: "${app.slug}", title, html: <index.html>, files: [the others, if changed or needed] }.\n` + files.map((f) => `\n--- ${f.path} ---\n${f.text}`).join('\n');
+        if (skipped.length) out += `\n\n(Not shown: ${skipped.join(', ')}. Images and other files stay as they are only if sent again; ask the user before publishing without them.)`;
+        if (out.length > MAX_CODE_CHARS) out = out.slice(0, MAX_CODE_CHARS) + '\n\n[Cut off here: the code is too long to show whole.]';
+        return out;
+      }
+      case 'get_app_data': {
+        const app = ops.app(user, a.app);
+        const limit = Math.max(1, Math.min(Number(a.limit) || 200, 1000));
+        const cols = ops.data(user, app, a.collection || null, limit);
+        if (!cols.length) return `${app.slug} has no data yet${a.collection ? ` in "${a.collection}"` : ''}.`;
+        let out = cols.map((c) => `Collection "${c.name}"${c.rule && c.rule !== 'author' ? ` (${c.rule})` : ''}: ${c.hidden ? `${c.records.length} of them are the user's own; the rest are visible only to the app's owner` : `${c.count} entr${c.count === 1 ? 'y' : 'ies'}`}${!c.hidden && c.count > c.records.length ? ` (showing the newest ${c.records.length})` : ''}\n` +
+          c.records.map((r) => JSON.stringify({ ...r, _meta: { by: r._meta.created_by || (c.rule === 'anonymous' ? 'anonymous' : 'someone without an account'), at: new Date(r._meta.created_at).toISOString() } })).join('\n')).join('\n\n');
+        if (out.length > MAX_CODE_CHARS) out = out.slice(0, MAX_CODE_CHARS) + '\n\n[Cut off: ask for one collection or a smaller limit.]';
+        return out;
+      }
+      case 'restore_version': {
+        const app = ops.app(user, a.app, { owner: true });
+        const r = ops.rollback(user, app, a.version);
+        return `${r.name} is back to version ${r.version}: ${r.url}\nData people entered is unchanged.`;
+      }
+      case 'delete_app': {
+        if (a.confirm !== a.app) throw new HttpError(400, `Not deleted: confirm must be the app name, "${a.app}".`);
+        const app = ops.app(user, a.app, { owner: true });
+        const r = await ops.remove(user, app);
+        return `Deleted ${r.slug}: ${r.versions} version${r.versions === 1 ? '' : 's'} and ${r.records} record${r.records === 1 ? '' : 's'}. Its link no longer works.`;
+      }
+      case 'my_account': {
+        const me = ops.me(user);
+        const p = me.plan;
+        const lim = p.limits?.apps ? ` of ${p.limits.apps}` : '';
+        const teams = (p.teams || []).map((t) => `\nTeam ${t.name}: ${t.usage.apps}${t.limits.apps ? ' of ' + t.limits.apps : ''} apps.`).join('');
+        return `Signed in to Shed (${origin}) as ${user.email}.\nPlan: ${p.label}. Apps: ${p.usage.apps}${lim}.${p.name === 'free' ? ` Each app holds up to ${p.limits.records_per_app.toLocaleString('en-US')} records; the last ${p.limits.versions} versions are kept.` : ''}${teams}\nManage apps in the browser: ${origin}`;
+      }
+      default: throw new HttpError(400, `Unknown tool ${name}.`);
+    }
+  }
+
+  async function message(user, msg) {
+    const { id, method, params } = msg || {};
+    if (id === undefined || id === null) return null; // a notification
+    const ok = (result) => ({ jsonrpc: '2.0', id, result });
+    switch (method) {
+      case 'initialize': {
+        const v = PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0];
+        return ok({ protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'shed', title: 'Shed', version: '0.7.0', websiteUrl: origin }, instructions: instructions(origin) });
+      }
+      case 'ping': return ok({});
+      case 'tools/list': return ok({ tools: TOOLS });
+      case 'resources/list': return ok({ resources: [] });
+      case 'prompts/list': return ok({ prompts: [] });
+      case 'tools/call': {
+        const name = params?.name;
+        try {
+          const text = await call(user, name, params?.arguments || {});
+          return ok({ content: [{ type: 'text', text }] });
+        } catch (e) {
+          if (!(e instanceof HttpError) && !e.status) throw e;
+          tel?.track('ai_tool_error', { user, meta: { tool: name, status: e.status } });
+          return ok({ content: [{ type: 'text', text: `Couldn't do that: ${e.message}` }], isError: true });
+        }
+      }
+      default: return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } };
+    }
+  }
+
+  return { message };
+}
