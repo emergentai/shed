@@ -32,6 +32,13 @@ export async function request(method, p, body, { server, token } = loadConfig())
   return j;
 }
 
+// Shed never emails people it shares with, so say so and hand over a message to send.
+export function shareNote(app, addedEmails) {
+  if (!addedEmails.length) return '';
+  return `Shed doesn't email anyone. Send ${addedEmails.length === 1 ? 'them' : 'each of them'} this:\n` +
+    `  I've shared "${app.name}" with you: ${app.url}  (sign in with the email address I used: ${addedEmails.join(', ')})`;
+}
+
 export function slugify(s) {
   return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'app';
 }
