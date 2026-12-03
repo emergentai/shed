@@ -86,7 +86,7 @@ docker run -p 8080:8080 -v shed-data:/data \
   $(docker build -q .)
 ```
 
-Point `shed.example.com` and `*.shed.example.com` at it and terminate TLS with a wildcard certificate. `deploy/docker-compose.yml` does this with Caddy; [deploy/FLY.md](deploy/FLY.md) runs it on Fly.io for about $3–4 a month.
+Point `shed.example.com` and `*.shed.example.com` at it and terminate TLS with a wildcard certificate. `deploy/docker-compose.yml` does this with Caddy; [deploy/FLY.md](deploy/FLY.md) runs it on Fly.io for about $3–4 a month. The [self-host guide](docs/self-host.md) covers every setting, DNS, email, backups and upgrades.
 
 | Setting | Flag | Env |
 |---|---|---|

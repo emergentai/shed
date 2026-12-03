@@ -222,7 +222,7 @@ export function home(cfg) {
   <span class="kicker">Run it your way</span>
   <h2 class="big">Your cloud or ours.</h2>
   <div class="run">
-    <div><h3>Self-host</h3><p>One Node process and one SQLite file. Runs anywhere Docker does, for a few dollars a month.</p>
+    <div><h3>Self-host</h3><p>One Node process and one SQLite file. Runs anywhere Docker does, for a few dollars a month. The <a href="${REPO}/blob/main/docs/self-host.md">self-host guide</a> covers DNS, TLS, email, who can publish, backups and upgrades.</p>
       ${cmd(['git clone https://github.com/emergentai/shed && cd shed', 'docker build -t shed .', 'docker run -p 8080:8080 -v shed:/data \\', '    -e SHED_BASE_URL=https://shed.example.com shed'])}</div>
     <div><h3>Shed Cloud</h3><p>We host it, update it and keep it backed up, so your team only ever deploys. Now in private beta.</p>
       <a class="sh-btn is-quiet" href="https://emergentai.ca">Talk to EmergentAI</a></div>
