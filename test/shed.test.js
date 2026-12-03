@@ -153,6 +153,11 @@ test('sharing: people, org and link access, with the right roles', async () => {
   assert.equal(denied.status, 403, 'viewers cannot change sharing');
   const taken = await req('POST', base, '/api/apps/standup/deploy', { headers: auth(bobToken), body: { files: files({ 'index.html': 'pwn' }) } });
   assert.equal(taken.status, 403, 'cannot deploy over someone else\'s app');
+  assert.match(taken.json().error, /Only owners can deploy "standup"\. You're a viewer\. Ask alice@acme\.com/, 'people with access are told who to ask');
+  const stranger = await cliToken('eve@evil.com');
+  await req('POST', base, '/api/apps/standup/share', { headers: auth(aliceToken), body: { public_role: 'none', members: [{ email: 'eve@evil.com', role: 'none' }] } });
+  const grab = await req('POST', base, '/api/apps/standup/deploy', { headers: auth(stranger), body: { files: files({ 'index.html': 'x' }) } });
+  assert.match(grab.json().error, /is taken/, 'people without access only learn the name is taken');
 
   const bobApps = (await req('GET', base, '/api/apps', { headers: auth(bobToken) })).json().apps.map((a) => a.slug);
   assert.ok(bobApps.includes('standup'));

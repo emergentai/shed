@@ -276,7 +276,13 @@ export function createShed(opts = {}) {
     }
     let app = store.app(slug);
     if (!app && cfg.allowedEmails && !cfg.allowedEmails(user.email)) throw new HttpError(403, 'Publishing on this server is invite-only.');
-    if (app && store.roleFor(app, user, cfg.orgDomain) !== 'owner') {
+    const role = app ? store.roleFor(app, user, cfg.orgDomain) : null;
+    if (app && role !== 'owner') {
+      // Someone who can already open the app is updating it, not grabbing its name.
+      if (rank(role) >= rank('viewer')) {
+        const owner = store.userById(app.owner_id)?.email || 'its owner';
+        throw new HttpError(403, `Only owners can deploy "${slug}". You're ${role === 'editor' ? 'an editor' : 'a viewer'}. Ask ${owner} to make you an owner (shed share ${slug} --add ${user.email}:owner), or deploy your own copy with --name.`);
+      }
       throw new HttpError(403, `"${slug}" is taken. Pick another name with --name.`);
     }
     const body = await readJson(req, cfg.maxDeployBytes * 1.4);
