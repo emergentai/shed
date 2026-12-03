@@ -61,7 +61,7 @@ export async function main(argv) {
       });
       await shed.listen(port, args.host || process.env.HOST);
       console.log(`Shed is running at ${shed.platformUrl()}  (apps at ${shed.appUrl('<app>')})${shed.cfg.dev ? '  [dev mode]' : ''}`);
-      if (shed.cfg.freePlan) console.log(`Cloud Free is on: anyone can sign up and publish ${shed.cfg.freePlan.apps} apps. The allow list gets Team limits.`);
+      if (shed.cfg.freePlan) console.log(`Cloud Free is on: anyone can sign up and publish ${shed.cfg.freePlan.apps} apps. The allow list gets the server's full limits.`);
       return;
     }
     case 'login': {

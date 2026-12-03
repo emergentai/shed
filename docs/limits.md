@@ -7,7 +7,7 @@ description: Every limit Shed enforces, how long sign-ins last, and what each er
 
 On Shed Cloud, everyone starts on **Cloud Free**: $0, no card. A self-hosted Shed has no plans; only the server limits below apply.
 
-| | Cloud Free | Cloud Team and self-hosted |
+| | Cloud Free | Self-hosted |
 |---|---|---|
 | Apps you create | 3 | No limit |
 | Viewers and editors | No limit | No limit |
@@ -16,7 +16,7 @@ On Shed Cloud, everyone starts on **Cloud Free**: $0, no card. A self-hosted She
 | Data per app | 10 MB | 100 MB |
 | Versions kept | 5 | 20 |
 
-Limits follow the app's creator: if you add an owner to your free app, the app keeps Cloud Free's limits. `shed whoami` shows your plan and how much of it you've used. See [pricing](https://shed.emergentai.ca/pricing) for Team and Business.
+Limits follow the app's creator: if you add an owner to your free app, the app keeps Cloud Free's limits. `shed whoami` shows your plan and how much of it you've used.
 
 ## Limits
 
