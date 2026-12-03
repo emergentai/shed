@@ -1,8 +1,8 @@
 // Server-rendered pages for the platform host. No build step, no framework.
 // The look lives in sdk/kit.css (served at /_shed/kit.css); this file only adds page layout.
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const REPO = 'https://github.com/emergentai/shed';
+export const REPO = 'https://github.com/emergentai/shed';
 
 // A lean-to shed: one sloping roof, a plank wall, a door. Not a house icon.
 const MARK = `<svg viewBox="0 0 28 26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="square">
@@ -27,6 +27,8 @@ main { flex: 1 0 auto; width: 100% }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 18px }
 .who { display: flex; align-items: center; gap: 14px }
 .who form { margin: 0 }
+.top-nav { display: flex; gap: 26px; margin-left: auto; margin-right: 22px; font: 500 14px/1 var(--sans) } .top-nav a { text-decoration: none } .top-nav a:hover { text-decoration: underline; background: none; color: inherit }
+@media (max-width: 860px) { .top-nav { display: none } }
 @media (max-width: 560px) { .who .sh-mono { display: none } }
 
 /* Home */
@@ -71,16 +73,16 @@ main { flex: 1 0 auto; width: 100% }
 .empty { padding: 34px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
 `;
 
-function layout(title, body, user, opts = {}) {
+export function layout(title, body, user, opts = {}) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} — Shed</title>
+<title>${esc(title)} — Shed</title>${opts.description ? `<meta name="description" content="${esc(opts.description)}">` : ''}${opts.head || ''}
 <link rel="preload" href="/_shed/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/_shed/kit.css"><style>${PAGE_CSS}</style></head><body>
 <header class="sh-top"><div class="sh-frame"><a class="sh-mark" href="${esc(opts.home || '/')}">${MARK}shed</a>
-${opts.home ? '' : user ? `<div class="who"><span class="sh-mono sh-mute">${esc(user.email)}</span><form method="post" action="/logout"><button class="is-quiet is-small">Sign out</button></form></div>`
+${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</nav>` : ''}${opts.home ? '' : user ? `<div class="who"><span class="sh-mono sh-mute">${esc(user.email)}</span><form method="post" action="/logout"><button class="is-quiet is-small">Sign out</button></form></div>`
     : '<a class="sh-btn is-quiet is-small" href="/login" style="padding:8px 12px;font-size:14px">Sign in</a>'}
 </div></header>
-<main class="sh-frame page">${body}</main>
+<main class="sh-frame page">${body}</main>${opts.after || ''}
 <footer class="sh-foot"><div class="sh-frame"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
 <span class="sh-label">Shed 0.2 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
 <script>
@@ -92,43 +94,15 @@ document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('clic
 }
 
 // A terminal strip. Lines starting with "#" are comments.
-function cmd(lines) {
+export function cmd(lines) {
   const text = lines.filter((l) => !l.startsWith('#')).join('\n');
   return `<pre class="sh-cmd" data-text="${esc(text)}"><button class="sh-copy" data-copy>Copy</button>${lines.map((l) => l.startsWith('#')
     ? `<span class="c">${esc(l)}</span>` : l.startsWith('  ') ? esc(l) : `<span class="p">$ </span>${esc(l)}`).join('\n')}</pre>`;
 }
 
-const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
+export const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 
-export function home(cfg) {
-  return layout('A cloud for small software', `
-<div class="hero">
-  <h1>A cloud for small software.</h1>
-  <p class="lead">Deploy a folder your agent built, get a link, and share it like a doc. Sign-in, a database and live updates come with it.</p>
-  <div class="row" style="margin-top:28px"><a class="sh-btn" href="/login">Get started</a><a href="${REPO}" style="margin-left:10px">View source</a></div>
-</div>
-
-<section class="section split">
-  <div><h2>From folder to link</h2><p class="sh-mute" style="margin-top:10px">A folder with an <code>index.html</code> is an app.</p></div>
-  ${cmd(['npx shedcloud login \\', '    --server ' + server(cfg), 'npx shedcloud deploy ./standup', 'npx shedcloud share standup --add sam@company.com'])}
-</section>
-
-<section class="section">
-  <div class="section-head"><h2>What every app gets</h2><span class="sh-label">No backend to write</span></div>
-  <table class="sh-ledger parts">
-    <colgroup><col class="c-no"><col class="c-part"><col><col class="c-code"></colgroup>
-    <thead><tr><th>No.</th><th>Part</th><th>What it does</th><th>In your code</th></tr></thead>
-    <tbody>
-      <tr><td>01</td><td>Address</td><td>Its own subdomain, so no app can read another's sessions or data.</td><td><code>standup.${esc(cfg.baseHost)}</code></td></tr>
-      <tr><td>02</td><td>Sign-in</td><td>Email links, no passwords. The app is told who is using it.</td><td><code>shed.me()</code></td></tr>
-      <tr><td>03</td><td>Sharing</td><td>Viewer, editor or owner, per person, for your company, or for anyone with the link.</td><td><code>shed share</code></td></tr>
-      <tr><td>04</td><td>Data</td><td>A shared store per app. Editors write, viewers read.</td><td><code>shed.db('notes').add()</code></td></tr>
-      <tr><td>05</td><td>Live</td><td>Every open tab updates the moment anyone changes something.</td><td><code>.subscribe(render)</code></td></tr>
-      <tr><td>06</td><td>Versions</td><td>Every deploy is kept. Rolling back takes a second and keeps the data.</td><td><code>shed rollback</code></td></tr>
-      <tr><td>07</td><td>Agents</td><td>An MCP server, so the agent that wrote the app can ship and share it.</td><td><code>shed mcp</code></td></tr>
-    </tbody></table>
-</section>`);
-}
+export { home } from './home.js';
 
 export function login(next) {
   return layout('Sign in', `
