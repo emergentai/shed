@@ -168,7 +168,8 @@ export function home(cfg) {
     <div><div class="n">03</div><h3>Share</h3><p>Add people, your whole company, or anyone with the link. They sign in with their email.</p>
       <div class="art"><span class="sh-tape is-signal">sam@example.com · can edit</span></div></div>
   </div>
-  <div style="margin-top:36px;max-width:720px">${cmd(['npx shedcloud login \\', '    --server ' + server(cfg), 'npx shedcloud deploy ./standup', 'npx shedcloud share standup --add sam@example.com'])}</div>
+  <div style="margin-top:36px;max-width:720px">${cmd(['npx shedcloud login --server ' + server(cfg), 'npx shedcloud init my-app       # a starter app to edit', 'npx shedcloud deploy my-app', 'npx shedcloud share my-app --add sam@example.com'])}
+    <p class="sh-mute" style="margin-top:14px">Building it yourself? The <a href="${REPO}/blob/main/docs/sdk.md">SDK reference</a> covers sign-in, roles, data and live updates.</p></div>
 </section>
 
 <section>
