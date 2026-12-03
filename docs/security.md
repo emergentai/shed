@@ -1,0 +1,45 @@
+# Security
+
+Shed is built for the moment someone shares an agent-built tool with the whole company, so its defaults assume the app's author is not a security engineer. This page is for whoever reviews Shed before a team adopts it.
+
+## How it fits together
+
+Shed is one Node process and one data folder. The platform (`shed.example.com`) handles sign-in, the dashboard and the API. Every app is served from its own subdomain (`standup.shed.example.com`). All state lives in one SQLite file, `shed.db`, and one folder holding every deployed version of every app.
+
+## Isolation between apps
+
+- **One origin per app.** Each app has its own subdomain, so the browser keeps its cookies, storage and pages apart from every other app and from the platform.
+- **The platform session never reaches an app.** The platform's session cookie is host-only, so app code can't read it.
+- **Sessions are handed over, never shared.** When you open an app, the platform mints a code that is single-use, valid for 60 seconds and bound to that one app. The app's origin exchanges it for its own host-only session. Signing out of Shed ends your app sessions too.
+- **No cross-origin calls to the data API.** It requires an `X-Shed` header, and Shed never answers CORS preflights, so pages on other origins, other Shed apps included, can't call it.
+- **No server code to attack.** Apps are static pages plus Shed's data API. Nothing a user uploads runs on the server.
+
+## Access
+
+Every app has one access rule. Your role is the highest of:
+
+1. owner, if you created the app;
+2. a direct grant: someone added your email as viewer, editor or owner;
+3. the org grant, if your email is on the company domain and the app is open to the company;
+4. the link grant, if the app is open to anyone with the link.
+
+Viewers read, editors write, and owners deploy and share. The server checks the role on every call, whatever the page's code does: a viewer's write fails with a 403.
+
+Shed asks before an owner opens an app's data to editing by anyone with the link, or adds an owner from outside the company.
+
+## Sign-in
+
+- **Email magic links that need a click.** Opening a link shows a confirm button, so mail scanners that follow links can't use up the sign-in.
+- **Terminal sign-in shows a code.** `shed login` prints a code, and the approval page shows the same one, so you only approve the terminal you started.
+- **Rate limits.** Shed sends at most a few sign-in emails per address in a short window.
+- **Invite-only publishing.** A server can limit who may publish apps to listed emails or domains. Anyone an app is shared with can still sign in to open it.
+
+## What Shed doesn't do
+
+An app's code runs in the visitor's browser like any web page, so it can call other sites. Anyone who can edit an app's data can change all of it: Shed checks the role, not which records you wrote.
+
+Treat an app like a shared doc from its author: open the ones you trust, and give edit access to people, not links.
+
+## Running your own
+
+If you self-host, serve Shed only over HTTPS, set who may publish, never run it with `--dev` where others can reach it, and keep backups off the server. The [self-host guide](self-host.md) has the full checklist.

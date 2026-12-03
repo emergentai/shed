@@ -170,7 +170,7 @@ export function home(cfg) {
       <div class="art"><span class="sh-tape is-signal">sam@example.com · can edit</span></div></div>
   </div>
   <div style="margin-top:36px;max-width:720px">${cmd(['npx shedcloud login --server ' + server(cfg), 'npx shedcloud init my-app       # a starter app to edit', 'npx shedcloud deploy my-app', 'npx shedcloud share my-app --add sam@example.com'])}
-    <p class="sh-mute" style="margin-top:14px">Building it yourself? The <a href="${REPO}/blob/main/docs/sdk.md">SDK reference</a> covers sign-in, roles, data and live updates.</p></div>
+    <p class="sh-mute" style="margin-top:14px">Building it yourself? The <a href="/docs/sdk">SDK reference</a> covers sign-in, roles, data and live updates.</p></div>
 </section>
 
 <section>
@@ -222,7 +222,7 @@ export function home(cfg) {
   <span class="kicker">Run it your way</span>
   <h2 class="big">Your cloud or ours.</h2>
   <div class="run">
-    <div><h3>Self-host</h3><p>One Node process and one SQLite file. Runs anywhere Docker does, for a few dollars a month. The <a href="${REPO}/blob/main/docs/self-host.md">self-host guide</a> covers DNS, TLS, email, who can publish, backups and upgrades.</p>
+    <div><h3>Self-host</h3><p>One Node process and one SQLite file. Runs anywhere Docker does, for a few dollars a month. The <a href="/docs/self-host">self-host guide</a> covers DNS, TLS, email, who can publish, backups and upgrades.</p>
       ${cmd(['git clone https://github.com/emergentai/shed && cd shed', 'docker build -t shed .', 'docker run -p 8080:8080 -v shed:/data \\', '    -e SHED_BASE_URL=https://shed.example.com shed'])}</div>
     <div><h3>Shed Cloud</h3><p>We host it, update it and keep it backed up, so your team only ever deploys. Now in private beta.</p>
       <a class="sh-btn is-quiet" href="https://emergentai.ca">Talk to EmergentAI</a></div>
@@ -239,6 +239,6 @@ export function home(cfg) {
     after: band,
     description: 'Shed hosts the small tools your team builds with agents: one command gives a folder an address, sign-in, a database and a share button.',
     head: `<style>${CSS}</style>`,
-    nav: [['#start', 'How it works'], ['#agents', 'Agents'], ['#security', 'Security'], ['#self-host', 'Self-host'], [REPO, 'GitHub']],
+    nav: [['#start', 'How it works'], ['#agents', 'Agents'], ['#security', 'Security'], ['#self-host', 'Self-host'], ['/docs', 'Docs'], [REPO, 'GitHub']],
   });
 }

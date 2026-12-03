@@ -5,6 +5,7 @@ COPY package.json ./
 COPY bin ./bin
 COPY src ./src
 COPY sdk ./sdk
+COPY docs/*.md ./docs/
 COPY deploy/entrypoint.sh /entrypoint.sh
 ENV SHED_DATA=/data PORT=8080 NODE_NO_WARNINGS=1
 VOLUME /data

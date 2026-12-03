@@ -352,3 +352,25 @@ test('client deployDir and the MCP server work against a live server', async () 
   assert.equal((await request('DELETE', '/api/apps/my-folder', undefined, conn)).deleted, 'my-folder');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('docs are served on the platform host, rendered from docs/*.md', async () => {
+  const index = await req('GET', base, '/docs');
+  assert.equal(index.status, 200);
+  for (const slug of ['sdk', 'cli', 'security', 'self-host']) assert.match(index.text, new RegExp(`href="/docs/${slug}"`));
+  const sdk = await req('GET', base, '/docs/sdk');
+  assert.equal(sdk.status, 200);
+  assert.match(sdk.text, /<h1>Shed SDK reference<\/h1>/);
+  assert.match(sdk.text, /<table class="sh-ledger">/);
+  assert.match(sdk.text, /<pre class="doc-code"><code>&lt;script src=/, 'code is escaped, not run');
+  assert.equal((await req('GET', base, '/docs/nope')).status, 404);
+  assert.equal((await req('GET', base, '/docs/../package')).status, 404);
+});
+
+test('the docs renderer escapes HTML and keeps links between docs on the site', async () => {
+  const { render } = await import('../src/docs.js');
+  const { html } = render('# T\n\nSee [the CLI](cli.md#sharing), <img src=x onerror=alert(1)> and `a<b`.\n\n| A | B |\n|---|---|\n| `x\\|y` | **z** |');
+  assert.match(html, /<a href="\/docs\/cli#sharing">the CLI<\/a>/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /<code>a&lt;b<\/code>/);
+  assert.match(html, /<td><code>x\|y<\/code><\/td><td><b>z<\/b><\/td>/);
+});

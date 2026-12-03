@@ -14,6 +14,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openStore, rank, token } from './store.js';
 import * as pages from './pages.js';
+import { docsPage } from './docs.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = path.join(HERE, '..', 'sdk');
@@ -173,6 +174,10 @@ export function createShed(opts = {}) {
       return redirect(res, appUrl(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
     }
     if (p.startsWith('/api/')) return api(req, res, url, webUser);
+    if ((p === '/docs' || p.startsWith('/docs/')) && req.method === 'GET') {
+      const page = docsPage(p.slice('/docs'.length).replace(/^\/|\/$/g, ''), webUser);
+      if (page) return html(res, 200, page);
+    }
     return html(res, 404, pages.message('Not found.'));
   }
 
