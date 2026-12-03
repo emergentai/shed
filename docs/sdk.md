@@ -42,7 +42,7 @@ Fetched once per page and cached, so call it as often as you like.
 
 | Field | Type | |
 |---|---|---|
-| `user` | `{ email }` or `null` | `null` for visitors who haven't signed in, on public apps. |
+| `user` | `{ email }` or `null` | `null` for visitors who haven't signed in, on public apps. Someone already signed in to Shed is recognised when they open a public app, so `null` means a real stranger: offer `shed.login()`. |
 | `role` | string | `viewer`, `editor` or `owner`. |
 | `app.slug` | string | The app's name, as in its address. |
 | `app.name` | string | Its display name. |
