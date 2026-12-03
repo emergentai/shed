@@ -215,10 +215,21 @@ async function fillDrawer(slug) {
     '<div><div class="sh-label" style="margin-bottom:6px">Wider access</div><div class="access-grid">' +
     (ORG ? '<label>Everyone at ' + esc(ORG) + sel(a.org_role, grants, 'data-k="org_role"') + '</label>' : '') +
     '<label>Anyone with the link' + sel(a.public_role, grants, 'data-k="public_role"') + '</label></div>' +
-    '<p class="sh-mute" style="font-size:14px;margin-top:14px">' + a.records + ' records · ' + a.versions.length + (a.versions.length === 1 ? ' version' : ' versions') + ' kept · <a href="' + esc(a.url) + '">open app</a></p></div></div>';
+    '<p class="sh-mute" style="font-size:14px;margin-top:14px">' + a.records + ' records · <a href="' + esc(a.url) + '">open app</a></p>' +
+    '<div class="sh-label" style="margin:22px 0 6px">Versions</div><div class="people versions">' +
+    a.versions.slice(0, 6).map((v) => '<div><span class="sh-mono">v' + v.version + ' <span class="sh-mute">' + ago(v.created_at) + ' · ' + esc(v.created_by) + '</span></span>' +
+      (v.version === a.version ? '<span class="sh-tape is-signal">Live</span>' : '<button class="is-quiet is-small" data-restore="' + v.version + '">Restore</button>') + '</div>').join('') + '</div>' +
+    (a.versions.length > 6 ? '<p class="sh-mute" style="font-size:14px;margin-top:8px">' + (a.versions.length - 6) + ' older versions: <code>npx shedcloud info ' + esc(slug) + '</code></p>' : '') +
+    '<p class="sh-mute" style="font-size:14px;margin-top:8px">Restoring changes the code people see. Data stays as it is.</p></div></div>';
 }
 const share = async (slug, body) => { try { await api('/api/apps/' + slug + '/share', body); } catch (err) { alert(err.message); } await load(); };
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
+  const r = e.target.closest('[data-restore]');
+  if (r) {
+    r.disabled = true; r.textContent = 'Restoring…';
+    try { await api('/api/apps/' + open + '/rollback', { version: Number(r.dataset.restore) }); } catch (err) { alert(err.message); }
+    return load();
+  }
   const b = e.target.closest('[data-act=share]'); if (!b) return;
   const slug = b.closest('tr').dataset.slug; open = open === slug ? null : slug; load();
 });
