@@ -109,8 +109,15 @@ export function createShed(opts = {}) {
     if (p === '/' && req.method === 'GET') {
       return html(res, 200, webUser ? pages.dashboard(webUser, cfg) : pages.home(cfg));
     }
+    // Sign-in that starts from an app link names the app, so people know why they're here.
+    const appFor = (next) => {
+      const m = String(next || '').match(/^\/auth\/app\?(.*)$/);
+      const a = m && store.app(new URLSearchParams(m[1]).get('app') || '');
+      return a ? a.name : '';
+    };
     if (p === '/login' && req.method === 'GET') {
-      return html(res, 200, pages.login(safeNext(url.searchParams.get('next'))));
+      const next = safeNext(url.searchParams.get('next'));
+      return html(res, 200, pages.login(next, { appName: appFor(next) }));
     }
     if (p === '/login' && req.method === 'POST') {
       const form = new URLSearchParams((await readBody(req, 4096)).toString());
@@ -118,11 +125,11 @@ export function createShed(opts = {}) {
       const next = safeNext(form.get('next'));
       try {
         const link = await startLogin(email, null, next);
-        return html(res, 200, pages.sent(email, cfg.dev ? link : null));
+        return html(res, 200, pages.sent(email, cfg.dev ? link : null, appFor(next)));
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
         // Keep the person on the form, with what they typed and what to do next.
-        return html(res, e.status, pages.login(next, { email: form.get('email') || '', error: LOGIN_HELP[e.status] || e.message }));
+        return html(res, e.status, pages.login(next, { appName: appFor(next), email: form.get('email') || '', error: LOGIN_HELP[e.status] || e.message }));
       }
     }
     // GET only shows a confirm button, so link scanners in mail clients cannot

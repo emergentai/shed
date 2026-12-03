@@ -106,11 +106,11 @@ export const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 
 export { home } from './home.js';
 
-export function login(next, { email = '', error = '' } = {}) {
-  return layout('Sign in', `
+export function login(next, { email = '', error = '', appName = '' } = {}) {
+  return layout(appName ? `Sign in to open ${appName}` : 'Sign in', `
 <div class="narrow">
-  <h1 class="h-msg">Sign in.</h1>
-  <p class="lead">No password. We email you a link that works once, for fifteen minutes.</p>
+  <h1 class="h-msg">${appName ? `Sign in to open ${esc(appName)}.` : 'Sign in.'}</h1>
+  <p class="lead">${appName ? 'Use the email address it was shared with. ' : ''}No password. We email you a link that works once, for fifteen minutes.</p>
   <form method="post" action="/login" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}">
     ${error ? `<p class="form-error" id="login-error" role="alert">${esc(error)}</p>` : ''}
     <label>Work email<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
@@ -119,11 +119,11 @@ export function login(next, { email = '', error = '' } = {}) {
 </div>`);
 }
 
-export function sent(email, devLink) {
+export function sent(email, devLink, appName = '') {
   return layout('Check your email', `
 <div class="narrow">
   <h1 class="h-msg">Check your inbox.</h1>
-  <p class="lead">A sign-in link is on its way to <b>${esc(email)}</b>. It expires in fifteen minutes.</p>
+  <p class="lead">A sign-in link is on its way to <b>${esc(email)}</b>. It expires in fifteen minutes.${appName ? ` It takes you straight to <b>${esc(appName)}</b>.` : ''}</p>
   <p class="sh-mute">Nothing after a minute? Look in spam, or <a href="/login">send another</a>.</p>
   ${devLink ? `<div class="sh-note" style="margin-top:24px"><span class="sh-tape is-signal">Dev mode</span><p style="margin:10px 0 6px">Email isn't configured on this server, so here is the link:</p><a href="${esc(devLink)}" style="word-break:break-all">${esc(devLink)}</a></div>` : ''}
 </div>`);
