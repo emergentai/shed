@@ -69,8 +69,8 @@ export async function deployDir(dir, { name } = {}, conn) {
 
 export async function login(server, email, { onLink = () => {}, pollMs = 2000, timeoutMs = 15 * 60e3 } = {}) {
   const conn = { server };
-  const { device_code, dev_link } = await request('POST', '/api/cli/login', { email }, conn);
-  onLink(dev_link);
+  const { device_code, user_code, dev_link } = await request('POST', '/api/cli/login', { email }, conn);
+  onLink(dev_link, user_code);
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
     const r = await request('POST', '/api/cli/poll', { device_code }, conn);

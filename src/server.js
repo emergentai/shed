@@ -10,7 +10,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openStore, rank, token } from './store.js';
 import * as pages from './pages.js';
@@ -50,6 +50,15 @@ const TYPES = {
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.csv': 'text/csv; charset=utf-8',
   '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
 };
+
+// A short code shown in the terminal and on the approval page, so people approve
+// only the terminal in front of them. Derived from the device code; never stored.
+export function deviceWords(deviceCode) {
+  const h = createHash('sha256').update('shed-device:' + deviceCode).digest();
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const s = [...h.subarray(0, 8)].map((b) => A[b % 32]).join('');
+  return s.slice(0, 4) + '-' + s.slice(4);
+}
 
 const LOGIN_HELP = {
   400: 'That doesn\'t look like a full email address. Check it and try again.',
@@ -122,7 +131,7 @@ export function createShed(opts = {}) {
       const t = url.searchParams.get('token') || '';
       const row = store.peekLoginToken(t);
       if (!row) return html(res, 400, pages.message('That sign-in link has expired or was already used.', '/login'));
-      return html(res, 200, pages.confirm(t, safeNext(url.searchParams.get('next')), row));
+      return html(res, 200, pages.confirm(t, safeNext(url.searchParams.get('next')), row, row.device_code ? deviceWords(row.device_code) : null));
     }
     if (p === '/login/verify' && req.method === 'POST') {
       const form = new URLSearchParams((await readBody(req, 4096)).toString());
@@ -184,7 +193,7 @@ export function createShed(opts = {}) {
       if (!email) throw new HttpError(400, 'A valid email is required.');
       const deviceCode = store.createDevice(email);
       const link = await startLogin(email, deviceCode);
-      return json(res, 200, { device_code: deviceCode, ...(cfg.dev ? { dev_link: link } : {}) });
+      return json(res, 200, { device_code: deviceCode, user_code: deviceWords(deviceCode), ...(cfg.dev ? { dev_link: link } : {}) });
     }
     if (p === '/api/cli/poll' && m === 'POST') {
       const { device_code } = await readJson(req);

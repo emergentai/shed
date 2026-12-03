@@ -66,7 +66,8 @@ export async function main(argv) {
         rl.close();
       }
       const who = await login(server, email, {
-        onLink: (dev) => console.log(dev ? `Dev mode: open this link to approve:\n  ${dev}` : `Check ${email} for a sign-in link. Waiting…`),
+        onLink: (dev, code) => console.log((dev ? `Dev mode: open this link to approve:\n  ${dev}` : `Check ${email} for a sign-in link.`)
+          + (code ? `\nThe page will show this code. Approve only if it matches:  ${code}` : '') + '\nWaiting…'),
       });
       console.log(`Signed in to ${server} as ${who}.`);
       return;
