@@ -277,6 +277,15 @@ test('an unknown app address gets a styled page with a way back', async () => {
   assert.match(css.headers['content-type'], /text\/css/);
 });
 
+test('sign-in that starts from an app names the app', async () => {
+  const next = encodeURIComponent('/auth/app?app=standup&next=/');
+  const page = await req('GET', base, `/login?next=${next}`);
+  assert.match(page.text, /<h1 class="h-msg">Sign in to open Standup\./);
+  assert.match((await req('GET', base, '/login')).text, /<h1 class="h-msg">Sign in\.<\/h1>/);
+  const sent = await req('POST', base, '/login', { headers: FORM, body: form({ email: 'dan@acme.com', next: '/auth/app?app=standup&next=/' }) });
+  assert.match(sent.text, /takes you straight to <b>Standup<\/b>/);
+});
+
 test('redirect targets cannot leave the host', () => {
   for (const bad of ['//evil.com', 'https://evil.com', '/\\evil.com', 'javascript:alert(1)', '/a\r\nSet-Cookie: x']) assert.equal(safeNext(bad), '/');
   assert.equal(safeNext('/a?b=1'), '/a?b=1');
