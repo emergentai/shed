@@ -86,7 +86,7 @@ export async function main(argv) {
     }
     case 'deploy': {
       const r = await deployDir(rest[0] || '.', { name: args.name });
-      console.log(`Deployed ${r.slug} v${r.version} (${r.files} files)\n  ${r.url}\n  Access: ${access(r)}`);
+      console.log(`Deployed ${r.slug} v${r.version} (${r.files} file${r.files === 1 ? "" : "s"})\n  ${r.url}\n  Access: ${access(r)}`);
       if (r.version === 1) console.log(`  Share it: npx shedcloud share ${r.slug} --add teammate@company.com`);
       return;
     }

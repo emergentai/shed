@@ -14,7 +14,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openStore, rank, token } from './store.js';
 import * as pages from './pages.js';
-import { docsPage } from './docs.js';
+import { docsPage, docsMarkdown, llmsTxt } from './docs.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = path.join(HERE, '..', 'sdk');
@@ -175,7 +175,13 @@ export function createShed(opts = {}) {
     }
     if (p.startsWith('/api/')) return api(req, res, url, webUser);
     if ((p === '/docs' || p.startsWith('/docs/')) && req.method === 'GET') {
-      const page = docsPage(p.slice('/docs'.length).replace(/^\/|\/$/g, ''), webUser);
+      const slug = p.slice('/docs'.length).replace(/^\/|\/$/g, '');
+      if (slug === 'llms.txt') return send(res, 200, llmsTxt(platformUrl('').replace(/\/$/, '')), { 'Content-Type': 'text/plain; charset=utf-8' });
+      if (slug.endsWith('.md')) {
+        const md = docsMarkdown(slug.slice(0, -3));
+        if (md) return send(res, 200, md, { 'Content-Type': 'text/markdown; charset=utf-8' });
+      }
+      const page = docsPage(slug, webUser);
       if (page) return html(res, 200, page);
     }
     return html(res, 404, pages.message('Not found.'));

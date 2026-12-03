@@ -27,6 +27,8 @@ main { flex: 1 0 auto; width: 100% }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 18px }
 .who { display: flex; align-items: center; gap: 14px }
 .who form { margin: 0 }
+.sh-frame.is-wide { max-width: 1440px }
+.skip { position: absolute; left: -999px; top: 8px; z-index: 10; background: var(--signal); color: #15140f; padding: 8px 12px } .skip:focus { left: 8px }
 .linkish { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 3px } .linkish:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px }
 .device-code { font-size: 34px; font-weight: 600; letter-spacing: .12em; margin: 18px 0 6px; padding: 14px 18px; border: 2px solid var(--ink); display: inline-block }
 .form-error { margin: 0; padding: 12px 14px; border-left: 3px solid var(--signal); background: var(--paper-2); font-weight: 600 }
@@ -81,12 +83,12 @@ export function layout(title, body, user, opts = {}) {
 <title>${esc(title)} — Shed</title>${opts.description ? `<meta name="description" content="${esc(opts.description)}">` : ''}${opts.head || ''}
 <link rel="preload" href="/_shed/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/_shed/kit.css"><style>${PAGE_CSS}</style></head><body>
-<header class="sh-top"><div class="sh-frame"><a class="sh-mark" href="${esc(opts.home || '/')}">${MARK}shed</a>
+<a class="skip" href="#main">Skip to content</a><header class="sh-top"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><a class="sh-mark" href="${esc(opts.home || '/')}">${MARK}shed</a>
 ${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</nav>` : ''}${opts.home || opts.signingIn ? '' : user ? `<div class="who"><span class="sh-mono sh-mute">${esc(user.email)}</span><form method="post" action="/logout"><button class="is-quiet is-small">Sign out</button></form></div>`
     : '<a class="sh-btn is-quiet is-small" href="/login" style="padding:8px 12px;font-size:14px">Sign in</a>'}
 </div></header>
-<main class="sh-frame page">${body}</main>${opts.after || ''}
-<footer class="sh-foot"><div class="sh-frame"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
+<main id="main" class="sh-frame page${opts.wide ? ' is-wide' : ''}">${body}</main>${opts.after || ''}
+<footer class="sh-foot"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
 <span class="sh-label">Shed 0.2 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
 <script>
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ideas</title>
+  <link rel="stylesheet" href="/_shed/kit.css">
+  <script src="/_shed/sdk.js"></script>
+  <style>
+    main { max-width: 680px; margin: 0 auto; padding: 40px 24px 80px }
+    form { display: flex; gap: 8px; margin: 24px 0 } form input { flex: 1 }
+    ol { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--ink) }
+    li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--hair) }
+    li .text { flex: 1 } li small { display: block }
+  </style>
+</head>
+<body>
+<main>
+  <p id="who" class="sh-label">&nbsp;</p>
+  <h1>Ideas.</h1>
+  <form id="add" hidden>
+    <input name="text" placeholder="What should we build next?" aria-label="Idea" required>
+    <button>Add</button>
+  </form>
+  <p id="readonly" class="sh-note" hidden></p>
+  <ol id="list"></ol>
+</main>
+<script>
+  const ideas = shed.db('ideas');
+  const votes = shed.db('votes');
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let me = null, canEdit = false, allIdeas = [], allVotes = [];
+
+  // Who is here, and what they may do.
+  shed.me().then(async ({ user, role, app }) => {
+    me = user;
+    canEdit = await shed.can('edit');
+    document.getElementById('who').textContent = user ? `${user.email} · ${role}` : 'Viewing as a guest';
+    document.getElementById('add').hidden = !canEdit;
+    const note = document.getElementById('readonly');
+    note.hidden = canEdit;
+    note.textContent = `You can see the ideas. To add and vote, ask ${app.owner} for edit access.`;
+    render();
+  });
+
+  // One vote per person per idea: the vote's id is made from both.
+  const voteId = (ideaId) => `${ideaId}--${me.email.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+
+  function render() {
+    const count = (id) => allVotes.filter((v) => v.idea === id).length;
+    const mine = (id) => me && allVotes.some((v) => v.id === voteId(id));
+    document.getElementById('list').innerHTML = [...allIdeas]
+      .sort((a, b) => count(b.id) - count(a.id))
+      .map((idea) => `<li>
+        <button class="${mine(idea.id) ? '' : 'is-quiet'} is-small" data-vote="${idea.id}" ${canEdit ? '' : 'disabled'}
+          aria-pressed="${mine(idea.id)}">▲ ${count(idea.id)}</button>
+        <span class="text">${esc(idea.text)}<small class="sh-mono sh-mute">${esc(idea._meta.created_by || 'guest')}</small></span>
+        ${me && idea._meta.created_by === me.email ? `<button class="is-quiet is-small" data-delete="${idea.id}">Delete</button>` : ''}
+      </li>`).join('');
+  }
+
+  // Live: both lists re-render whenever anyone changes them.
+  ideas.subscribe((records) => { allIdeas = records; render(); });
+  votes.subscribe((records) => { allVotes = records; render(); });
+
+  document.getElementById('add').onsubmit = async (e) => {
+    e.preventDefault();
+    const text = e.target.text.value.trim();
+    if (text) await ideas.add({ text });
+    e.target.reset();
+  };
+
+  document.getElementById('list').onclick = async (e) => {
+    const vote = e.target.closest('[data-vote]');
+    if (vote) {
+      const id = voteId(vote.dataset.vote);
+      if (allVotes.some((v) => v.id === id)) await votes.remove(id);
+      else await votes.put(id, { idea: vote.dataset.vote });
+    }
+    const del = e.target.closest('[data-delete]');
+    if (del) await ideas.remove(del.dataset.delete);
+  };
+</script>
+</body>
+</html>

@@ -1,56 +1,195 @@
-# CLI reference
+---
+title: CLI reference
+description: Every command and option of the shedcloud CLI, which deploys, shares and manages apps from your terminal. It needs Node 22.13 or later.
+layout: reference
+---
 
-The CLI deploys and shares apps from your terminal. Run any command as `npx shedcloud <command>`, or as `shed <command>` after `npm i -g shedcloud`. It needs Node 22.13 or later.
+## Running it
 
-## Commands
+### `npx shedcloud <command>`
 
-| Command | What it does |
-|---|---|
-| `shed login [--server URL] [--email you@company.com]` | Sign in. Open the emailed link, check the code matches the one in your terminal, and approve. |
-| `shed init [folder]` | Write a starter app: a shared notes list that uses every part of the SDK. |
-| `shed deploy [folder] [--name app]` | Deploy a folder with an `index.html` and print the app's address. |
-| `shed ls` | The apps you can open. |
-| `shed info <app>` | An app's address, sharing, versions and record count. |
-| `shed share <app> [options]` | Change who can open an app. See below. |
-| `shed rollback <app> <version>` | Serve an earlier version, such as `v2`. Data is kept. |
-| `shed rm <app> --yes` | Delete an app, its versions and its data. Only the app's creator can. |
-| `shed whoami` | Who you're signed in as, and on which server. |
-| `shed logout` | Forget the saved sign-in. |
-| `shed mcp` | Run as an MCP server, so agents can deploy and share. |
+Run any command with `npx`, which fetches the CLI the first time. To type `shed` instead, install it globally. Both are the same program; this page writes `shed` for short.
 
-## Deploying
-
-`shed deploy` uploads every file in the folder except dotfiles, `node_modules`, `.git` and similar folders. The app's name is saved in `shed.json` in the folder, so later deploys update the same app. Every deploy is kept as a new version.
-
-A deploy can be up to 50 MB and 2,000 files. Only the app's owners can deploy to it.
-
-## Sharing
+`shed help` lists every command.
 
 ```sh
-shed share standup --add sam@example.com         # can view
-shed share standup --add lee@example.com:editor  # can edit
-shed share standup --remove sam@example.com
-shed share standup --org editor                  # your company can edit
-shed share standup --public viewer               # anyone with the link can view
+$ npx shedcloud deploy my-app
+$ npm i -g shedcloud
+$ shed deploy my-app
 ```
 
-| Option | Values |
+## Signing in
+
+### `shed login`
+
+Signs you in to a Shed and saves the sign-in on this computer. Shed emails you a link; open it, check the page shows the same code as your terminal, and approve. The terminal finishes on its own within 15 minutes.
+
+| Option | |
 |---|---|
-| `--add email[:role]` | `viewer` (the default), `editor` or `owner`. Repeat it to add several people. |
-| `--remove email` | Take someone's direct access away. |
-| `--org` | `none`, `viewer` or `editor`, for everyone with an email at your company's domain. |
-| `--public` | `none`, `viewer` or `editor`, for anyone with the link, signed in or not. |
-
-Shed doesn't email the people you add. Send them the app's address yourself.
-
-## Agents
+| `--server URL` | Your Shed's address. Remembered after the first time. |
+| `--email address` | Your email. Asked for if you leave it out. |
 
 ```sh
-claude mcp add shed -- npx shedcloud mcp
+$ shed login --server https://shed.example.com --email you@example.com
+Check you@example.com for a sign-in link.
+The page will show this code. Approve only if it matches:  WQKL-U9UN
+Waiting…
+Signed in to https://shed.example.com as you@example.com.
 ```
 
-The MCP server exposes `shed_deploy`, `shed_share`, `shed_list`, `shed_info` and `shed_init`, and its instructions teach the agent the SDK. It uses the same sign-in as the CLI, so run `shed login` first.
+### `shed whoami`
 
-## Where the sign-in is kept
+Who you're signed in as, and to which Shed.
 
-`shed login` saves the server and a token in `~/.shed/config.json`, readable only by you. Set `SHED_CONFIG` to keep it elsewhere, or set `SHED_SERVER` and `SHED_TOKEN` to override it, for example in CI.
+```sh
+$ shed whoami
+you@example.com on https://shed.example.com
+```
+
+### `shed logout`
+
+Forgets the saved sign-in on this computer.
+
+```sh
+$ shed logout
+Signed out.
+```
+
+## Apps
+
+### `shed init [folder]`
+
+Writes a starter app into `folder` (the current folder if you leave it out): a shared notes list that uses sign-in, roles, data and live updates. It won't overwrite an existing `index.html`.
+
+```sh
+$ shed init my-app
+Wrote my-app/index.html. Deploy it with: npx shedcloud deploy my-app
+```
+
+### `shed deploy [folder]`
+
+Uploads a folder with an `index.html` as a new version of an app, and prints its address. The first deploy creates the app and makes you its owner. Only owners can deploy to an existing app.
+
+| Option | |
+|---|---|
+| `--name app` | The app's name. Defaults to the folder's name; saved in `shed.json` for next time. |
+
+Dotfiles, `node_modules` and version-control folders are skipped. See [Deploys and versions](deploys.md#what-gets-uploaded).
+
+```sh
+$ shed deploy my-app
+Deployed my-app v1 (1 file)
+  https://my-app.shed.example.com/
+  Access: people you add
+  Share it: npx shedcloud share my-app --add teammate@example.com
+```
+
+### `shed ls`
+
+The apps you can open: name, live version, your role and address.
+
+```sh
+$ shed ls
+my-app                   v1    owner   https://my-app.shed.example.com/
+standup                  v7    editor  https://standup.shed.example.com/
+```
+
+### `shed info <app>`
+
+An app's owner, your role, record count, who has access and every version. Anyone who can open the app can run it.
+
+```sh
+$ shed info my-app
+my-app (my-app)  https://my-app.shed.example.com/
+  owner: you@example.com   your role: owner   records: 12
+  access: people you add, your org can view
+  member: sam@example.com (viewer)
+  v2* 2026-12-03T05:47:31.957Z by you@example.com, 1 file
+  v1  2026-12-02T18:20:04.110Z by you@example.com, 1 file
+```
+
+### `shed share <app>`
+
+Changes who can open an app. Combine any options in one command. Only owners can share.
+
+| Option | |
+|---|---|
+| `--add email[:role]` | Give someone `viewer` (the default), `editor` or `owner`. Repeat it to add several people. |
+| `--remove email` | Take away someone's direct access. Repeatable. |
+| `--org role` | `none`, `viewer` or `editor`, for everyone at your company's email domain. |
+| `--public role` | `none`, `viewer` or `editor`, for anyone with the link, signed in or not. |
+
+Shed doesn't email anyone; the command prints a message for you to send. See [Sharing and roles](sharing.md).
+
+```sh
+$ shed share my-app --add sam@example.com
+$ shed share my-app --add lee@example.com:editor --org viewer
+$ shed share my-app --remove sam@example.com
+$ shed share my-app --public none
+```
+
+### `shed rollback <app> <version>`
+
+Serves an earlier version, such as `v2` or `2`. Data is unchanged. Only owners can roll back.
+
+```sh
+$ shed rollback my-app v1
+my-app now serves v1 (was v2). Data is unchanged.
+Undo with: npx shedcloud rollback my-app 2
+```
+
+### `shed rm <app> --yes`
+
+Deletes an app, every version and all of its data, and frees its name. Only the app's creator can, and there's no undo, so `--yes` is required.
+
+```sh
+$ shed rm my-app --yes
+```
+
+## Agents and servers
+
+### `shed mcp`
+
+Runs an MCP server over stdio, so agents like Claude Code and Cursor can deploy and share. It uses your saved sign-in. See [Use it from your agent](agents.md).
+
+```sh
+$ claude mcp add shed -- npx shedcloud mcp
+```
+
+### `shed serve`
+
+Runs a Shed server. See [Self-host](self-host.md) for every setting and how to run it in production.
+
+| Option | |
+|---|---|
+| `--port` | Port to listen on (8080). |
+| `--data` | Data folder (`./shed-data`). |
+| `--base-url` | Public address, such as `https://shed.example.com`. |
+| `--org-domain` | Your company's email domain. |
+| `--allow` | Who may publish: emails and `@domains`, comma-separated. |
+| `--max-deploy-mb` | Largest deploy (50). |
+| `--dev` | Show sign-in links on screen instead of emailing them. Local use only. |
+
+```sh
+$ npx shedcloud serve --dev
+```
+
+## Configuration
+
+### Where the sign-in is kept
+
+`shed login` saves your server and a token in `~/.shed/config.json`, readable only by you. The token lasts a year, or until you run `shed logout`.
+
+| Variable | |
+|---|---|
+| `SHED_CONFIG` | Keep the config file somewhere else. |
+| `SHED_SERVER` | Use this server, overriding the config file. |
+| `SHED_TOKEN` | Use this token, overriding the config file. Useful in CI. |
+
+```json title="~/.shed/config.json"
+{
+  "server": "https://shed.example.com",
+  "token": "…",
+  "email": "you@example.com"
+}
+```

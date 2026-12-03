@@ -304,7 +304,8 @@ test('every inline script on server-rendered pages parses', async () => {
   const pages = await import('../src/pages.js');
   const cfg = { proto: 'https:', baseHost: 'shed.example.com', orgDomain: 'example.com' };
   const html = [pages.dashboard({ email: 'a@example.com' }, cfg), pages.dashboard({ email: 'a@example.com' }, { ...cfg, orgDomain: null }),
-    pages.home(cfg), pages.login('/'), pages.sent('a@example.com', null), pages.message('Hi.', '/')];
+    pages.home(cfg), pages.login('/'), pages.sent('a@example.com', null), pages.message('Hi.', '/'),
+    (await import('../src/docs.js')).docsPage('quickstart', null), (await import('../src/docs.js')).docsPage('sdk', null)];
   for (const h of html) {
     for (const [, js] of h.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(js), js.slice(0, 80));
   }
@@ -359,11 +360,39 @@ test('docs are served on the platform host, rendered from docs/*.md', async () =
   for (const slug of ['sdk', 'cli', 'security', 'self-host']) assert.match(index.text, new RegExp(`href="/docs/${slug}"`));
   const sdk = await req('GET', base, '/docs/sdk');
   assert.equal(sdk.status, 200);
-  assert.match(sdk.text, /<h1>Shed SDK reference<\/h1>/);
-  assert.match(sdk.text, /<table class="sh-ledger">/);
-  assert.match(sdk.text, /<pre class="doc-code"><code>&lt;script src=/, 'code is escaped, not run');
+  assert.match(sdk.text, /<h1>SDK reference<\/h1>/);
+  assert.match(sdk.text, /<section class="ref"/, 'reference pages put prose and code side by side');
+  assert.match(sdk.text, /<pre><code><span class="tk-tag">&lt;script<\/span>/, 'code is escaped, not run');
+  assert.match(sdk.text, /aria-current="page">SDK reference</);
   assert.equal((await req('GET', base, '/docs/nope')).status, 404);
   assert.equal((await req('GET', base, '/docs/../package')).status, 404);
+  assert.equal((await req('GET', base, '/docs/nope.md')).status, 404);
+
+  const md = await req('GET', base, '/docs/sdk.md');
+  assert.equal(md.status, 200);
+  assert.match(md.text, /^---\ntitle: SDK reference/);
+  const llms = await req('GET', base, '/docs/llms.txt');
+  assert.match(llms.text, /- \[Quickstart\]\(http:\/\/[^)]+\/docs\/quickstart\.md\): /);
+});
+
+test('every link between docs pages points at a page and heading that exist', async () => {
+  const { SECTIONS } = await import('../src/docs.js');
+  const pages = {};
+  for (const slug of SECTIONS.flatMap(([, s]) => s)) {
+    const r = await req('GET', base, slug === 'index' ? '/docs' : `/docs/${slug}`);
+    assert.equal(r.status, 200, slug);
+    pages[slug === 'index' ? '/docs' : `/docs/${slug}`] = r.text;
+  }
+  const ids = (html) => new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
+  for (const [url, html] of Object.entries(pages)) {
+    const body = html.slice(html.indexOf('<div class="doc-body">'));
+    for (const [, target, hash] of body.matchAll(/href="(\/docs[^"#]*)?(?:#([^"]*))?"/g)) {
+      const page = target || url;
+      if (/\.md$/.test(page)) continue;
+      assert.ok(pages[page], `${url} links to missing page ${page}`);
+      if (hash) assert.ok(ids(pages[page]).has(hash), `${url} links to missing #${hash} on ${page}`);
+    }
+  }
 });
 
 test('the docs renderer escapes HTML and keeps links between docs on the site', async () => {
@@ -373,4 +402,17 @@ test('the docs renderer escapes HTML and keeps links between docs on the site', 
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
   assert.match(html, /<code>a&lt;b<\/code>/);
   assert.match(html, /<td><code>x\|y<\/code><\/td><td><b>z<\/b><\/td>/);
+});
+
+test('the docs renderer handles code blocks, tabs, callouts and front matter', async () => {
+  const { render } = await import('../src/docs.js');
+  const doc = render('---\ntitle: T\ndescription: D\n---\n\n```sh\n$ npx shedcloud deploy a\nDeployed a v1\n```\n\n```sh tab="One"\n$ one\n```\n\n```json tab="Two" title="x.json"\n{"a": "</script>"}\n```\n\n:::warning\nCareful **now**.\n:::\n');
+  assert.equal(doc.title, 'T');
+  assert.equal(doc.description, 'D');
+  assert.match(doc.html, /data-code="npx shedcloud deploy a"/, 'copy takes only the commands, not the output');
+  assert.match(doc.html, /<span class="tk-out">Deployed a v1<\/span>/);
+  assert.match(doc.html, /role="tablist"[\s\S]*data-tab="One"[\s\S]*data-tab="Two"/);
+  assert.match(doc.html, /<span>x\.json<\/span>/);
+  assert.doesNotMatch(doc.html, /<\/script>/, 'code can never close a script');
+  assert.match(doc.html, /class="callout is-warning"[\s\S]*Careful <b>now<\/b>/);
 });

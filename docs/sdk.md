@@ -1,104 +1,288 @@
-# Shed SDK reference
+---
+title: SDK reference
+description: Every call your page can make. Load one script and your app gets the signed-in person, their role, a shared database and live updates.
+layout: reference
+---
 
-Every Shed app can load the SDK from its own address. It needs no build step and no keys:
+## Setup
+
+### Load the SDK
+
+Every Shed app serves the SDK at `/_shed/sdk.js`, on its own address. Add the script tag before your own code and a global `shed` object is ready to use. There's nothing to install or configure, and no keys: the page already knows which app it's in and who is signed in.
+
+The SDK is MIT-licensed, so your app's code doesn't inherit the server's license.
+
+```html title="index.html"
+<script src="/_shed/sdk.js"></script>
+<script type="module">
+  const { user, role } = await shed.me();
+</script>
+```
+
+### Sign-in happens before your page
+
+Shed signs people in before it serves a private app, so your code never needs a sign-in screen. On an app shared with anyone who has the link, visitors may not be signed in: `shed.me()` returns `user: null` and you can offer `shed.login()`.
+
+Everything returns a promise. Use `await` inside a `<script type="module">` or an async function.
 
 ```html
-<script src="/_shed/sdk.js"></script>
+<script type="module">
+  const { user } = await shed.me();
+  if (!user) showSignInButton(); // only on public apps
+</script>
 ```
 
-That gives the page a global `shed` with sign-in, shared data and live updates.
+## People and roles
 
-## Start from nothing
+### `shed.me()`
 
-```sh
-npx shedcloud login --server https://your-shed.example.com
-npx shedcloud init my-app        # writes my-app/index.html, a shared notes list
-npx shedcloud deploy my-app      # prints the app's address
-npx shedcloud share my-app --add sam@example.com
-```
+Who is looking at the page, their role in this app, and the app itself.
 
-Open `my-app/index.html` to see every call below in use.
+Fetched once per page and cached, so call it as often as you like.
 
-## Who is using the app
+| Field | Type | |
+|---|---|---|
+| `user` | `{ email }` or `null` | `null` for visitors who haven't signed in, on public apps. |
+| `role` | string | `viewer`, `editor` or `owner`. |
+| `app.slug` | string | The app's name, as in its address. |
+| `app.name` | string | Its display name. |
+| `app.owner` | string | The owner's email. Use it to tell people who to ask for access. |
 
 ```js
 const { user, role, app } = await shed.me();
-// user: { email } or null for a signed-out visitor of a public app
-// role: 'viewer' | 'editor' | 'owner'
-// app:  { slug, name, owner }
 ```
 
-| Role | Can |
-|---|---|
-| `viewer` | Open the app and read its data. |
-| `editor` | Everything a viewer can, plus add, change and delete data. |
-| `owner` | Everything an editor can, plus deploy new versions, share and roll back. |
-
-Writes from a viewer fail with status 403, so hide controls people can't use, and tell them who to ask:
-
-```js
-const { app } = await shed.me();                  // app.owner is the owner's email
-if (await shed.can('edit')) showForm();           // 'view' | 'edit' | 'own'
-else showNote(`To add your own, ask ${app.owner} for edit access.`);
-```
-
-`shed.me()` is fetched once per page and cached, so calling it (or `shed.can`) often is free. The starter app from `shed init` does exactly this.
-
-`shed.login()` sends the visitor to sign in and back. `shed.logout()` signs them out of this app.
-
-## Shared data
-
-Data lives in **collections** of JSON **records**. A collection is created the first time you write to it. Everyone with access to the app sees the same records.
-
-```js
-const ideas = shed.db('ideas');
-
-const rec = await ideas.add({ text: 'Dark mode', votes: 0 });  // new record, id chosen by Shed
-await ideas.add({ id: 'dark-mode', text: 'Dark mode' });        // or pick the id yourself
-await ideas.put('dark-mode', { text: 'Dark mode', votes: 0 });  // create or replace by id
-await ideas.update('dark-mode', { votes: 3 });                  // change only these fields
-await ideas.remove('dark-mode');                                // delete
-
-await ideas.get('dark-mode');      // one record, or null
-await ideas.list();                // all records, oldest first (up to 1000; { limit: 5000 } for more)
-```
-
-Every record comes back with its `id` and a `_meta` object Shed maintains:
-
-```js
+```json title="Returns"
 {
-  id: 'dark-mode',
-  text: 'Dark mode',
-  votes: 3,
-  _meta: { created_by: 'pam@acme.com', updated_by: 'lee@acme.com', created_at: 1764720000000, updated_at: 1764723600000 }
+  "user": { "email": "sam@example.com" },
+  "role": "viewer",
+  "app": { "slug": "standup", "name": "Standup", "owner": "ana@example.com" }
 }
 ```
 
-Use `_meta.created_by` to show who wrote something, or to let people delete only their own entries in your interface. Shed itself checks only the role: any editor can change any record.
+### `shed.can(action)`
 
-Limits: collection names and ids are 1 to 64 (ids: 128) letters, digits, `_` or `-`; a record is at most 256 KB; an app holds up to 50,000 records.
+Whether the person may do something. Returns `true` or `false`.
+
+| `action` | True for |
+|---|---|
+| `'view'` | viewers, editors and owners |
+| `'edit'` | editors and owners (the default) |
+| `'own'` | owners |
+
+Use it to hide controls the person can't use. The server checks the role on every write either way.
+
+```js
+if (await shed.can('edit')) showForm();
+else {
+  const { app } = await shed.me();
+  showNote(`To add your own, ask ${app.owner} for edit access.`);
+}
+```
+
+### `shed.login()`
+
+Sends the visitor to sign in, then back to the page they were on. Only needed on apps shared with anyone who has the link.
+
+```js
+signInButton.onclick = () => shed.login();
+```
+
+### `shed.logout()`
+
+Ends the person's session in this app and goes to the app's home page. On a private app, that passes through sign-in again, and someone still signed in to Shed comes straight back in. To sign out everywhere, sign out of Shed itself.
+
+```js
+signOutButton.onclick = () => shed.logout();
+```
+
+## Data
+
+### `shed.db(name)`
+
+A collection of JSON records, shared by everyone with access to the app. It exists as soon as you write to it. Calling `shed.db` does no network work, so make one per collection at the top of your script.
+
+Names are 1 to 64 letters, digits, `_` or `-`.
+
+```js
+const ideas = shed.db('ideas');
+const votes = shed.db('votes');
+```
+
+### The record object
+
+Every record you get back has your fields, plus:
+
+| Field | |
+|---|---|
+| `id` | The record's id: 1 to 128 letters, digits, `_` or `-`. |
+| `_meta.created_by` | Email of whoever created it, or `null` for anonymous visitors. |
+| `_meta.updated_by` | Email of whoever last changed it. |
+| `_meta.created_at` | When it was created, in milliseconds since 1970. |
+| `_meta.updated_at` | When it last changed. |
+
+Shed maintains `id` and `_meta`; anything you send in them is ignored. A record is at most 256 KB of JSON.
+
+```json title="A record"
+{
+  "id": "dark-mode",
+  "text": "Dark mode",
+  "votes": 3,
+  "_meta": {
+    "created_by": "pam@example.com",
+    "updated_by": "lee@example.com",
+    "created_at": 1764720000000,
+    "updated_at": 1764723600000
+  }
+}
+```
+
+### `collection.add(record)`
+
+Creates a record and returns it. Shed picks a random id unless the record has a valid `id` of its own. Needs edit access.
+
+```js
+const idea = await ideas.add({ text: 'Dark mode', votes: 0 });
+idea.id; // "3f1c9a2e-…"
+
+await ideas.add({ id: 'dark-mode', text: 'Dark mode' });
+```
+
+### `collection.put(id, record)`
+
+Creates the record with this id, or replaces it entirely. Returns the record. Needs edit access.
+
+Because the same id always means the same record, `put` is how you make "one per person" data, like a vote.
+
+```js
+await votes.put(`${ideaId}--${userKey}`, { idea: ideaId });
+```
+
+### `collection.update(id, fields)`
+
+Changes only the fields you pass and keeps the rest. Returns the whole record. Fails with `404` if there's no such record. Needs edit access.
+
+```js
+await ideas.update('dark-mode', { votes: 4 });
+```
+
+### `collection.remove(id)`
+
+Deletes a record. Fails with `404` if there's no such record. Needs edit access.
+
+Any editor can remove any record. To let people delete only their own, check `_meta.created_by` in your page.
+
+```js
+await ideas.remove('dark-mode');
+```
+
+### `collection.get(id)`
+
+One record, or `null` if there's no record with that id.
+
+```js
+const idea = await ideas.get('dark-mode');
+if (!idea) showMissing();
+```
+
+### `collection.list(options)`
+
+Every record in the collection, oldest first. Returns up to 1,000 records; pass `limit` for up to 5,000.
+
+For a list that stays up to date, use `subscribe` instead.
+
+```js
+const all = await ideas.list();
+const more = await ideas.list({ limit: 5000 });
+```
 
 ## Live updates
 
+### `collection.subscribe(fn)`
+
+Calls `fn(records, change)` straight away with every record, then again after every change by anyone, in any tab. Returns a function that stops it.
+
+`change` is `null` the first time, then describes what happened:
+
+| Field | |
+|---|---|
+| `op` | `'put'` for a create or change, `'delete'` for a delete. |
+| `collection` | The collection's name. |
+| `id` | The record's id. |
+| `record` | The record after the change. Absent for deletes. |
+| `by` | Email of whoever made the change, or `null`. |
+
+Your own changes come back through `subscribe` too, so render from it and you never need to update the screen by hand after a write.
+
 ```js
-const stop = ideas.subscribe((records, change) => render(records));
+const stop = ideas.subscribe((records, change) => {
+  render(records);
+  if (change?.op === 'put' && change.by !== myEmail) flash(change.id);
+});
+
+// later
+stop();
 ```
 
-`subscribe` calls your function once with all records, then again after every change by anyone, in every open tab. `change` is `null` the first time, then `{ op: 'put' | 'delete', collection, id, record, by }`. Call `stop()` to unsubscribe.
+### `shed.on(fn)`
 
-`shed.on((change) => …)` hears changes to every collection.
+Calls `fn(change)` after every change to any collection in the app. Returns a function that stops it. Useful for an activity feed.
+
+```js
+shed.on((change) => log(`${change.by} changed ${change.collection}/${change.id}`));
+```
 
 ## Errors
 
-Every call returns a promise. A failed call throws an `Error` with a `status`:
+### Error handling
 
-| Status | Meaning |
+Every call that fails throws an `Error` whose `message` is readable and whose `status` is the HTTP status. `get` returns `null` for a missing record instead of throwing.
+
+| `status` | Meaning | What to do |
+|---|---|---|
+| `400` | A bad collection name or id, or a record that isn't a JSON object. | Fix the call. |
+| `401` | Not signed in. | Call `shed.login()`. |
+| `403` | Signed in, but a viewer tried to write. | Hide the control; tell them who to ask. |
+| `404` | `update` or `remove` on a record that doesn't exist. | Usually safe to ignore. |
+| `413` | The record is over 256 KB, or the app has 50,000 records. | Store less per record, or clean up. |
+
+```js
+try {
+  await ideas.add({ text });
+} catch (e) {
+  if (e.status === 403) showNote('You can view but not edit.');
+  else showNote(e.message);
+}
+```
+
+## Without the SDK
+
+### The HTTP API
+
+The SDK is a thin wrapper over a JSON API on the app's own address. Use it directly from any code that runs in the app's pages. Every request needs an `X-Shed` header, which keeps other websites from calling it.
+
+| Request | Does |
 |---|---|
-| 401 | Not signed in. Call `shed.login()`. |
-| 403 | Signed in, but a viewer tried to write. |
-| 404 | `get` returns `null` instead of throwing. |
-| 413 | Record too large, or the app is full. |
+| `GET /_shed/me` | `shed.me()` |
+| `GET /_shed/db/<collection>?limit=` | `list` → `{ records: [...] }` |
+| `GET /_shed/db/<collection>/<id>` | `get` |
+| `POST /_shed/db/<collection>` | `add` → `201` |
+| `PUT /_shed/db/<collection>/<id>` | `put` |
+| `PATCH /_shed/db/<collection>/<id>` | `update` |
+| `DELETE /_shed/db/<collection>/<id>` | `remove` → `{ deleted: id }` |
+| `GET /_shed/events` | Server-sent events, one `data:` line per change |
 
-## Look
+Errors come back as `{ "error": "message" }` with the status above.
 
-Add `<link rel="stylesheet" href="/_shed/kit.css">` for Shed's own styling: paper and ink colours, square controls, dark mode, and the classes `.sh-label`, `.sh-tape`, `.sh-cmd`, `.sh-note` and `table.sh-ledger`. It's optional; delete the line to start from a blank page.
+```js
+const r = await fetch('/_shed/db/ideas', {
+  method: 'POST',
+  headers: { 'X-Shed': '1', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ text: 'Dark mode' }),
+});
+const idea = await r.json();
+
+new EventSource('/_shed/events').onmessage = (m) => {
+  const change = JSON.parse(m.data);
+};
+```

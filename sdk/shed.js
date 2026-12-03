@@ -22,10 +22,14 @@
 
   let source = null;
   const listeners = new Set();
+  const reconnects = new Set();
   function stream() {
     if (source) return;
     source = new EventSource('/_shed/events');
     source.onmessage = (m) => { const ev = JSON.parse(m.data); listeners.forEach((fn) => fn(ev)); };
+    // The browser reconnects on its own after a drop; reload subscribed lists so changes made meanwhile aren't missed.
+    let opened = false;
+    source.onopen = () => { if (opened) reconnects.forEach((fn) => fn()); opened = true; };
   }
 
   function db(name) {
@@ -48,8 +52,8 @@
           else { const i = records.findIndex((r) => r.id === ev.id); i >= 0 ? (records[i] = ev.record) : records.push(ev.record); }
           fn(records.slice(), ev);
         };
-        listeners.add(onEvent); stream(); refresh();
-        return () => listeners.delete(onEvent);
+        listeners.add(onEvent); reconnects.add(refresh); stream(); refresh();
+        return () => { listeners.delete(onEvent); reconnects.delete(refresh); };
       },
     };
   }

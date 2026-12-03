@@ -1,4 +1,7 @@
-# Security
+---
+title: Security
+description: How Shed keeps apps apart, who can do what, and how sign-in works. For whoever reviews Shed before a team adopts it.
+---
 
 Shed is built for the moment someone shares an agent-built tool with the whole company, so its defaults assume the app's author is not a security engineer. This page is for whoever reviews Shed before a team adopts it.
 

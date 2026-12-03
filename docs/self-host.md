@@ -1,4 +1,7 @@
-# Self-hosting Shed
+---
+title: Self-host
+description: Run Shed for your company on any server with a disk and wildcard DNS: settings, TLS, email, backups and upgrades.
+---
 
 Shed is one Node process and one data folder: a SQLite file (`shed.db`) plus the files of every app version (`apps/`). Anything that can run a container with a disk and wildcard DNS can run it.
 
