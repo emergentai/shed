@@ -88,31 +88,41 @@ export const STARTER = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>My small app</title>
+  <title>Notes</title>
   <script src="/_shed/sdk.js"></script>
-  <style>body{font:16px/1.5 system-ui;max-width:640px;margin:40px auto;padding:0 20px}li{margin:4px 0}</style>
+  <!-- Optional: Shed's own look. Delete this line to start from a blank page. -->
+  <link rel="stylesheet" href="/_shed/kit.css">
+  <style>
+    main { max-width: 720px; margin: 0 auto; padding: 40px 24px 80px }
+    form { display: flex; gap: 8px; margin: 24px 0 } form input { flex: 1 }
+    li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hair) }
+    ul { list-style: none; padding: 0; margin: 0; border-top: 2px solid var(--ink) }
+  </style>
 </head>
 <body>
-  <h1>Notes</h1>
-  <p id="who"></p>
-  <form id="f"><input id="t" placeholder="Write a note" autofocus> <button>Add</button></form>
+<main>
+  <div class="sh-label" id="who">&nbsp;</div>
+  <h1 style="margin-top:10px">Notes.</h1>
+  <form id="f"><input id="t" placeholder="Write a note" aria-label="Note" autofocus><button>Add</button></form>
   <ul id="list"></ul>
-  <script>
-    const notes = shed.db('notes');
-    shed.me().then(({ user, role }) => {
-      document.getElementById('who').textContent = user ? user.email + ' (' + role + ')' : 'Viewing anonymously';
-    });
-    notes.subscribe((records) => {
-      document.getElementById('list').innerHTML = records
-        .map((r) => '<li>' + r.text.replace(/</g, '&lt;') + ' <small>— ' + (r._meta.created_by || 'anonymous') + '</small></li>').join('');
-    });
-    document.getElementById('f').onsubmit = async (e) => {
-      e.preventDefault();
-      const t = document.getElementById('t');
-      if (t.value.trim()) await notes.add({ text: t.value.trim() });
-      t.value = '';
-    };
-  </script>
+</main>
+<script>
+  const notes = shed.db('notes');
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  shed.me().then(({ user, role }) => {
+    document.getElementById('who').textContent = user ? user.email + ' · ' + role : 'Viewing as a guest';
+  });
+  notes.subscribe((records) => {
+    document.getElementById('list').innerHTML = records
+      .map((r) => '<li><span>' + esc(r.text) + '</span><small class="sh-mono">' + esc(r._meta.created_by || 'guest') + '</small></li>').join('');
+  });
+  document.getElementById('f').onsubmit = async (e) => {
+    e.preventDefault();
+    const t = document.getElementById('t');
+    if (t.value.trim()) await notes.add({ text: t.value.trim() });
+    t.value = '';
+  };
+</script>
 </body>
 </html>
 `;

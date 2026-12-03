@@ -48,6 +48,8 @@ An app is a folder with an `index.html`. Load the SDK from your own origin:
 </script>
 ```
 
+Want it to look like Shed? Add `<link rel="stylesheet" href="/_shed/kit.css">`: paper and ink, square controls, Archivo and IBM Plex Mono served from your own origin, plus a few classes (`.sh-label`, `.sh-tape`, `.sh-cmd`, `.sh-note`, `table.sh-ledger`). It is optional and MIT-licensed.
+
 `shed init my-app` writes a working starter. `examples/standup` is a full team standup tool in one file, and `examples/tour` is an eight-step interactive tour of every feature: deploy it and open it in two windows.
 
 ## Let your agent ship it
@@ -113,4 +115,4 @@ Shed 0.1 hosts static front-ends plus the built-in database. There is no custom 
 
 The server is **AGPL-3.0**: use it, change it, self-host it for your company, free. If you offer a modified Shed as a service to others, share your changes. See [LICENSE](LICENSE).
 
-The browser SDK in `sdk/` is **MIT** ([sdk/LICENSE](sdk/LICENSE)), so the apps you build on Shed are yours under any license you like. A commercial license for the server is available for companies that can't use AGPL.
+The browser SDK and style kit in `sdk/` are **MIT** ([sdk/LICENSE](sdk/LICENSE)); the bundled fonts are SIL OFL 1.1 (`sdk/fonts/`), so the apps you build on Shed are yours under any license you like. A commercial license for the server is available for companies that can't use AGPL.

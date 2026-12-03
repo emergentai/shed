@@ -4,29 +4,30 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Team standup</title>
   <script src="/_shed/sdk.js"></script>
+  <link rel="stylesheet" href="/_shed/kit.css">
   <style>
-    :root { --bg:#f7f6f2; --card:#fff; --ink:#1c1b19; --mute:#6f6a60; --line:#e5e1d8; --acc:#2f6f4f; }
-    @media (prefers-color-scheme: dark) { :root { --bg:#151412; --card:#1e1c19; --ink:#ebe7df; --mute:#9b958a; --line:#2f2c27; --acc:#7cc39b; } }
-    * { box-sizing: border-box } body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, sans-serif }
-    main { max-width: 760px; margin: 0 auto; padding: 36px 20px 80px }
-    h1 { font-size: 26px; margin: 0 } .mute { color: var(--mute); font-size: 13px }
-    form { display:grid; gap:8px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin:20px 0 }
-    textarea, button { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink) }
-    button { background: var(--acc); border-color: var(--acc); color: #fff; font-weight: 600; justify-self: start; cursor: pointer }
-    .day { margin-top: 26px } .entry { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin:8px 0 }
-    .entry b { font-weight: 650 } .blocked { border-left: 4px solid #c2410c }
-    label { font-size: 13px; color: var(--mute) }
+    main { max-width: 860px; margin: 0 auto; padding: 40px 28px 96px }
+    .head { display:flex; justify-content:space-between; align-items:end; gap:16px; border-bottom:2px solid var(--ink); padding-bottom:18px }
+    #who { font:400 13px/1.4 var(--mono); color:var(--mute); text-align:right }
+    form { display:grid; grid-template-columns:1fr 1fr; gap:14px; padding:24px 0; border-bottom:1px solid var(--hair) }
+    form .wide { grid-column:1 / -1 } textarea { resize:vertical; width:100% }
+    @media (max-width:640px) { form { grid-template-columns:1fr } }
+    .day { margin-top:34px } .day > .sh-label { padding-bottom:8px; border-bottom:2px solid var(--ink); display:block }
+    .entry { display:grid; grid-template-columns:200px minmax(0,1fr); gap:6px 18px; padding:16px 0; border-bottom:1px solid var(--hair) }
+    @media (max-width:640px) { .entry { grid-template-columns:1fr } }
+    .entry .by { font:500 13px/1.4 var(--mono); overflow:hidden; text-overflow:ellipsis }
+    .entry dl { margin:0; display:grid; grid-template-columns:90px 1fr; gap:4px 12px } .entry dt { font:500 11px/1.9 var(--mono); text-transform:uppercase; letter-spacing:.09em; color:var(--mute) } .entry dd { margin:0 }
+    .entry.blocked dd.b { background:var(--signal); color:#15140f; padding:0 6px; justify-self:start }
   </style>
 </head>
 <body>
 <main>
-  <h1>Team standup</h1>
-  <div class="mute" id="who">Loading…</div>
+  <div class="head"><div><div class="sh-label">Daily</div><h1 style="margin-top:10px">Standup.</h1></div><div id="who">Loading…</div></div>
   <form id="f" hidden>
     <label>Yesterday<textarea name="yesterday" rows="2"></textarea></label>
     <label>Today<textarea name="today" rows="2" required></textarea></label>
-    <label>Blocked on<textarea name="blocked" rows="1"></textarea></label>
-    <button>Post update</button>
+    <label class="wide">Blocked on<textarea name="blocked" rows="1" placeholder="Nothing, ideally"></textarea></label>
+    <div class="wide"><button>Post update</button></div>
   </form>
   <div id="feed"></div>
 </main>
@@ -37,7 +38,7 @@
 
   shed.me().then(({ user, role }) => {
     document.getElementById('who').innerHTML = user
-      ? `${esc(user.email)} · ${role} · <a href="#" onclick="shed.logout()">switch account</a>`
+      ? `${esc(user.email)}<br><span class="sh-tape is-ghost" style="margin:6px 0">${role}</span> <a href="#" onclick="shed.logout()">switch</a>`
       : `Viewing as a guest · <a href="#" onclick="shed.login()">sign in</a>`;
     document.getElementById('f').hidden = !(role === 'editor' || role === 'owner');
   });
@@ -45,12 +46,12 @@
   updates.subscribe((records) => {
     const byDay = {};
     for (const r of [...records].sort((a, b) => b._meta.created_at - a._meta.created_at)) (byDay[day(r._meta.created_at)] ||= []).push(r);
-    document.getElementById('feed').innerHTML = Object.entries(byDay).map(([d, rs]) => `<div class="day"><div class="mute">${d}</div>` +
-      rs.map((r) => `<div class="entry ${r.blocked ? 'blocked' : ''}"><b>${esc(r._meta.created_by || 'guest')}</b>
-        ${r.yesterday ? `<div><span class="mute">Yesterday</span> ${esc(r.yesterday)}</div>` : ''}
-        <div><span class="mute">Today</span> ${esc(r.today)}</div>
-        ${r.blocked ? `<div><span class="mute">Blocked</span> ${esc(r.blocked)}</div>` : ''}</div>`).join('') + '</div>').join('')
-      || '<p class="mute">No updates yet.</p>';
+    document.getElementById('feed').innerHTML = Object.entries(byDay).map(([d, rs]) => `<div class="day"><span class="sh-label">${d}</span>` +
+      rs.map((r) => `<div class="entry ${r.blocked ? 'blocked' : ''}"><div class="by">${esc(r._meta.created_by || 'guest')}</div><dl>
+        ${r.yesterday ? `<dt>Yesterday</dt><dd>${esc(r.yesterday)}</dd>` : ''}
+        <dt>Today</dt><dd>${esc(r.today)}</dd>
+        ${r.blocked ? `<dt>Blocked</dt><dd class="b">${esc(r.blocked)}</dd>` : ''}</dl></div>`).join('') + '</div>').join('')
+      || '<p class="sh-mute" style="margin-top:28px">No updates yet. Post the first one.</p>';
   });
 
   document.getElementById('f').onsubmit = async (e) => {

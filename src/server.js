@@ -16,7 +16,23 @@ import { openStore, rank, token } from './store.js';
 import * as pages from './pages.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SDK = fs.readFileSync(path.join(HERE, '..', 'sdk', 'shed.js'));
+const SDK_DIR = path.join(HERE, '..', 'sdk');
+const SDK = fs.readFileSync(path.join(SDK_DIR, 'shed.js'));
+// Public, cacheable design assets served on every host, so apps and Shed's own pages share one look.
+const ASSETS = new Map([
+  ['/_shed/kit.css', { body: fs.readFileSync(path.join(SDK_DIR, 'kit.css')), type: 'text/css; charset=utf-8', cache: 'public, max-age=300' }],
+  ...fs.readdirSync(path.join(SDK_DIR, 'fonts')).map((f) => [`/_shed/fonts/${f}`, {
+    body: fs.readFileSync(path.join(SDK_DIR, 'fonts', f)),
+    type: f.endsWith('.woff2') ? 'font/woff2' : 'text/plain; charset=utf-8',
+    cache: 'public, max-age=604800',
+  }]),
+]);
+function serveAsset(res, p) {
+  const a = ASSETS.get(p);
+  if (!a) return false;
+  send(res, 200, a.body, { 'Content-Type': a.type, 'Cache-Control': a.cache, 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' });
+  return true;
+}
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const RESERVED = new Set(['www', 'api', 'app', 'apps', 'admin', 'login', 'auth', 'static', 'mail', 'shed']);
@@ -72,6 +88,7 @@ export function createShed(opts = {}) {
   // ------------------------------------------------------------------ platform
   async function platform(req, res, url) {
     const p = url.pathname;
+    if (serveAsset(res, p)) return;
     const webUser = store.sessionUser(cookies(req).shed_session, 'web');
 
     if (p === '/' && req.method === 'GET') {
@@ -168,7 +185,7 @@ export function createShed(opts = {}) {
 
     if (p === '/api/me' && m === 'GET') return json(res, 200, { email: user.email, server: platformUrl(), org_domain: cfg.orgDomain });
     if (p === '/api/apps' && m === 'GET') {
-      return json(res, 200, { apps: store.appsFor(user, cfg.orgDomain).map((a) => describe(a, user)) });
+      return json(res, 200, { apps: store.appsFor(user, cfg.orgDomain).map((a) => ({ ...describe(a, user), members: store.members(a.slug).length })) });
     }
 
     const match = p.match(/^\/api\/apps\/([^/]+)(\/[a-z]+)?$/);
@@ -272,16 +289,17 @@ export function createShed(opts = {}) {
   // ---------------------------------------------------------------------- apps
   async function appHost(req, res, url, slug) {
     const app = store.app(slug);
-    if (!app) return html(res, 404, pages.message('There is no app here.', platformUrl()));
+    if (!app) return html(res, 404, pages.message('There is no app here.', platformUrl(), { home: platformUrl() }));
     const c = cookies(req);
     const user = store.sessionUser(c.shed_app, 'app', slug);
     const role = store.roleFor(app, user, cfg.orgDomain);
     const p = url.pathname;
 
     if (p === '/_shed/sdk.js') return send(res, 200, SDK, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+    if (serveAsset(res, p)) return;
     if (p === '/_shed/callback') {
       const row = store.consumeAppCode(url.searchParams.get('code'), slug);
-      if (!row) return html(res, 400, pages.message('That sign-in link has expired. Try again.', '/'));
+      if (!row) return html(res, 400, pages.message('That sign-in link has expired. Try again.', '/', { home: platformUrl() }));
       res.setHeader('Set-Cookie', cookie('shed_app', store.createSession(row.user_id, 'app', slug), 30 * 86400));
       return redirect(res, safeNext(url.searchParams.get('next')));
     }
@@ -296,7 +314,7 @@ export function createShed(opts = {}) {
       const wantsPage = req.method === 'GET' && !p.startsWith('/_shed/');
       if (!user && wantsPage) return redirect(res, `/_shed/login?next=${encodeURIComponent(p + url.search)}`);
       if (!user) throw new HttpError(401, 'Sign in to use this app.');
-      return html(res, 403, pages.noAccess(user.email, app, store.userById(app.owner_id)?.email));
+      return html(res, 403, pages.noAccess(user.email, app, store.userById(app.owner_id)?.email, platformUrl()));
     }
 
     if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name } });
@@ -366,7 +384,7 @@ export function createShed(opts = {}) {
   }
 
   async function serveFile(req, res, app, pathname) {
-    if (!app.current_version) return html(res, 404, pages.message('This app has not been deployed yet.'));
+    if (!app.current_version) return html(res, 404, pages.message('This app has not been deployed yet.', null, { home: platformUrl() }));
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
     const root = path.join(appDir(app.slug), `v${app.current_version}`);
     let rel;
@@ -376,7 +394,7 @@ export function createShed(opts = {}) {
     let st = await fsp.stat(file).catch(() => null);
     if (st?.isDirectory()) { file = path.join(file, 'index.html'); st = await fsp.stat(file).catch(() => null); }
     if (!st && !path.extname(file)) { file = path.join(root, 'index.html'); st = await fsp.stat(file).catch(() => null); } // SPA fallback
-    if (!st?.isFile()) return html(res, 404, pages.message('Not found.'));
+    if (!st?.isFile()) return html(res, 404, pages.message('Not found.', null, { home: platformUrl() }));
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'Content-Length': st.size, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
@@ -402,7 +420,8 @@ export function createShed(opts = {}) {
       if (res.headersSent) return res.end();
       const wantsJson = (req.url || '').includes('/api/') || (req.url || '').includes('/_shed/') || req.headers.accept?.includes('json');
       return wantsJson ? json(res, status, { error: status === 500 ? 'Internal error.' : err.message })
-        : html(res, status, pages.message(status === 500 ? 'Something went wrong.' : err.message));
+        : html(res, status, pages.message(status === 500 ? 'Something went wrong.' : err.message, null,
+          String(req.headers.host || '').toLowerCase() === cfg.baseHost ? {} : { home: platformUrl() }));
     }
   }
 

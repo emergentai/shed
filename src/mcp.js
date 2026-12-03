@@ -12,7 +12,7 @@ An app is a folder with an index.html (plus any static files). Inside the page, 
   const c = shed.db('collection')         -> c.list(), c.get(id), c.add(obj), c.put(id, obj), c.update(id, patch), c.remove(id)
   c.subscribe((records) => render(records)) live updates when anyone changes the collection
 Records are JSON objects shared by everyone with access; each has id and _meta {created_by, updated_by, created_at, updated_at}.
-Viewers can read; editors can write. No backend code is needed or supported.
+Viewers can read; editors can write. No backend code is needed or supported.\nOptional look: <link rel="stylesheet" href="/_shed/kit.css"> gives paper/ink styling, square controls, and classes .sh-label, .sh-tape, .sh-cmd, .sh-note, table.sh-ledger.
 Deploy with shed_deploy, then shed_share to give people access. Deploys of the same folder update the same app.`;
 
 const TOOLS = [
@@ -64,7 +64,7 @@ export async function handleMessage(msg) {
   const ok = (result) => ({ jsonrpc: '2.0', id, result });
   switch (method) {
     case 'initialize':
-      return ok({ protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'shed', version: '0.1.0' }, instructions: INSTRUCTIONS });
+      return ok({ protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'shed', version: '0.2.0' }, instructions: INSTRUCTIONS });
     case 'ping': return ok({});
     case 'tools/list': return ok({ tools: TOOLS });
     case 'tools/call':

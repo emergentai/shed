@@ -226,6 +226,17 @@ test('invite-only allow list', async () => {
   } finally { await s2.close(); fs.rmSync(dir2, { recursive: true, force: true }); }
 });
 
+test('design kit and fonts are public on every host', async () => {
+  for (const host of [base, `standup.${base}`]) {
+    const css = await req('GET', host, '/_shed/kit.css');
+    assert.equal(css.status, 200);
+    assert.match(css.headers['content-type'], /text\/css/);
+    const font = await req('GET', host, '/_shed/fonts/archivo.woff2');
+    assert.equal(font.headers['content-type'], 'font/woff2');
+  }
+  assert.equal((await req('GET', base, '/_shed/fonts/../shed.db')).status, 404);
+});
+
 test('redirect targets cannot leave the host', () => {
   for (const bad of ['//evil.com', 'https://evil.com', '/\\evil.com', 'javascript:alert(1)', '/a\r\nSet-Cookie: x']) assert.equal(safeNext(bad), '/');
   assert.equal(safeNext('/a?b=1'), '/a?b=1');
