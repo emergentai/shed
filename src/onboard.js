@@ -132,7 +132,7 @@ export function pricing(cfg, user) {
 <div class="plans">${cards}${oss}</div>
 <div class="faq">
   <div><h3>Who counts as a publisher?</h3><p>Someone who creates apps. People you share with, as viewers or editors, are free on every plan.</p></div>
-  <div><h3>What happens at a free limit?</h3><p>Nothing breaks. A sixth app or an oversized deploy is refused with a message saying why; your live apps and their data keep working.</p></div>
+  <div><h3>What happens at a free limit?</h3><p>Nothing breaks. An app past the limit, or an oversized deploy, is refused with a message saying why; your live apps and their data keep working.</p></div>
   <div><h3>Do I need a card for Cloud Free?</h3><p>No. Sign in with your email and deploy. There's no trial clock.</p></div>
   <div><h3>Can my agent sign me up?</h3><p>Yes. Paste <a href="/start">one sentence</a> into it. It asks for your email; you click one link.</p></div>
   <div><h3>Is my data private?</h3><p>An app opens only for the people you add until you choose otherwise. Each app has its own origin, so no app can read another's data. See <a href="/docs/security">Security</a>.</p></div>

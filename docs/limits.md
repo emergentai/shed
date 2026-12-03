@@ -9,7 +9,7 @@ On Shed Cloud, everyone starts on **Cloud Free**: $0, no card. A self-hosted She
 
 | | Cloud Free | Cloud Team and self-hosted |
 |---|---|---|
-| Apps you create | 5 | No limit |
+| Apps you create | 3 | No limit |
 | Viewers and editors | No limit | No limit |
 | Deploy size | 5 MB | 50 MB |
 | Records per app | 10,000 | 50,000 |
@@ -67,7 +67,7 @@ Shed's errors say what went wrong in plain words. The CLI and the MCP tools prin
 | A record is a JSON object. | 400 | Pass an object to `add`, `put` and `update`, not an array or string. |
 | This server has no organization domain set. | 400 | `--org` needs the server's `SHED_ORG_DOMAIN`. Share with people instead. |
 | Nothing to deploy. | 400 | The folder is empty, or everything in it was skipped. |
-| Cloud Free includes 5 apps… | 402 | Deploy a new version of an app you have, or delete one you don't need with `shed rm <app> --yes`. |
+| Cloud Free includes 3 apps… | 402 | Deploy a new version of an app you have, or delete one you don't need with `shed rm <app> --yes`. |
 | Deploy is too large. / Too many files. | 413 | Deploy only the built output, and leave out source maps, videos and data files. |
 | This app has reached its record limit. / its data limit. | 413 | Delete records the app no longer needs. |
 | Sign-in is waiting on … | | The CLI sent a sign-in email that hasn't been approved. Approve it, then run the command again. |

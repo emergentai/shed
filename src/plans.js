@@ -3,7 +3,7 @@
 // sign up and publish, within the free limits. People on the allow list, or with a
 // plan set in the database, are on Team and get the server's full limits.
 
-export const FREE_DEFAULTS = Object.freeze({ apps: 5, deploy_mb: 5, records: 10000, data_mb: 10, versions: 5 });
+export const FREE_DEFAULTS = Object.freeze({ apps: 3, deploy_mb: 5, records: 10000, data_mb: 10, versions: 5 });
 
 // "1" or "on" -> the defaults; "apps=3,deploy_mb=2" -> the defaults with those changed.
 export function parseFreePlan(spec) {

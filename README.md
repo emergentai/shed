@@ -123,7 +123,7 @@ Each app runs on its own subdomain, so no app can read another's cookies, sessio
 
 Don't want to run it? **Shed Cloud** is the hosted distribution at [shed.emergentai.ca](https://shed.emergentai.ca). Same code, same CLI, and the CLI uses it by default.
 
-- **Cloud Free**, $0 and open to everyone: 5 apps, unlimited viewers and editors, 5 MB deploys, 10 MB of data per app. [Get started](https://shed.emergentai.ca/start).
+- **Cloud Free**, $0 and open to everyone: 3 apps, unlimited viewers and editors, 5 MB deploys, 10 MB of data per app. [Get started](https://shed.emergentai.ca/start).
 - **Cloud Team** ($15 per publisher) and **Cloud Business** ($35) add unlimited apps, company-wide sharing, SSO, SCIM, an audit log and custom domains. In private beta: [talk to EmergentAI](https://emergentai.ca). See [pricing](https://shed.emergentai.ca/pricing).
 
 ## What's next

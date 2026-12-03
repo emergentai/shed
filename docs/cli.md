@@ -48,7 +48,7 @@ Who you're signed in as, to which Shed, and on Shed Cloud your plan and how much
 ```sh
 $ shed whoami
 you@example.com on https://shed.emergentai.ca
-  plan: Cloud Free, 2 of 5 apps · 5 MB per deploy · 10 MB data per app
+  plan: Cloud Free, 2 of 3 apps · 5 MB per deploy · 10 MB data per app
   more: https://shed.emergentai.ca/pricing
 ```
 

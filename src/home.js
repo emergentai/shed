@@ -1,6 +1,7 @@
 // The landing page. Same kit as the rest of Shed; this file adds the page's own sections.
 import { esc, layout, cmd, server, REPO } from './pages.js';
 import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
+import { FREE_DEFAULTS } from './plans.js';
 
 const CSS = `
 .home section { margin-top: 128px; scroll-margin-top: 56px }
@@ -311,7 +312,7 @@ ${shelf()}
   <div class="run">
     <div><h3>Self-host</h3><p>One Node process and one SQLite file. Runs anywhere Docker does, for a few dollars a month. The <a href="/docs/self-host">self-host guide</a> covers DNS, TLS, email, who can publish, backups and upgrades.</p>
       ${cmd(['git clone https://github.com/emergentai/shed && cd shed', 'docker build -t shed .', 'docker run -p 8080:8080 -v shed:/data \\', '    -e SHED_BASE_URL=https://shed.example.com shed'])}</div>
-    <div><h3>Shed Cloud</h3><p>We host it, update it and keep it backed up, so you only ever deploy. Cloud Free is $0 with no card: ${(cfg.freePlan || { apps: 5 }).apps} apps and unlimited viewers. Team and Business are in private beta.</p>
+    <div><h3>Shed Cloud</h3><p>We host it, update it and keep it backed up, so you only ever deploy. Cloud Free is $0 with no card: ${(cfg.freePlan || FREE_DEFAULTS).apps} apps and unlimited viewers. Team and Business are in private beta.</p>
       <div class="row"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/pricing">Pricing</a></div></div>
   </div>
 </section>
