@@ -5,3 +5,6 @@ shed-data/
 *.db-shm
 .DS_Store
 sims/runs/
+
+# Your own Fly.io config, copied from deploy/fly.example.toml
+/fly.toml

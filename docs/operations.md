@@ -48,13 +48,13 @@ Alerts are logged as `"level":"alert"` too, so they're in the logs even when not
 
 ## Uptime
 
-`/healthz` answers `200 {"ok":true,...}` when the database responds and the disk has room, and `503` when it doesn't. On Fly, `fly.toml` checks it every 30 seconds and restarts the machine when it fails.
+`/healthz` answers `200 {"ok":true,...}` when the database responds and the disk has room, and `503` when it doesn't. On Fly, the example config (`deploy/fly.example.toml`) checks it every 30 seconds and restarts the machine when it fails.
 
 A machine can't report that it's down, so check from outside as well. The repository's `uptime` GitHub Action checks `https://shedcloud.dev/healthz` every 15 minutes. After two failures a minute apart, it opens an issue labelled `outage`, so GitHub emails the repository's watchers. It closes the issue when the server is back. Any uptime service pointed at `/healthz` works the same way.
 
 ## Metrics
 
-Set `SHED_METRICS_PORT` (Fly: `9091`, already in `fly.toml`) and Shed serves Prometheus metrics at `/metrics` on that port only, never on the public one.
+Set `SHED_METRICS_PORT` (Fly: `9091`, already in `deploy/fly.example.toml`) and Shed serves Prometheus metrics at `/metrics` on that port only, never on the public one.
 
 | Metric | Type | |
 |---|---|---|
@@ -88,7 +88,7 @@ Shed writes one JSON object per line on stdout:
 Levels are `info`, `warn`, `error`, `alert` and `fatal`. On Fly:
 
 ```sh
-$ fly logs -a shed-emergentai | grep '"level":"error"'
+$ fly logs | grep '"level":"error"'
 ```
 
 ## What's recorded

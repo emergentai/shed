@@ -1,24 +1,23 @@
-# Shed beta on Fly.io: one small machine in Toronto, SQLite on a 1 GB volume.
+# An example Fly.io config for Shed: one small machine, SQLite on a 1 GB volume.
+# Copy it to fly.toml at the repo root and change the app name, region and domains (see deploy/FLY.md).
 # Fly terminates TLS (including the wildcard cert) and forwards the Host header.
-app = "shed-emergentai"
+app = "shed-example"
 primary_region = "yyz"
 
 [build]
   dockerfile = "Dockerfile"
 
 [env]
-  SHED_BASE_URL = "https://shedcloud.dev"
-  # The old domain: pages and apps redirect to shedcloud.dev; the API still answers for CLIs signed in there.
-  SHED_LEGACY_HOSTS = "shed.emergentai.ca"
-  SHED_ORG_DOMAIN = "emergentai.ca"
-  # Sign-in emails stay on the old, established sender until shedcloud.dev builds a sending reputation
-  # (brand-new domains land in junk, notably at Outlook/Hotmail).
-  SHED_EMAIL_FROM = "Shed <login@shed.emergentai.ca>"
+  SHED_BASE_URL = "https://shed.example.com"
+  # Moving from an old domain? List it here: its pages and apps redirect, and the API still answers there.
+  # SHED_LEGACY_HOSTS = "shed.old-example.com"
+  SHED_ORG_DOMAIN = "example.com"
+  SHED_EMAIL_FROM = "Shed <login@shed.example.com>"
   SHED_MAX_DEPLOY_MB = "20"
   SHED_CLIENT_IP_HEADER = "fly-client-ip"
-  # Cloud Free: open sign-up, 3 apps per person. The allow list gets the server's full limits.
+  # Free plan: open sign-up, 3 apps per person. The allow list gets the server's full limits.
   SHED_FREE_PLAN = "on"
-  # Cloud Team ($0 for now): teams that admins switch on at /admin get 20 apps each and <team>.shedcloud.dev.
+  # Teams: groups that admins switch on at /admin get 20 apps each and their own <team>.shed.example.com.
   SHED_TEAM_PLAN = "on"
   # Prometheus metrics on a private port; Fly scrapes it into its managed Grafana (fly-metrics.net).
   SHED_METRICS_PORT = "9091"
@@ -45,7 +44,7 @@ primary_region = "yyz"
     path = "/healthz"
     timeout = "5s"
     [http_service.checks.headers]
-      Host = "shedcloud.dev"
+      Host = "shed.example.com"
 
   [http_service.concurrency]
     type = "connections"
