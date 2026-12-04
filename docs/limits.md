@@ -47,7 +47,8 @@ There are no limits on how many apps you have, how many people you share with, o
 | Terminal sign-in (`shed login`) waiting for approval | 15 minutes. |
 | Signed in to Shed in your browser | 30 days. |
 | Signed in to an app | 30 days. Signing out of Shed ends it sooner. |
-| Signed in from the CLI or an agent | 365 days, or until `shed logout`. |
+| Signed in from the CLI | 365 days. `shed logout` removes the token from that machine; it isn't revoked on the server. |
+| Connected AI app | Access for an hour at a time, renewed until 60 days unused or until you disconnect it on `/connect`. |
 
 ## Error messages
 
