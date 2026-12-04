@@ -25,6 +25,7 @@ import { createOAuth } from './oauth.js';
 import { createRemoteMcp } from './remote.js';
 import { STORAGE_JS, SHARED_STORAGE_JS } from './wrap.js';
 import { clientLabel } from './oauth.js';
+import { verifyRegistration, verifyAssertion, PasskeyError, ALGS, b64u, deviceName } from './passkeys.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = path.join(HERE, '..', 'sdk');
@@ -212,6 +213,9 @@ export function createShed(opts = {}) {
   // Teams keep their address on the platform's domain: their pages are Shed's own, never anyone's upload.
   const teamUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.baseHost}${p}`;
   const appDir = (slug) => path.join(cfg.dataDir, 'apps', slug);
+  // Passkeys belong to the platform's own address: the RP ID is its hostname, and only its origin may use them.
+  const passkeyRp = { origin: `${cfg.proto}//${cfg.baseHost}`, rpId: base.hostname.toLowerCase() };
+  const MAX_PASSKEYS = 20;
 
   // ------------------------------------------------- AI apps: Claude, ChatGPT (oauth.js, remote.js)
   const origin = `${cfg.proto}//${cfg.baseHost}`;
@@ -591,6 +595,36 @@ export function createShed(opts = {}) {
         return html(res, e.status, pages.login(next, { appName: appFor(next), email: form.get('email') || '', error: (e.status === 429 && e.message.includes('network') ? e.message : LOGIN_HELP[e.status]) || e.message }));
       }
     }
+    // Passkeys: the sign-in page asks for a challenge, the browser signs it, and the answer comes back here.
+    // Any passkey the browser holds for Shed may answer (no email first), so the request names no one.
+    if (p === '/login/passkey/options' && req.method === 'POST') {
+      sameSiteOnly(req);
+      limit('passkey-ip:' + clientIp(req), 120, 10 * 60e3, 'Too many sign-in attempts. Try again in a few minutes.');
+      return json(res, 200, { challenge: store.createPasskeyChallenge('login'), rpId: passkeyRp.rpId, timeout: 300000, userVerification: 'required' });
+    }
+    if (p === '/login/passkey' && req.method === 'POST') {
+      sameSiteOnly(req);
+      limit('passkey-ip:' + clientIp(req), 120, 10 * 60e3, 'Too many sign-in attempts. Try again in a few minutes.');
+      const body = await readJson(req, 32 * 1024);
+      const next = safeNext(body.next);
+      const pk = store.passkey(body.id);
+      if (!pk) throw new HttpError(400, 'Shed doesn\'t know that passkey. It may have been removed: sign in with your email, then add it again.');
+      const user = store.userById(pk.user_id);
+      if (body.userHandle && body.userHandle !== b64u(Buffer.from(user.id))) throw new HttpError(400, 'That passkey belongs to another account.');
+      let count;
+      try { count = verifyAssertion(body, pk, { ...passkeyRp, challengeOk: (c) => store.consumePasskeyChallenge(c, 'login') }); }
+      catch (e) { if (e instanceof PasskeyError) throw new HttpError(400, e.message); throw e; }
+      if (!mayUseServer(user.email, next)) throw new HttpError(403, LOGIN_HELP[403]);
+      store.usePasskey(pk.id, count);
+      tel.track('login', { user, meta: { via: 'passkey' } });
+      res.setHeader('Set-Cookie', cookie('shed_session', store.createSession(user.id, 'web'), 30 * 86400));
+      return json(res, 200, { ok: true, next });
+    }
+    // Your account: your address and your passkeys.
+    if (p === '/account' && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (!webUser) return redirect(res, '/login?next=/account');
+      return html(res, 200, pages.account(webUser, cfg, store.passkeysFor(webUser.id)));
+    }
     // The six-digit code from the sign-in email, typed into the window that's waiting.
     if (p === '/login/code' && req.method === 'POST') {
       sameSiteOnly(req);
@@ -814,6 +848,43 @@ export function createShed(opts = {}) {
       return json(res, 200, { ok: true });
     }
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return teamsApi(req, res, url, user);
+    // Passkeys: list, add (options, then the browser's answer), rename, remove.
+    if (p === '/api/passkeys' && m === 'GET') return json(res, 200, { passkeys: store.passkeysFor(user.id).map(passkeyOut) });
+    if (p === '/api/passkeys/options' && m === 'POST') {
+      const mine = store.passkeysFor(user.id);
+      if (mine.length >= MAX_PASSKEYS) throw new HttpError(400, `You have ${MAX_PASSKEYS} passkeys, the most one account can have. Remove one you no longer use first.`);
+      return json(res, 200, {
+        challenge: store.createPasskeyChallenge('register', user.id), timeout: 300000, attestation: 'none',
+        rp: { id: passkeyRp.rpId, name: 'Shed' },
+        user: { id: b64u(Buffer.from(user.id)), name: user.email, displayName: user.email },
+        pubKeyCredParams: ALGS.map((alg) => ({ type: 'public-key', alg })),
+        excludeCredentials: mine.map((k) => ({ type: 'public-key', id: k.id, transports: JSON.parse(k.transports || '[]') })),
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+      });
+    }
+    if (p === '/api/passkeys' && m === 'POST') {
+      const body = await readJson(req, 32 * 1024);
+      let k;
+      try { k = verifyRegistration(body, { ...passkeyRp, challengeOk: (c) => store.consumePasskeyChallenge(c, 'register', user.id) }); }
+      catch (e) { if (e instanceof PasskeyError) throw new HttpError(400, e.message); throw e; }
+      if (store.passkey(k.id)) throw new HttpError(409, 'That passkey is already on Shed.');
+      if (store.passkeysFor(user.id).length >= MAX_PASSKEYS) throw new HttpError(400, `You have ${MAX_PASSKEYS} passkeys, the most one account can have.`);
+      store.addPasskey(user.id, k, passkeyName(body.name) || deviceName(req.headers['user-agent']));
+      tel.track('passkey_added', { user });
+      return json(res, 201, { passkey: passkeyOut(store.passkeysFor(user.id).find((x) => x.id === k.id)) });
+    }
+    const pkPath = p.match(/^\/api\/passkeys\/([A-Za-z0-9_-]{1,1400})$/);
+    if (pkPath && m === 'PATCH') {
+      const name = passkeyName((await readJson(req)).name);
+      if (!name) throw new HttpError(400, 'Give the passkey a name, such as "Work laptop".');
+      if (!store.renamePasskey(user.id, pkPath[1], name)) throw new HttpError(404, 'No such passkey.');
+      return json(res, 200, { ok: true });
+    }
+    if (pkPath && m === 'DELETE') {
+      if (!store.deletePasskey(user.id, pkPath[1])) throw new HttpError(404, 'No such passkey.');
+      tel.track('passkey_removed', { user });
+      return json(res, 200, { ok: true });
+    }
 
     // An app's entries, for its settings page: read what people entered, and remove one.
     // Agents and the CLI also add entries (POST .../entries/<collection>) and change one (PATCH .../entries/<collection>/<id>).
@@ -1513,6 +1584,9 @@ function cookies(req) {
   }
   return out;
 }
+
+const passkeyName = (n) => String(n ?? '').replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 60);
+const passkeyOut = (k) => ({ id: k.id, name: k.name, created_at: k.created_at, last_used_at: k.last_used_at });
 
 function normEmail(e) {
   const s = String(e || '').trim().toLowerCase();

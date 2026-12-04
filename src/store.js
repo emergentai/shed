@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS team_members (
 CREATE TABLE IF NOT EXISTS feedback (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, message TEXT NOT NULL, email TEXT, page TEXT, via TEXT NOT NULL,
   created_at INTEGER NOT NULL, done_at INTEGER);
+CREATE TABLE IF NOT EXISTS passkeys (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, public_key TEXT NOT NULL, alg INTEGER NOT NULL,
+  sign_count INTEGER NOT NULL DEFAULT 0, transports TEXT, name TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER);
+CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys(user_id);
+CREATE TABLE IF NOT EXISTS passkey_challenges (
+  challenge_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT, expires_at INTEGER NOT NULL);
 `;
 
 export const TEAM_ROLES = ['member', 'admin'];
@@ -109,7 +115,7 @@ export function openStore(file) {
     deleteSession(t) { if (t) q('DELETE FROM sessions WHERE token_hash = ?').run(hash(t)); },
     purgeExpired() {
       const t = now();
-      for (const table of ['sessions', 'login_tokens', 'devices', 'app_codes', 'oauth_codes']) q(`DELETE FROM ${table} WHERE expires_at < ?`).run(t);
+      for (const table of ['sessions', 'login_tokens', 'devices', 'app_codes', 'oauth_codes', 'passkey_challenges']) q(`DELETE FROM ${table} WHERE expires_at < ?`).run(t);
     },
     setPlan(userId, plan) { q('UPDATE users SET plan = ? WHERE id = ?').run(plan, userId); },
     hasSession(userId, kind) { return !!q('SELECT 1 FROM sessions WHERE user_id = ? AND kind = ? LIMIT 1').get(userId, kind); },
@@ -178,6 +184,28 @@ export function openStore(file) {
       q('DELETE FROM app_codes WHERE code_hash = ?').run(row.code_hash);
       return row.expires_at < now() || row.app_slug !== slug ? null : row;
     },
+
+    // ---- passkeys (see passkeys.js). A challenge is single-use and lasts five minutes; 'register' ones belong to a user.
+    createPasskeyChallenge(kind, userId = null) {
+      const c = token(32);
+      q('INSERT INTO passkey_challenges VALUES (?, ?, ?, ?)').run(hash(c), kind, userId, now() + 5 * 60e3);
+      return c;
+    },
+    consumePasskeyChallenge(c, kind, userId = null) {
+      const row = q('SELECT * FROM passkey_challenges WHERE challenge_hash = ?').get(hash(String(c || '')));
+      if (!row) return false;
+      q('DELETE FROM passkey_challenges WHERE challenge_hash = ?').run(row.challenge_hash);
+      return row.kind === kind && row.user_id === userId && row.expires_at >= now();
+    },
+    passkey(id) { return q('SELECT * FROM passkeys WHERE id = ?').get(String(id || '')); },
+    passkeysFor(userId) { return q('SELECT id, name, transports, created_at, last_used_at FROM passkeys WHERE user_id = ? ORDER BY created_at').all(userId); },
+    addPasskey(userId, { id, publicKey, alg, signCount, transports }, name) {
+      q('INSERT INTO passkeys (id, user_id, public_key, alg, sign_count, transports, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, userId, publicKey, alg, signCount, JSON.stringify(transports || []), name, now());
+    },
+    usePasskey(id, signCount) { q('UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE id = ?').run(signCount, now(), id); },
+    renamePasskey(userId, id, name) { return q('UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?').run(name, id, userId).changes === 1; },
+    deletePasskey(userId, id) { return q('DELETE FROM passkeys WHERE id = ? AND user_id = ?').run(id, userId).changes === 1; },
 
     // ---- apps, versions, sharing
     // ---- OAuth for Claude, ChatGPT and other AI apps (see oauth.js). Access and refresh tokens are

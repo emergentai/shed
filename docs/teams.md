@@ -11,7 +11,7 @@ A **team** is a group of people who share their tools. On Shed Cloud a team gets
 | Apps | 20 per team, on top of each member's own Cloud Free apps |
 | Team address | `your-team.shedcloud.dev`: every team app, in one list, for members only |
 | Who can open team apps | Everyone on the team (editors by default; each app's owner can make the team viewers, or turn it off) |
-| Sign-in | Email link, or **Continue with Google** |
+| Sign-in | Email link, a passkey, or **Continue with Google** |
 | Members | Up to 10 (more on request), plus unlimited people you share single apps with |
 | Deploy size | 25 MB |
 | Data per app | 100 MB, 50,000 records |
