@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS build_checkpoints (
   PRIMARY KEY (build_id, n));
 CREATE TABLE IF NOT EXISTS build_turns (
   id INTEGER PRIMARY KEY, build_id TEXT, user_id TEXT NOT NULL, at INTEGER NOT NULL, model TEXT,
-  input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 1);
+  input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_write_tokens INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX IF NOT EXISTS build_turns_at ON build_turns(at);
 CREATE INDEX IF NOT EXISTS build_turns_user ON build_turns(user_id, at);
 `;
@@ -420,15 +420,15 @@ export function openStore(file) {
     },
     checkpointCount(buildId) { return q('SELECT COUNT(*) AS n FROM build_checkpoints WHERE build_id = ?').get(buildId).n; },
     addBuildTurn({ buildId, userId, model, usage = {}, ok = true }) {
-      q('INSERT INTO build_turns (build_id, user_id, at, model, input_tokens, output_tokens, cache_read_tokens, ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(buildId, userId, now(), model || null, usage.input_tokens || 0, usage.output_tokens || 0, usage.cache_read_input_tokens || 0, ok ? 1 : 0);
+      q('INSERT INTO build_turns (build_id, user_id, at, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(buildId, userId, now(), model || null, usage.input_tokens || 0, usage.output_tokens || 0, usage.cache_read_input_tokens || 0, usage.cache_creation_input_tokens || 0, ok ? 1 : 0);
     },
     buildTurnsSince(since, userId = null) {
       return userId ? q('SELECT COUNT(*) AS n FROM build_turns WHERE at >= ? AND user_id = ?').get(since, userId).n
         : q('SELECT COUNT(*) AS n FROM build_turns WHERE at >= ?').get(since).n;
     },
     buildUsageSince(since) {
-      return q('SELECT COUNT(*) AS turns, COUNT(DISTINCT user_id) AS people, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens FROM build_turns WHERE at >= ?').get(since);
+      return q('SELECT COUNT(*) AS turns, COUNT(DISTINCT user_id) AS people, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens, COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens FROM build_turns WHERE at >= ?').get(since);
     },
 
     // ---- feedback: feature requests, problems and notes people send from /feedback or `shed feedback`

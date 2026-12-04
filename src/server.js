@@ -169,9 +169,12 @@ export function createShed(opts = {}) {
     alertEmails: opts.alertEmails || [],
     alertWebhook: opts.alertWebhook || null,
     requestLog: opts.requestLog ?? true,
-    // The AI builder (/build): { apiKey, modelName?, effort?, turnsPerUser?, turnsPerDay? }, or { model } (a function) in tests. Off when unset.
+    // The AI builder (/build): { apiKey, effort?, turnsPerUser?, turnsPerDay?, allow? }, or { model } (a function) in tests. Off when unset.
+    // allow: (email) => boolean, who may use it. Unset: Shed's admins only, so turning the key on never opens it to everyone.
     ai: opts.ai?.apiKey || typeof opts.ai?.model === 'function' ? opts.ai : null,
   };
+  // Whether this person may use the AI builder.
+  cfg.aiFor = (user) => !!(cfg.ai && user && (cfg.ai.allow ? cfg.ai.allow(user.email) : cfg.admins?.(user.email)));
   fs.mkdirSync(path.join(cfg.dataDir, 'apps'), { recursive: true });
   const store = openStore(path.join(cfg.dataDir, 'shed.db'));
   // Started once, on first use; a failure is logged and the button answers with an error, not a crash.
@@ -753,6 +756,10 @@ export function createShed(opts = {}) {
       const b = buildPath[1] ? store.build(buildPath[1]) : null;
       if (buildPath[1] && (!b || b.user_id !== webUser.id)) return html(res, 404, pages.message('No such draft. It may have been deleted.', '/build'));
       const editApp = !b && SLUG_RE.test(url.searchParams.get('app') || '') ? url.searchParams.get('app') : null;
+      if (!cfg.aiFor(webUser)) {
+        return html(res, cfg.ai ? 403 : 404, pages.message(cfg.ai ? 'The AI builder is invite-only for now.' : 'The AI builder is off on this server.', '/', {
+          detail: cfg.ai ? 'Want in? Send us a note from the feedback link below, and say what you\'d build.' : 'Meanwhile, you can connect Shed to Claude and build there.' }));
+      }
       const page = builderPage(webUser, cfg, {
         enabled: builder.enabled, build: b ? builder.out(b) : null, builds: store.buildsFor(webUser.id, 12), editApp,
         quota: builder.quota(webUser), previewOrigin, idea: (url.searchParams.get('idea') || '').slice(0, 500),
@@ -875,7 +882,10 @@ export function createShed(opts = {}) {
       return json(res, 200, { ok: true });
     }
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return teamsApi(req, res, url, user);
-    if (p === '/api/builds' || p.startsWith('/api/builds/')) return builder.api(req, res, url, user);
+    if (p === '/api/builds' || p.startsWith('/api/builds/')) {
+      if (!cfg.aiFor(user)) throw new HttpError(cfg.ai ? 403 : 404, cfg.ai ? 'The AI builder is invite-only for now.' : 'The AI builder is off on this server.');
+      return builder.api(req, res, url, user);
+    }
     // Passkeys: list, add (options, then the browser's answer), rename, remove.
     if (p === '/api/passkeys' && m === 'GET') return json(res, 200, { passkeys: store.passkeysFor(user.id).map(passkeyOut) });
     if (p === '/api/passkeys/options' && m === 'POST') {

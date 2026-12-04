@@ -50,7 +50,7 @@ export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [],
   <div><span class="sh-label">People</span><div class="n">${n(u.totals.users)}</div><div class="s">+${n(u.signups.day)} today · +${n(u.signups.week)} this week</div></div>
   <div><span class="sh-label">Active, 7 days</span><div class="n">${n(u.active_users.week)}</div><div class="s">${n(u.active_users.day)} today · ${n(u.active_users.month)} in 30 days</div></div>
   <div><span class="sh-label">Apps</span><div class="n">${n(u.totals.apps)}</div><div class="s">by ${n(u.totals.publishers)} ${u.totals.publishers === 1 ? 'person' : 'people'} · ${n(u.deploys.week)} deploys this week</div></div>
-${u.builder ? `<div><span class="sh-label">AI builder, 14 days</span><div class="n">${n(u.builder.turns)}</div><div class="s">messages from ${n(u.builder.people)} ${u.builder.people === 1 ? 'person' : 'people'} · ≈ $${((u.builder.input_tokens * 4 + u.builder.output_tokens * 20 + u.builder.cache_read_tokens * 0.2) / 1e6).toFixed(2)} at Opus 5.5 prices</div></div>` : ''}
+${u.builder ? `<div><span class="sh-label">AI builder, 14 days</span><div class="n">${n(u.builder.turns)}</div><div class="s">messages from ${n(u.builder.people)} ${u.builder.people === 1 ? 'person' : 'people'} · ≈ $${((u.builder.input_tokens * 2 + u.builder.output_tokens * 10 + u.builder.cache_read_tokens * 0.1 + u.builder.cache_write_tokens * 2.5) / 1e6).toFixed(2)} at Sonnet 5.5 prices</div></div>` : ''}
   <div><span class="sh-label">Errors, 24 h</span><div class="n${u.errors.day ? ' bad' : ''}">${n(u.errors.day)}</div><div class="s">${n(u.errors.week)} this week${u.disk ? ` · disk ${Math.round(u.disk.used_ratio * 100)}% full` : ''}</div></div>
 </div>
 

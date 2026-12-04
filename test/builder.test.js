@@ -154,7 +154,7 @@ before(async () => {
   port = await freePort(); base = `localhost:${port}`;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-builder-'));
   shed = createShed({ port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {}, logLine: () => {}, clientIpHeader: 'x-test-ip',
-    ai: { model: fakeModel, turnsPerUser: 6, turnsPerDay: 100 } });
+    ai: { model: fakeModel, turnsPerUser: 6, turnsPerDay: 100, allow: (e) => !e.startsWith('nope') } });
   shed.dataDir = dataDir;
   await shed.listen(port, '127.0.0.1');
 });
@@ -280,7 +280,7 @@ test('the builder is off without a key, and says so', async () => {
     const u = s2.store.ensureUser('x@y.com');
     const web = 'shed_session=' + s2.store.createSession(u.id, 'web');
     const page = await new Promise((r) => http.get({ host: '127.0.0.1', port: p2, path: '/build', headers: { host: `localhost:${p2}`, cookie: web } }, (res) => { let t = ''; res.on('data', (c) => (t += c)); res.on('end', () => r(t)); }));
-    assert.match(page, /"enabled":false/);
+    assert.match(page, /The AI builder is off on this server/);
     const dash = await new Promise((r) => http.get({ host: '127.0.0.1', port: p2, path: '/', headers: { host: `localhost:${p2}`, cookie: web } }, (res) => { let t = ''; res.on('data', (c) => (t += c)); res.on('end', () => r(t)); }));
     assert.doesNotMatch(dash, /Build an app with AI/);
   } finally { await s2.close(); fs.rmSync(dir, { recursive: true, force: true }); }
@@ -292,7 +292,7 @@ test('the Claude client sends a well-formed request and its stream drives a turn
   const bodies = [];
   const sse = (events) => events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
   const msg = (content, stop) => {
-    const ev = [{ type: 'message_start', message: { id: 'msg_' + bodies.length, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 1, cache_read_input_tokens: 50 } } }];
+    const ev = [{ type: 'message_start', message: { id: 'msg_' + bodies.length, type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 1, cache_read_input_tokens: 50 } } }];
     content.forEach((c, index) => {
       if (c.type === 'text') {
         ev.push({ type: 'content_block_start', index, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index, delta: { type: 'text_delta', text: c.text } });
@@ -328,7 +328,7 @@ test('the Claude client sends a well-formed request and its stream drives a turn
     assert.match(first.url, /\/v1\/messages/);
     assert.ok(first.headers['x-api-key'] === 'test-key' || first.headers.authorization === 'Bearer test-key', 'the key is sent');
     assert.match(first.headers['anthropic-beta'], /server-side-fallback-2026-07-01/);
-    assert.equal(first.body.model, 'claude-opus-5-5');
+    assert.equal(first.body.model, 'claude-sonnet-5-5', 'pinned to Sonnet 5.5');
     assert.equal(first.body.stream, true);
     assert.deepEqual(first.body.thinking, { type: 'adaptive' });
     assert.equal(first.body.fallbacks, 'default');
@@ -372,4 +372,25 @@ test('pointing at part of the app and attaching a picture reach the model; bad p
   assert.equal((await api(web, 'POST', `/api/builds/${b.id}/messages`, { text: 'x', images: [{ media_type: 'image/svg+xml', data: png }] })).status, 400);
   assert.equal((await api(web, 'POST', `/api/builds/${b.id}/messages`, { text: 'x', images: [1, 2, 3, 4].map(() => ({ media_type: 'image/png', data: png })) })).status, 400);
   assert.match(PREVIEW_SHIM, /replace\(\/\\s\+\/g/, 'regexes survive the template string');
+});
+
+test('only people on the list can use the builder', async () => {
+  const web = await signIn('nope@acme.com');
+  const page = await req('GET', '/build', { headers: { cookie: web } });
+  assert.equal(page.status, 403);
+  assert.match(page.text, /invite-only/);
+  assert.equal((await api(web, 'POST', '/api/builds', {})).status, 403);
+  assert.equal((await api(web, 'GET', '/api/builds')).status, 403);
+  assert.doesNotMatch((await req('GET', '/', { headers: { cookie: web } })).text, /Build an app with AI/);
+  assert.match((await req('GET', '/', { headers: { cookie: await signIn('ok@acme.com') } })).text, /Build an app with AI/);
+});
+
+test('with a key but no list, only the server admins get the builder', async () => {
+  const p2 = await freePort();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-builder-admins-'));
+  const s2 = createShed({ port: p2, dataDir: dir, baseUrl: `http://localhost:${p2}`, sendEmail: () => {}, log: () => {}, logLine: () => {}, ai: { model: fakeModel }, adminEmails: (e) => e === 'boss@acme.com' });
+  try {
+    assert.equal(s2.cfg.aiFor(s2.store.ensureUser('boss@acme.com')), true);
+    assert.equal(s2.cfg.aiFor(s2.store.ensureUser('someone@acme.com')), false);
+  } finally { await s2.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

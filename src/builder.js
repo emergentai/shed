@@ -8,7 +8,8 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { HttpError } from './errors.js';
 
-export const DEFAULT_MODEL = 'claude-opus-5-5';
+// Pinned: Claude Sonnet 5.5. Fast and strong at writing small apps, at half the price of Opus.
+export const MODEL = 'claude-sonnet-5-5';
 export const PREVIEW_SLUG = 'shed-preview';
 const MAX_HTML = 400 * 1024; // a page this size is already far past what one chat should make
 const MAX_MESSAGE = 8000;
@@ -126,7 +127,8 @@ const TOOLS = [
 
 // ------------------------------------------------------------------ the model
 // The default model: Claude, streamed, with server-side fallback if it declines. Tests pass their own.
-export function anthropicModel({ apiKey, model = DEFAULT_MODEL, effort = 'medium', baseURL }) {
+export function anthropicModel({ apiKey, effort = 'medium', baseURL }) {
+  const model = MODEL;
   const client = new Anthropic({ apiKey, maxRetries: 2, ...(baseURL ? { baseURL } : {}) });
   let fallbacks = true; // server-side fallback if the model declines; dropped for good if the API refuses the option
   const fn = async ({ system, tools, messages }, onEvent, signal) => {
@@ -223,7 +225,7 @@ export async function runTurn({ model, build, text, errors, selected, images, se
   let html = build.html;
   let rules = { ...(build.rules || {}) };
   const messages = modelMessages(build, text, errors, { selected, images });
-  const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
+  const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   const said = [];
   let changed = false, refused = false;
 
@@ -306,7 +308,7 @@ export async function runTurn({ model, build, text, errors, selected, images, se
 // Wires the builder into the server: routes under /api/builds, limits, publishing through the normal deploy.
 export function createBuilder({ store, cfg, ops, tel, appDir, readJson, json, platformUrl, appUrl }) {
   const ai = cfg.ai;
-  const model = ai ? (ai.model && typeof ai.model === 'function' ? ai.model : anthropicModel({ apiKey: ai.apiKey, model: ai.modelName, effort: ai.effort })) : null;
+  const model = ai ? (ai.model && typeof ai.model === 'function' ? ai.model : anthropicModel({ apiKey: ai.apiKey, effort: ai.effort })) : null;
   const running = new Map(); // build id -> { abort(), user }
   const limits = { perUser: ai?.turnsPerUser ?? 40, perDay: ai?.turnsPerDay ?? 400 };
 
@@ -417,7 +419,7 @@ export function createBuilder({ store, cfg, ops, tel, appDir, readJson, json, pl
       }
       reply = { role: 'assistant', text: result.refused ? 'I can\'t help build that one. Try describing a different app.' : result.reply || (result.changed ? 'Done. Have a look at the preview.' : ''), at: now, changed: result.changed };
       store.addBuildTurn({ buildId: b.id, userId: user.id, model: model.model || 'custom', usage: result.usage, ok: !result.refused });
-      tel.track('build_turn', { user, meta: { build: b.id, changed: result.changed, refused: result.refused, edit: !!b.html, in: result.usage.input_tokens, out: result.usage.output_tokens, cached: result.usage.cache_read_input_tokens } });
+      tel.track('build_turn', { user, meta: { build: b.id, changed: result.changed, refused: result.refused, edit: !!b.html, in: result.usage.input_tokens, out: result.usage.output_tokens, cached: result.usage.cache_read_input_tokens, cache_write: result.usage.cache_creation_input_tokens } });
     } else {
       const stopped = failure === 'stopped';
       const status = failure?.status;

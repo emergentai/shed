@@ -119,7 +119,9 @@ export async function main(argv) {
         // The AI builder (/build): on when there's an Anthropic API key.
         ai: (process.env.SHED_AI_KEY || process.env.ANTHROPIC_API_KEY) ? {
           apiKey: process.env.SHED_AI_KEY || process.env.ANTHROPIC_API_KEY,
-          modelName: process.env.SHED_AI_MODEL || undefined, effort: process.env.SHED_AI_EFFORT || undefined,
+          effort: process.env.SHED_AI_EFFORT || undefined,
+          // Who may use it: emails and @domains, or * for everyone. Unset: the server's admins only.
+          allow: String(process.env.SHED_AI_EMAILS || '').trim() === '*' ? () => true : allowList(process.env.SHED_AI_EMAILS) || undefined,
           turnsPerUser: Number(process.env.SHED_AI_TURNS_PER_USER) || undefined, turnsPerDay: Number(process.env.SHED_AI_TURNS_PER_DAY) || undefined,
         } : null,
         adminEmails: allowList(args.admins || process.env.SHED_ADMIN_EMAILS),
