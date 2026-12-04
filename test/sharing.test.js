@@ -96,7 +96,7 @@ test('invites email a link that signs the person in and opens the app', async ()
   const r = (await share(owner, 'proto', { members: [{ email: 'Vince@Fund.test', role: 'editor' }], invite: true })).json();
   assert.deepEqual(r.invited, ['vince@fund.test']);
   const mail = lastMail('vince@fund.test');
-  assert.match(mail.subject, /desi@studio\.test shared "proto" with you/);
+  assert.match(mail.subject, /desi@studio\.test shared an app with you on Shed/);
   assert.match(mail.text, /view and edit/);
   const link = new URL(mail.link);
   assert.equal(link.searchParams.get('next'), '/auth/app?app=proto&next=/');
