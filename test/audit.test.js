@@ -158,3 +158,13 @@ test('the hourly email cap stops strangers, never people who already have an acc
   assert.equal(await ask('member@acme.com', '192.0.2.99'), 200);
   await s2.close(); fs.rmSync(d, { recursive: true, force: true });
 });
+
+test('another site cannot finish a sign-in for a visitor (login CSRF)', async () => {
+  await req('POST', base, '/login', { headers: { ...FORM, 'x-test-ip': '198.51.100.20' }, body: new URLSearchParams({ email: 'csrf@evil.com' }).toString() });
+  const token = new URL(mails.at(-1).link).searchParams.get('token');
+  const cross = await req('POST', base, '/login/verify', { headers: { ...FORM, 'sec-fetch-site': 'cross-site' }, body: new URLSearchParams({ token }).toString() });
+  assert.equal(cross.status, 403);
+  assert.ok(!cookieOf(cross, 'shed_session'));
+  const own = await req('POST', base, '/login/verify', { headers: { ...FORM, 'sec-fetch-site': 'same-origin' }, body: new URLSearchParams({ token }).toString() });
+  assert.ok(cookieOf(own, 'shed_session'), 'a sign-in from Shed itself stopped working');
+});

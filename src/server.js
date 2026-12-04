@@ -561,6 +561,7 @@ export function createShed(opts = {}) {
     }
     // The six-digit code from the sign-in email, typed into the window that's waiting.
     if (p === '/login/code' && req.method === 'POST') {
+      sameSiteOnly(req);
       const form = new URLSearchParams((await readBody(req, 4096)).toString());
       const email = normEmail(form.get('email'));
       const next = safeNext(form.get('next'));
@@ -585,6 +586,7 @@ export function createShed(opts = {}) {
       return html(res, 200, pages.confirm(t, next, row, row.device_code ? deviceWords(row.device_code) : null, appFromNext(next)));
     }
     if (p === '/login/verify' && req.method === 'POST') {
+      sameSiteOnly(req);
       const form = new URLSearchParams((await readBody(req, 4096)).toString());
       url.searchParams.set('next', form.get('next') || '/');
       const row = store.consumeLoginToken(form.get('token'));
@@ -1594,6 +1596,11 @@ async function readJson(req, limit = 64 * 1024) {
   try { v = JSON.parse(buf.toString()); } catch { throw new HttpError(400, 'Body is not valid JSON.'); }
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'Body must be a JSON object.');
   return v;
+}
+// Finishing a sign-in only from Shed's own pages: another site can't sign a visitor in as someone else (login CSRF).
+function sameSiteOnly(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin' && site !== 'none') throw new HttpError(403, 'Finish signing in on Shed itself.');
 }
 // A path segment from the URL; a malformed escape is the caller's mistake (400), not a server error.
 function decodeSeg(x) {
