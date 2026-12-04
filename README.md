@@ -52,6 +52,7 @@ Every app gets, with no backend code:
 - **Live updates**: every open tab re-renders when anyone changes something.
 - **Versions**: every deploy is kept, and any one can be restored. Data is kept.
 - **Agent-native deploys**: Claude Code, Cursor or any MCP client can deploy and share what it just built.
+- **An AI builder**: describe an app in plain words at `/build`, watch Claude make it, try it in a live preview, and publish it. Bring your own Anthropic API key.
 - **A connector for Claude** (and ChatGPT Business, Enterprise and Edu): add `https://shedcloud.dev/mcp` once, then say "put this on Shed". No code or terminal.
 
 ## Get started

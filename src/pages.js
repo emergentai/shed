@@ -430,12 +430,13 @@ function access(a) {
 // initial: { onboarding, apps } from the server, so the first paint is the finished page.
 export function dashboard(user, cfg, initial = null) {
   return layout('Your apps', `<style>${PROMPT_CSS}${OB_CSS}</style>
-<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div><div class="head-acts" style="display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-small" href="/connect">Connect Claude</a></div></div>
+<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div><div class="head-acts" style="display:flex;gap:10px;flex-wrap:wrap">${cfg.aiFor?.(user) ? '<a class="sh-btn is-small" href="/build" style="background:var(--signal);color:#15140f;border-color:#15140f">Build an app with AI</a><a class="sh-btn is-quiet is-small" href="/connect">Connect Claude</a>' : '<a class="sh-btn is-small" href="/connect">Connect Claude</a>'}</div></div>
 <div id="onboard" hidden>
   <div class="ob-head"><h2>Get your first app live</h2><span class="sh-label" id="ob-count"></span></div>
   <ol class="ob">
     <li class="is-done" data-step="signin"><b>Sign in</b><span>Done. You're ${esc(user.email)}.</span></li>
-    <li data-step="deployed"><b>Put something online</b><span><b>Made it in Claude?</b> Connect Shed to Claude once, then say “put this on Shed”. Works on every Claude plan, including Free.</span>
+    <li data-step="deployed"><b>Put something online</b>${cfg.aiFor?.(user) ? `<span><b>Starting from an idea?</b> Describe it in plain words and Shed builds it with AI. You try it, then publish.</span>
+      <span class="ob-acts" style="margin-bottom:14px"><a class="sh-btn is-small" href="/build">Build an app with AI</a></span>` : ''}<span><b>Made it in Claude?</b> Connect Shed to Claude once, then say “put this on Shed”. Works on every Claude plan, including Free.</span>
       <span class="ob-acts"><a class="sh-btn is-small" href="/connect">Connect Claude</a><span class="sh-mute" data-connected hidden>✓ Your chat is connected: ask it to “put this on Shed”.</span></span>
       <span style="margin-top:14px"><b>Using a coding agent?</b> Say this to it, in the project you want online:</span>
       ${promptBox(agentPrompt(cfg))}
@@ -562,6 +563,7 @@ export function appPage(user, cfg, slug) {
 <div id="app"><p class="sh-mute" style="margin-top:26px">Loading…</p></div>
 <script>${clientBase(user, cfg)}
 const SLUG = ${JSON.stringify(slug)};
+const AI = ${cfg.aiFor?.(user) ? 'true' : 'false'};
 let flash = '';
 const roles = [['viewer', 'Can view'], ['editor', 'Can edit'], ['owner', 'Owner'], ['none', 'Remove']];
 const grants = [['none', 'No access'], ['viewer', 'Can view'], ['editor', 'Can edit']];
@@ -583,7 +585,7 @@ async function load() {
   const head = '<header class="app-head"><div class="row"><span class="sh-label">App</span><span class="sh-tape' + (owner ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></div>' +
     '<h1 class="h-msg">' + esc(a.name) + '</h1>' +
     '<div class="app-meta"><a href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span>v' + a.version + ', ' + ago(a.updated_at) + '</span><span>' + plural(a.records, 'entry').replace('entrys', 'entries') + ' saved</span></div>' +
-    '<div class="row"><a class="sh-btn" href="' + esc(a.url) + '">Open app</a><button class="is-quiet" data-copy-link="' + esc(a.url) + '">Copy link</button></div></header>';
+    '<div class="row"><a class="sh-btn" href="' + esc(a.url) + '">Open app</a>' + (owner && AI ? '<a class="sh-btn is-quiet" href="/build?app=' + encodeURIComponent(a.slug) + '">Change it with AI</a>' : '') + '<button class="is-quiet" data-copy-link="' + esc(a.url) + '">Copy link</button></div></header>';
   if (!owner) {
     el.innerHTML = head + section('Who can open it', esc(access(a)) + '.', '<p class="sh-mute">Only an owner can change who has access. Ask ' + esc(a.owner) + '.</p>');
     return;

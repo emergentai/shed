@@ -51,6 +51,7 @@
     "@emergentai/sims": "github:emergentai/sims"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "better-auth": "^1.7.29"
   }
 }
