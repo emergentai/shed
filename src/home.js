@@ -158,7 +158,8 @@ function demo(cfg) {
 }
 
 // The demo shelf: live apps hosted on Shed Cloud, each one index.html showing off one part of Shed.
-const DEMO_HOST = 'shedcloud.dev';
+// Every demo is a folder in one app on Shed Cloud: demo.shedcloud.app/<slug>/, with the full catalog at its root.
+const DEMO_HOST = 'demo.shedcloud.app';
 const DEMOS = [
   { slug: 'pulse', name: 'Pulse', shows: 'Live updates', style: 'Glass & aurora', size: 7,
     pitch: 'A poll the whole team answers from their phones. Results move on every screen as votes land, one vote per person.',
@@ -181,9 +182,9 @@ const DEMOS = [
 ];
 
 function shelf() {
-  const card = (d, i) => `<a class="exhibit is-${d.size}" href="https://${d.slug}.${DEMO_HOST}/" target="_blank" rel="noopener" aria-label="${esc(d.name)}: open the live demo in a new tab">
+  const card = (d, i) => `<a class="exhibit is-${d.size}" href="https://${DEMO_HOST}/${d.slug}/" target="_blank" rel="noopener" aria-label="${esc(d.name)}: open the live demo in a new tab">
       <div class="frame">
-        <div class="bar" aria-hidden="true"><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="url">${d.slug}.${DEMO_HOST}</span><span class="go">Open ↗</span></div>
+        <div class="bar" aria-hidden="true"><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="url">${DEMO_HOST}/${d.slug}</span><span class="go">Open ↗</span></div>
         <div class="shot"><img src="/_shed/demos/${d.slug}.jpg" alt="${esc(d.alt)}" width="1280" height="800" loading="lazy" decoding="async"${d.pos ? ` style="--pos:${d.pos}"` : ''}></div>
       </div>
       <div class="cap">
@@ -202,7 +203,7 @@ function shelf() {
   </div>
   <div class="shelf-foot">
     <p>Every demo has a <b>How this works</b> panel: the few lines of code behind it, your role, and a live feed of every change. Open one in two windows and watch them talk.</p>
-    <a class="sh-btn is-quiet" href="#start">Make your own</a>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn" href="https://${DEMO_HOST}/">All demos</a><a class="sh-btn is-quiet" href="#start">Make your own</a></div>
   </div>
 </section>`;
 }

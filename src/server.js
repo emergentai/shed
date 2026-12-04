@@ -70,6 +70,8 @@ export const RESERVED = new Set([
   'mx', 'smtp', 'imap', 'pop', 'ftp', 'ns1', 'ns2', 'webmail', 'autodiscover',
   'feedback', 'metrics', 'health', 'healthz', 'emergentai', 'shedcloud',
 ]);
+// Reserved so they pass for Shed, which is why Shed's own admins may use them for Shed's own apps (demo.<apps domain>).
+export const ADMIN_NAMES = new Set(['demo', 'status', 'blog', 'news', 'help', 'about', 'pricing', 'start', 'beta']);
 const NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 // Agents and the CLI add entries in batches of at most this many, in a request of at most ENTRIES_BODY_BYTES.
@@ -1031,7 +1033,8 @@ export function createShed(opts = {}) {
   // A deploy: { files: [{ path, data (base64) }], name?, team?, rules? }. Shared by the API and the AI-app connector.
   async function deployFiles(user, slug, body) {
     // A name reserved after an app took it stays its owner's: only new apps are refused.
-    if (!SLUG_RE.test(slug) || (RESERVED.has(slug) && !store.app(slug))) {
+    const forShed = ADMIN_NAMES.has(slug) && !!cfg.admins?.(user.email);
+    if (!SLUG_RE.test(slug) || (RESERVED.has(slug) && !store.app(slug) && !forShed)) {
       throw new HttpError(400, 'App names are 1-40 lowercase letters, digits or dashes, and not a reserved word.');
     }
     if (!store.app(slug) && store.team(slug)) throw new HttpError(403, `"${slug}" is a team's address. Pick another name with --name.`);
