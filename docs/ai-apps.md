@@ -49,6 +49,7 @@ Anything that can add a remote MCP server works the same way: paste `https://she
 | "Mark Sam as paid." | It changes that one entry and keeps the rest. |
 | "Make it green and add a 'no preference' option." | It changes the code and publishes a new version at the same link. The data stays. |
 | "Undo that." | It puts the previous version back. |
+| "Make me a copy of https://demo.shedcloud.app/lunch/." | You get your own copy of that app at your own link, with none of its data. Then change it by asking. Works for any Shed app you can open. |
 
 ## What can be on Shed
 
@@ -69,4 +70,4 @@ See and disconnect your connections on [Connect AI apps](https://shedcloud.dev/c
 
 The connector is a remote [MCP](https://modelcontextprotocol.io) server at `/mcp` (Streamable HTTP). Shed is its own OAuth 2.1 authorization server: protected-resource and authorization-server metadata under `/.well-known/`, dynamic client registration at `/oauth/register`, client ID metadata documents, PKCE (S256), the `iss` response parameter, and rotating refresh tokens. Access tokens last an hour; refresh tokens sixty days. A self-hosted Shed serves the same connector at its own address.
 
-Tools: `publish_app`, `share_app`, `list_apps`, `get_app`, `get_app_code`, `get_app_data`, `add_entries`, `update_entry`, `remove_entries`, `restore_version`, `delete_app`, `my_account`. Each carries `readOnlyHint` / `destructiveHint` annotations, so chat apps confirm the ones that change things.
+Tools: `publish_app`, `copy_app`, `share_app`, `list_apps`, `get_app`, `get_app_code`, `get_app_data`, `add_entries`, `update_entry`, `remove_entries`, `restore_version`, `delete_app`, `my_account`. Each carries `readOnlyHint` / `destructiveHint` annotations, so chat apps confirm the ones that change things.

@@ -265,6 +265,38 @@ export function createShed(opts = {}) {
       if (m) try { react = JSON.parse(m[1]); } catch { /* not ours after all */ }
       return { files, react, skipped };
     },
+    // "Make it yours": the files behind a Shed link this person can open, to publish as an app of their own.
+    // A folder with an app.html (a demo's take-away copy) gives just that page; otherwise the folder's files.
+    // Anyone who can open the page can already read its code, so viewing is enough. Data is never copied.
+    async copySource(user, link) {
+      let u;
+      try { u = new URL(/^https?:\/\//i.test(String(link).trim()) ? String(link).trim() : 'https://' + String(link).trim()); } catch { throw new HttpError(400, 'That isn\'t a link. Use the address of a Shed app, like ' + appUrl('demo', '/lunch/') + '.'); }
+      const host = u.hostname.toLowerCase();
+      const suffix = [cfg.appsHost, cfg.baseHost].map((h) => '.' + h.split(':')[0]).find((s) => host.endsWith(s));
+      const slug = suffix ? host.slice(0, -suffix.length) : null;
+      const app = slug && store.app(slug);
+      if (!app || rank(store.roleFor(app, user, cfg.orgDomain)) < rank('viewer')) throw new HttpError(404, 'There\'s no Shed app at that link that this person can open.');
+      const parts = decodeURIComponent(u.pathname).split('/').filter(Boolean);
+      if (parts.length && /\.html?$/i.test(parts[parts.length - 1])) parts.pop();
+      if (parts.some((s) => s === '..' || s.startsWith('.'))) throw new HttpError(400, 'That link points outside the app.');
+      const root = path.join(appDir(app.slug), `v${app.current_version}`);
+      const dir = path.join(root, ...parts);
+      const take = path.join(dir, 'app.html');
+      const files = [];
+      if (fs.existsSync(take)) files.push({ path: 'index.html', data: (await fsp.readFile(take)).toString('base64') });
+      else {
+        if (!fs.existsSync(path.join(dir, 'index.html'))) throw new HttpError(404, 'There\'s no page at that link to copy.');
+        const walk = async (d, rel) => {
+          for (const e of await fsp.readdir(d, { withFileTypes: true })) {
+            const r = rel ? `${rel}/${e.name}` : e.name;
+            if (e.isDirectory()) await walk(path.join(d, e.name), r);
+            else files.push({ path: r, data: (await fsp.readFile(path.join(d, e.name))).toString('base64') });
+          }
+        };
+        await walk(dir, '');
+      }
+      return { app, files, rules: app.rules ? JSON.parse(app.rules) : null };
+    },
     // What this person could read in the browser: private and anonymous collections follow their rules.
     data(user, app, collection, max) {
       const rules = app.rules ? JSON.parse(app.rules) : {};
