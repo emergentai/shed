@@ -21,7 +21,7 @@ Custom domains (`tools.yourcompany.com`) and longer version history aren't part 
 
 ## Getting a team
 
-Cloud Team is switched on per organization. [Reach out to EmergentAI](https://emergentai.ca) with the team's name, the address you'd like (`acme` for `acme.shedcloud.dev`) and who should run it. We switch it on and make that person the team's **admin**; they add everyone else.
+Cloud Team is switched on per organization. [Reach out to EmergentAI](mailto:emergentaisolutions@gmail.com) with the team's name, the address you'd like (`acme` for `acme.shedcloud.dev`) and who should run it. We switch it on and make that person the team's **admin**; they add everyone else.
 
 ## People
 

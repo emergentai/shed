@@ -29,7 +29,7 @@ test('/abuse is the report form, and every Shed page links to it', async () => {
   assert.equal(page.status, 200);
   assert.match(page.text, /Report an app/);
   assert.match(page.text, /value="abuse" checked/);
-  assert.doesNotMatch(page.text, /mailto:/);
+  assert.doesNotMatch(page.text, /You can also email/); // no abuse address set, so none is offered
   assert.match((await get('/')).text, /href="\/abuse">Report abuse</);
 });
 

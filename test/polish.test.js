@@ -159,3 +159,14 @@ test('a busy network gets its own sign-in message, not "five links"', async () =
   assert.match(last.text, /A lot of people on this network/);
   assert.doesNotMatch(last.text, /five links/);
 });
+
+test('"Reach out to EmergentAI" emails us instead of linking to the website', async () => {
+  const { pricing } = await import('../src/pages.js');
+  const shed = createShed({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'shed-contact-')), baseUrl: 'http://localhost:1', log: () => {}, logLine: () => {} });
+  try {
+    assert.equal(shed.cfg.contact, 'mailto:emergentaisolutions@gmail.com');
+    const page = pricing(shed.cfg, null);
+    assert.ok(page.includes('href="mailto:emergentaisolutions@gmail.com">Reach out to EmergentAI</a>'));
+    assert.ok(!/href="https:\/\/emergentai\.ca">(Reach out|Talk to)/.test(page), 'a contact link still goes to the website');
+  } finally { await shed.close(); }
+});
