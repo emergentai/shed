@@ -54,7 +54,8 @@ button, .sh-btn { font: 650 15px/1 var(--sans); font-stretch: 108%; letter-spaci
 button:hover, .sh-btn:hover { background: var(--signal); color: #15140f; border-color: #15140f }
 button:disabled, button:disabled:hover { background: transparent; color: var(--mute); border-color: var(--hair); cursor: not-allowed }
 button.is-quiet, .sh-btn.is-quiet { background: transparent; color: var(--ink) }
-button.is-quiet:hover { background: var(--signal) }
+/* Quiet buttons keep dark ink on the signal colour when hovered, in dark mode too (their own ink is light there). */
+button.is-quiet:not(:disabled):hover, .sh-btn.is-quiet:hover { background: var(--signal); color: #15140f; border-color: #15140f }
 button.is-small, .sh-btn.is-small { padding: 7px 11px; font-size: 13.5px }
 input, select, textarea { font: 400 16px/1.3 var(--sans); color: var(--ink); background: var(--paper); border: 1.5px solid var(--ink); border-radius: 0; padding: 11px 12px; min-width: 0 }
 input::placeholder, textarea::placeholder { color: var(--mute) }
