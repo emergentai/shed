@@ -48,7 +48,7 @@ The name is saved in a `shed.json` file in the folder, so later deploys go to th
 
 Deploying a build's output folder (`dist`, `build`, `out`, `_site` or `www`, next to a `package.json`) works the same, except that `shed.json` goes in the project folder above it, since every build wipes the output folder, and the app is named after the project rather than `dist`.
 
-Names are 1 to 40 lowercase letters, digits or dashes, and can't start or end with a dash. A few are reserved: `www`, `api`, `app`, `apps`, `admin`, `login`, `auth`, `static`, `mail` and `shed`.
+Names are 1 to 40 lowercase letters, digits or dashes, and can't start or end with a dash. Some are reserved for Shed itself or for names that could pass for it, such as `www`, `api`, `admin`, `login`, `docs`, `help`, `support`, `status`, `security`, `mail` and `shed`; Shed says so if you pick one. An app that already had a name before it was reserved keeps it and still deploys.
 
 :::note
 **"is taken"** means someone else has an app with that name and you can't open it. If you can open it but aren't an owner, Shed tells you who to ask instead.

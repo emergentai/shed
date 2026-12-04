@@ -35,7 +35,12 @@ export async function createGoogleSignIn(opts) {
     },
     // Only the Google flow is used; nothing else under /api/auth is a public endpoint Shed relies on.
     session: { expiresIn: 60 * 10, updateAge: 60 * 10 },
-    advanced: { useSecureCookies: !!opts.secure, cookiePrefix: 'shed-ba' },
+    // Over HTTPS its cookies are __Host- too, like Shed's own, so an app on a sibling subdomain can't
+    // plant a Better Auth state or session (that would sign a visitor in as someone else). Better Auth
+    // only knows the __Secure- prefix, so the __Host- one goes in the name and Secure is set directly.
+    advanced: opts.secure
+      ? { useSecureCookies: false, cookiePrefix: '__Host-shed-ba', defaultCookieAttributes: { secure: true, path: '/' } }
+      : { useSecureCookies: false, cookiePrefix: 'shed-ba' },
     logger: { disabled: !!opts.quiet },
   };
   const auth = betterAuth(options);

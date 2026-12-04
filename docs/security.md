@@ -13,6 +13,8 @@ Shed is one Node process and one data folder. The platform (`shed.example.com`) 
 
 - **One origin per app.** Each app has its own subdomain, so the browser keeps its cookies, storage and pages apart from every other app and from the platform.
 - **The platform session never reaches an app.** The platform's session cookie is host-only, so app code can't read it.
+- **Apps can't plant sessions.** Apps and the platform share a parent domain, so an app's code could try to set a cookie for the whole domain ("cookie tossing") to sign visitors in as someone else. Over HTTPS every Shed cookie is named with the `__Host-` prefix (`__Host-shed_session`, `__Host-shed_app`, `__Host-shed_seen`, and Google sign-in's `__Host-shed-ba.*`), which browsers only accept from the exact host, over HTTPS, with no `Domain`. Shed ignores cookies without the prefix. (A plain-http `--dev` server uses the bare names, since browsers refuse `__Host-` cookies without HTTPS.)
+- **Names that pass for Shed are reserved.** No new app or team can take an address like `login`, `docs`, `status`, `security` or `support`, so an app can't pose as part of Shed. See [Deploys](deploys.md#names-and-addresses).
 - **Sessions are handed over, never shared.** When you open an app, the platform mints a code that is single-use, valid for 60 seconds and bound to that one app. The app's origin exchanges it for its own host-only session. Signing out of Shed ends your app sessions too.
 - **No cross-origin calls to the data API.** It requires an `X-Shed` header, and Shed never answers CORS preflights, so pages on other origins, other Shed apps included, can't call it.
 - **No server code to attack.** Apps are static pages plus Shed's data API. Nothing a user uploads runs on the server.
@@ -47,6 +49,10 @@ Shed asks before an owner opens an app's data to editing by anyone with the link
 An app's code runs in the visitor's browser like any web page, so it can call other sites. Anyone who can edit an app's data can change all of it: Shed checks the role, not which records you wrote.
 
 Treat an app like a shared doc from its author: open the ones you trust, and give edit access to people, not links.
+
+## Report abuse
+
+Anyone can report an app that phishes, spreads malware, spams or breaks the law, signed in or not: use **Report it** on the app's sign-in or no-access page, or go to `/feedback?kind=abuse&app=<app name>` on the Shed server. Shed adds nothing to an app's own pages, so the report link lives on Shed's pages about the app. Reports reach the server's admins in the feedback inbox on `/admin` and through the usual alerts, and an admin can take the app down.
 
 ## What Shed records about use
 
