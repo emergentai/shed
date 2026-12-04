@@ -33,7 +33,10 @@ main { flex: 1 0 auto; width: 100% }
 .device-code { font-size: 34px; font-weight: 600; letter-spacing: .12em; margin: 18px 0 6px; padding: 14px 18px; border: 2px solid var(--ink); display: inline-block }
 .google-row { display: flex; align-items: center; gap: 16px; margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--hair) }
 .google { display: inline-flex; align-items: center; gap: 10px }
-.form-error { margin: 0; padding: 12px 14px; border-left: 3px solid var(--signal); background: var(--paper-2); font-weight: 600 }
+.form-error { margin: 14px 0; max-width: none; padding: 12px 14px; border-left: 3px solid var(--signal); background: var(--paper-2); font-weight: 600 }
+/* In a form laid out as a stack, the stack spaces the error: none above when it leads the form, 14px from whatever is next to it. */
+.stack > .form-error { margin: 0 }
+.stack > :not([type=hidden]) + .form-error, .stack > .form-error + * { margin-top: 14px }
 .top-nav { display: flex; gap: 26px; margin-left: auto; margin-right: 22px; font: 500 14px/1 var(--sans) } .top-nav a { text-decoration: none } .top-nav a:hover { text-decoration: underline; background: none; color: inherit }
 @media (max-width: 860px) { .top-nav { display: none } }
 @media (max-width: 560px) { .who .sh-mono { display: none } }
@@ -203,8 +206,11 @@ export function login(next, { email = '', error = '', appName = '', google = fal
       signature: toB64u(r.signature), userHandle: r.userHandle ? toB64u(r.userHandle) : null, next: NEXT });
     location.replace(done.next);
   }
-  const show = (e) => { if (e.name === 'AbortError') return; err.hidden = false; err.textContent = e.name === 'NotAllowedError' ? 'No passkey was used. Try again, or use your email.' : e.message; };
-  const quiet = () => PublicKeyCredential.isConditionalMediationAvailable?.().then((ok) => ok && signIn(true).catch((e) => e.name === 'AbortError' || e.name === 'NotAllowedError' || show(e)));
+  // The browser's own errors (DOMException) say why in its words; Shed's say what to do.
+  const show = (e) => { if (e.name === 'AbortError') return; err.hidden = false;
+    err.textContent = e.name === 'NotAllowedError' ? 'No passkey was used. Try again, or use your email.' : e instanceof DOMException ? 'This browser cannot use a passkey here. Use your email instead.' : e.message; };
+  // Autofill is a bonus: if the browser can't do it, say nothing. Only Shed's answer to a passkey someone chose is shown.
+  const quiet = () => Promise.resolve(PublicKeyCredential.isConditionalMediationAvailable?.()).then((ok) => ok && signIn(true)).catch((e) => e instanceof DOMException || show(e));
   btn.addEventListener('click', () => { err.hidden = true; btn.disabled = true; signIn(false).catch((e) => { show(e); quiet(); }).finally(() => { btn.disabled = false; }); });
   quiet();
 })();
@@ -383,7 +389,7 @@ const OB_CSS = `
 .ob > li.is-done[data-step=signin] > span { display: block }
 .pk-nudge { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; margin: 0 0 36px; font-family: inherit; font-size: 15px }
 .pk-nudge svg { vertical-align: -3px; margin-right: 8px }
-.pk-acts { display: flex; gap: 8px } .pk-nudge .pk-err { flex-basis: 100%; margin: 0 }
+.pk-acts { display: flex; gap: 8px } .pk-nudge .pk-err { flex-basis: 100%; margin: 0; background: var(--paper) }
 .ob-acts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px }
 `;
 
