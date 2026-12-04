@@ -315,7 +315,7 @@ test('a chat app with a reserved title gets another address', async () => {
 
 test('onboarding pages point people in chats at the connector', async () => {
   assert.match((await req('GET', '/connect')).text, /http:\/\/shed\.test\/mcp/);
-  assert.match((await req('GET', '/')).text, /Made something in Claude\?/);
+  assert.match((await req('GET', '/')).text, /href="\/connect">I use Claude</);
   assert.match((await req('GET', '/start')).text, /Connect Claude</);
   const dash = await req('GET', '/', { headers: { cookie: webCookie('new@acme.com') } });
   assert.match(dash.text, /Connect Claude</);

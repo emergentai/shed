@@ -2,6 +2,7 @@
 import { esc, layout, cmd, server, REPO } from './pages.js';
 import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
 import { FREE_DEFAULTS, planNames } from './plans.js';
+import { hero, HERO_CSS } from './hero.js';
 
 const CSS = `
 .home section { margin-top: 128px; scroll-margin-top: 56px }
@@ -10,41 +11,14 @@ html { scroll-behavior: smooth } @media (prefers-reduced-motion: reduce) { html 
 .home .kicker { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--mute); margin-bottom: 18px; display: block }
 .home .body { font-size: 18px; line-height: 1.5; color: var(--ink-2); max-width: 44ch }
 
-/* Hero */
-.hero { padding-top: 34px }
-.hero h1 { font-size: clamp(46px, 7.6vw, 108px); line-height: .9; max-width: none }
-.hero-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; margin-top: 44px; align-items: start }
-.hero .lead { font-size: 20px; line-height: 1.45; color: var(--ink-2); max-width: 34ch; margin: 0 }
-.hero .ctas { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-top: 30px }
-.hero .note { margin-top: 26px; font: 400 13px/1.6 var(--mono); color: var(--mute) }
-@media (max-width: 920px) { .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; margin-top: 28px } .hero .lead { font-size: 18px } }
-
-/* The deploy demo: a terminal that prints a label */
-.demo { position: relative; padding-bottom: 72px; width: 100% }
-.term { background: #15140f; color: #e9e6dc; font: 400 14px/1.9 var(--mono); padding: 18px 22px 104px; box-shadow: 0 0 0 1px var(--hair) }
-.term .bar { display: flex; justify-content: space-between; color: #8b877b; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; border-bottom: 1px solid #2e2c25; padding-bottom: 10px; margin-bottom: 14px }
-.term .p { color: #f2c200 } .term .dim { color: #8b877b } .term .ok { color: #9fd3a8 }
-.term .ln { display: block; white-space: nowrap; overflow: hidden; animation: show .2s var(--d) both }
-.type { display: inline-block; vertical-align: bottom; overflow: hidden; white-space: nowrap; width: calc(var(--n) * 1ch); animation: type calc(var(--n) * 28ms) steps(var(--n)) var(--d) both }
-.tape-out { display: inline-block; margin: 8px 0 6px; clip-path: inset(0 0 0 0); animation: print 1.2s steps(24) var(--d) both }
-.tape { display: inline-block; background: #f2c200; color: #15140f; font: 600 15px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; padding: 9px 14px 8px;
-  box-shadow: inset 0 -2px 0 rgba(0,0,0,.12), inset 0 1px 0 rgba(255,255,255,.35); clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 50%, 100% 100%, 0 100%, 6px 50%) }
-.cursor { display: inline-block; width: .6ch; height: 1.1em; background: #e9e6dc; vertical-align: -3px; animation: show .1s var(--d) both, blink 1s steps(1) calc(var(--d) + .1s) infinite }
-.card { position: absolute; right: -18px; bottom: 0; width: min(340px, 78%); background: var(--paper); border: 1.5px solid var(--ink); padding: 14px 16px 6px; animation: rise .5s var(--d) both }
-.card .t { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 8px; border-bottom: 2px solid var(--ink) }
-.card .t b { font-stretch: 110% }
-.card .r { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--hair); font: 400 13px/1.3 var(--mono); animation: show .3s var(--d) both }
-.card .r:last-child { border: 0 } .card .r span:last-child { color: var(--mute); white-space: nowrap }
-.replay { position: absolute; left: 0; bottom: 14px; font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; padding: 6px 0; border: 0; background: none; color: var(--mute) }
-.replay:hover { background: none; color: var(--ink); text-decoration: underline }
-@keyframes type { from { width: 0 } }
-@keyframes print { from { clip-path: inset(0 100% 0 0) } }
-@keyframes show { from { opacity: 0 } }
-@keyframes rise { from { opacity: 0; transform: translateY(10px) } }
-@keyframes blink { 50% { opacity: 0 } }
-@media (prefers-reduced-motion: reduce) { .demo *, .demo *::before { animation: none !important } .replay { display: none } }
-@media (max-width: 560px) { .term { font-size: 12.5px; padding: 14px 14px 22px } .card { position: relative; right: 0; width: 100%; margin-top: -24px } .demo { padding-bottom: 40px } }
-
+/* Hero: the pitch on the left, the animation on the right, both above the fold */
+.hero { padding-top: 40px }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 48px; align-items: center }
+.hero h1 { font-size: clamp(40px, 4.3vw, 62px); line-height: .94; max-width: none }
+.hero .lead { font-size: 19px; line-height: 1.45; color: var(--ink-2); max-width: 34ch; margin: 26px 0 0 }
+.hero .ctas { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-top: 28px }
+.hero .note { margin-top: 22px; font: 400 12.5px/1.6 var(--mono); color: var(--mute) }
+@media (max-width: 920px) { .hero { padding-top: 24px } .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 40px } .hero h1 { font-size: clamp(40px, 9vw, 64px) } .hero .lead { font-size: 18px } }
 /* Why, and who it's for */
 .why .big { max-width: 20ch }
 .why .body { margin-top: 18px; max-width: 58ch }
@@ -155,33 +129,6 @@ html { scroll-behavior: smooth } @media (prefers-reduced-motion: reduce) { html 
 .band .sh-btn:hover { background: var(--paper); color: var(--ink); border-color: var(--paper) }
 .band + .sh-foot { margin-top: 0 }
 `;
-
-const typed = (text, d) => `<span class="type" style="--n:${text.length};--d:${d}s">${esc(text)}</span>`;
-const line = (html, d) => `<span class="ln" style="--d:${d}s">${html}</span>`;
-
-function demo(cfg) {
-  const host = (cfg.appsHost || cfg.baseHost).replace(/:\d+$/, '');
-  const cmd1 = 'npx shedcloud deploy ./standup';
-  const cmd2 = 'npx shedcloud share standup --add sam@example.com';
-  return `<div class="demo" id="demo" aria-label="A deploy: one command gives the folder a web address, a second shares it">
-  <div class="term">
-    <div class="bar"><span>~/tools</span><span>zsh</span></div>
-    ${line(`<span class="p">$ </span>${typed(cmd1, .4)}`, .3)}
-    ${line(`<span class="ok">✓</span> Deployed standup <span class="dim">v1 · 3 files</span>`, 1.5)}
-    ${line(`<span class="tape-out" style="--d:1.9s"><span class="tape">standup.${esc(host)}</span></span>`, 1.85)}
-    ${line(`<span class="p">$ </span>${typed(cmd2, 3.4)}`, 3.3)}
-    ${line(`<span class="ok">✓</span> Shared with sam@example.com <span class="dim">· can edit</span>`, 4.9)}
-    ${line(`<span class="p">$ </span><span class="cursor" style="--d:5.2s"></span>`, 5.2)}
-  </div>
-  <div class="card" style="--d:5.3s">
-    <div class="t"><b>standup</b><span class="sh-label">Who can open it</span></div>
-    <div class="r" style="--d:5.5s"><span>you</span><span>owner</span></div>
-    <div class="r" style="--d:5.65s"><span>sam@example.com</span><span>can edit</span></div>
-    <div class="r" style="--d:5.8s"><span>everyone at example.com</span><span>can view</span></div>
-  </div>
-  <button class="replay" type="button" onclick="const d=document.getElementById('demo');d.replaceWith(d.cloneNode(true))">↻ Replay</button>
-</div>`;
-}
 
 // The demo shelf: live apps on this server, each one index.html showing off one part of Shed.
 // Every demo is a folder in one app called demo: demo.<apps domain>/<slug>/, with the full catalog at its root.
@@ -312,15 +259,14 @@ export function home(cfg) {
   const body = `
 <div class="home">
 <div class="hero">
-  <h1>A cloud for small software.</h1>
   <div class="hero-grid">
     <div>
+      <h1>A cloud for small software.</h1>
       <p class="lead">Made something with AI? Shed puts it online behind a link you share like a Google Doc. Sign-in, shared live data and versions included.</p>
       <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/connect">I use Claude</a><a href="#demos">See the demos</a></div>
       <p class="note">Team tools · Client demos · Things you made in a chat</p>
-      <a class="chat-cta" href="/connect"><span class="sh-tape is-signal">New</span> Made something in Claude? Give it a link →</a>
     </div>
-    ${demo(cfg)}
+    ${hero(cfg)}
   </div>
 </div>
 
@@ -379,7 +325,7 @@ ${shelf(`demo.${cfg.appsHost}`)}
   return layout('A cloud for small software', body, null, {
     after: band,
     description: 'Made something with AI? Shed puts it online behind a link you share like a Google Doc, with sign-in, shared live data and versions. For team tools, client demos and things you made in a chat.',
-    head: `<style>${CSS}${PROMPT_CSS}.chat-cta { display: inline-flex; gap: 10px; align-items: center; margin-top: 22px; padding: 10px 14px; border: 2px solid var(--ink); color: var(--ink); text-decoration: none; font-weight: 600; background: var(--paper) } .chat-cta:hover { box-shadow: 4px 4px 0 var(--signal) }</style>`,
+    head: `<style>${CSS}${HERO_CSS}${PROMPT_CSS}</style>`,
     nav: [['#start', 'How it works'], ['#demos', 'Demos'], ['/connect', 'Claude'], ['/docs/security', 'Security'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']],
   });
 }
