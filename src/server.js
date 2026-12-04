@@ -97,6 +97,10 @@ export function createShed(opts = {}) {
   const cfg = {
     dataDir: path.resolve(opts.dataDir || './shed-data'),
     baseHost: base.host.toLowerCase(),
+    // Where apps live, when not on subdomains of the platform: each app at <app>.<appsHost>. Hosting people's
+    // pages on a domain of their own keeps them a different site from the platform, so one bad page can't get
+    // the platform's domain blocked or toss cookies at it. Unset: apps are <app>.<baseHost>, as before.
+    appsHost: (opts.appsUrl ? new URL(opts.appsUrl).host : base.host).toLowerCase(),
     // Domains this Shed used to live on: pages and apps redirect here, the API and health check still answer.
     legacyHosts: (opts.legacyHosts || []).map((h) => String(h).trim().toLowerCase()).filter(Boolean),
     proto: base.protocol,
@@ -118,6 +122,8 @@ export function createShed(opts = {}) {
     maxStreams: opts.maxStreams || 150,
     // Cloud Free: when set, anyone may sign up and publish within these limits (see plans.js).
     freePlan: opts.freePlan || null,
+    // With a free plan: give free apps a short suffix (standup-k7f2), keeping plain names for teams and full plans.
+    freeSuffix: !!opts.freeSuffix,
     // Cloud Team limits, for apps that belong to a team (on a server with a free plan; self-hosted teams have none).
     teamPlan: opts.teamPlan || TEAM_DEFAULTS,
     // "Continue with Google" (Better Auth): { clientId, clientSecret }. Off when unset.
@@ -166,7 +172,9 @@ export function createShed(opts = {}) {
 
   const limitHit = (limit, user, app, status, message) => { tel.track('limit_hit', { user, app, meta: { limit } }); return new HttpError(status, message); };
   const platformUrl = (p = '/') => `${cfg.proto}//${cfg.baseHost}${p}`;
-  const appUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.baseHost}${p}`;
+  const appUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.appsHost}${p}`;
+  // Teams keep their address on the platform's domain: their pages are Shed's own, never anyone's upload.
+  const teamUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.baseHost}${p}`;
   const appDir = (slug) => path.join(cfg.dataDir, 'apps', slug);
 
   // ------------------------------------------------- AI apps: Claude, ChatGPT (oauth.js, remote.js)
@@ -179,14 +187,17 @@ export function createShed(opts = {}) {
     apps: (user) => appsFor(user),
     app(user, slug, { owner = false } = {}) {
       const s = String(slug || '').trim().toLowerCase();
-      const app = SLUG_RE.test(s) ? store.app(s) : null;
+      const app = SLUG_RE.test(s) ? store.app(s) || ownSuffixedApp(user, s) : null;
       const role = app ? store.roleFor(app, user, cfg.orgDomain) : 'none';
       if (!app || rank(role) < rank('viewer')) throw new HttpError(404, `There's no app called "${slug}" that you can open. list_apps shows the user's apps.`);
       if (owner && role !== 'owner') throw new HttpError(403, `Only an owner of "${app.slug}" can do that, and the user is ${role === 'editor' ? 'an editor' : 'a viewer'}. Its owner is ${store.userById(app.owner_id)?.email || 'someone else'}.`);
       return app;
     },
     // A new app's address: the title's slug, or slug-2, slug-3... never someone else's (or the user's own) existing app.
-    freeSlug(base) {
+    freeSlug(base, user) {
+      if (cfg.freeSuffix && user && planFor(user) === 'free') {
+        for (let n = 0; n < 50; n++) { const s = suffixed(user, base, n); if (!takenSlug(s)) return s; }
+      }
       const b = RESERVED.has(base) ? base + '-app' : base;
       for (let i = 1; i < 1000; i++) {
         const s = i === 1 ? b : `${b.slice(0, 36).replace(/-+$/, '')}-${i}`;
@@ -288,6 +299,39 @@ export function createShed(opts = {}) {
     if (user.plan) return user.plan === 'team' ? 'unlimited' : user.plan;
     return cfg.allowedEmails?.(user.email) ? 'unlimited' : 'free';
   }
+  // Cloud Free apps get a short suffix (standup-k7f2), so a good name isn't first come, first served, and
+  // no free app can pass for something official. The suffix comes from the person and the name, so deploying
+  // "standup" again finds the same app. Team and unlimited apps keep the name as asked.
+  const SUFFIX_CHARS = '23456789abcdefghjkmnpqrstuvwxyz';
+  function suffixFor(user, base, n = 0) {
+    const h = createHash('sha256').update(`shed-suffix:${user.id}:${base}:${n}`).digest();
+    return Array.from(h.subarray(0, 4), (b) => SUFFIX_CHARS[b % SUFFIX_CHARS.length]).join('');
+  }
+  const suffixed = (user, base, n) => `${base.slice(0, 35).replace(/-+$/, '')}-${suffixFor(user, base, n)}`;
+  const takenSlug = (s) => store.app(s) || store.team(s) || RESERVED.has(s);
+  // A free person's own app by the name they gave it, without its suffix ("standup" for standup-k7f2).
+  function ownSuffixedApp(user, base) {
+    if (!cfg.freeSuffix || !user || planFor(user) !== 'free') return null;
+    for (let n = 0; n < 10; n++) {
+      const a = store.app(suffixed(user, base, n));
+      if (a && a.owner_id === user.id) return a;
+    }
+    return null;
+  }
+  // The address a deploy from the CLI or the API goes to. Unchanged for an app the person can already open,
+  // for team apps, and off Cloud Free; otherwise the person's own suffixed address for that name.
+  function deploySlug(user, slug, team) {
+    if (!cfg.freeSuffix || team || planFor(user) !== 'free') return slug;
+    const app = store.app(slug);
+    if (app && rank(store.roleFor(app, user, cfg.orgDomain)) >= rank('viewer')) return slug;
+    const m = slug.match(/^(.+)-([a-z0-9]{4})$/);
+    if (!app && m && [...Array(10).keys()].some((n) => suffixFor(user, m[1], n) === m[2])) return slug; // already theirs, e.g. from shed.json
+    for (let n = 0; n < 10; n++) {
+      const s = suffixed(user, slug, n), a = store.app(s);
+      if (a ? a.owner_id === user.id : !takenSlug(s)) return s;
+    }
+    throw new HttpError(409, 'Pick a different name: that address is taken.');
+  }
   const serverLimits = () => ({ apps: Infinity, deployBytes: cfg.maxDeployBytes, recordsPerApp: cfg.maxRecordsPerApp, dataBytesPerApp: cfg.maxDataBytesPerApp, keepVersions: cfg.keepVersions, members: Infinity });
   function limitsFor(user) {
     const f = cfg.freePlan;
@@ -320,7 +364,7 @@ export function createShed(opts = {}) {
   }
   function teamSummary(t) {
     const l = teamLimits();
-    return { slug: t.slug, name: t.name, url: appUrl(t.slug), role: t.role || null, plan: cfg.freePlan ? 'Cloud Team' : 'Self-hosted',
+    return { slug: t.slug, name: t.name, url: teamUrl(t.slug), role: t.role || null, plan: cfg.freePlan ? 'Cloud Team' : 'Self-hosted',
       usage: { apps: t.apps, members: t.members },
       limits: { apps: fin(l.apps), members: fin(l.members), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions } };
   }
@@ -471,7 +515,7 @@ export function createShed(opts = {}) {
       if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(url.pathname + url.search));
       if (!app && !store.team(slug)) return html(res, 404, pages.message('No such app.'));
       const code = store.createAppCode(webUser.id, slug);
-      return redirect(res, appUrl(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
+      return redirect(res, (app ? appUrl : teamUrl)(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
     }
     // For uptime checks and Fly: the database answers and the disk isn't full.
     if (p === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) {
@@ -627,7 +671,7 @@ export function createShed(opts = {}) {
       const body = await readJson(req, Math.max(teamLimits().deployBytes, cfg.maxDeployBytes) * 1.4);
       const title = String(body.title || '').trim().slice(0, 80) || 'My app';
       const files = filesFromChat({ html: body.html, react: body.react, files: body.files, title, shareSaved: !!body.share_saved_data });
-      const slug = body.app ? ops.app(user, body.app, { owner: true }).slug : ops.freeSlug(slugFromTitle(title));
+      const slug = body.app ? ops.app(user, body.app, { owner: true }).slug : ops.freeSlug(slugFromTitle(title), user);
       const r = await deployFiles(user, slug, { name: title, files });
       tel.track('web_publish', { user, app: slug, meta: { kind: body.react != null ? 'react' : 'html' } });
       return json(res, 200, r);
@@ -644,11 +688,13 @@ export function createShed(opts = {}) {
     }
     const match = p.match(/^\/api\/apps\/([^/]+)(\/[a-z]+)?$/);
     if (!match) throw new HttpError(404, 'Not found.');
-    const [, slug, action = ''] = match;
+    const [, asked, action = ''] = match;
 
-    if (action === '/deploy' && m === 'POST') return deploy(req, res, slug, user);
+    if (action === '/deploy' && m === 'POST') return deploy(req, res, asked, user);
 
-    const app = store.app(slug);
+    // "standup" finds a free person's standup-k7f2, so commands can use the name they gave it.
+    const app = store.app(asked) || ownSuffixedApp(user, asked);
+    const slug = app ? app.slug : asked;
     if (!app) throw new HttpError(404, `No app named "${slug}".`);
     const role = store.roleFor(app, user, cfg.orgDomain);
     if (rank(role) < rank('viewer') && !(m === 'DELETE' && cfg.admins?.(user.email))) throw new HttpError(404, `No app named "${slug}".`);
@@ -850,7 +896,7 @@ export function createShed(opts = {}) {
           const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(`/auth/app?app=${slug}&next=/`)}`);
           try {
             if (await cfg.sendEmail({ to: c.email, subject: `${user.email} added you to ${team.name} on Shed`, link, cfg, kind: 'invite',
-              text: `${user.email} added you to the team "${team.name}" on Shed. Its apps are at ${appUrl(slug)}.\n\nOpen it:\n${link}\n\nThe link signs you in as ${c.email} and works once, for 7 days. After that, open ${appUrl(slug)} and sign in with this address${cfg.google ? ' or with Google' : ''}.\n\nNot expecting this? Ignore it: nothing happens unless you click.` }) === false && !cfg.dev) throw new Error('no email');
+              text: `${user.email} added you to the team "${team.name}" on Shed. Its apps are at ${teamUrl(slug)}.\n\nOpen it:\n${link}\n\nThe link signs you in as ${c.email} and works once, for 7 days. After that, open ${teamUrl(slug)} and sign in with this address${cfg.google ? ' or with Google' : ''}.\n\nNot expecting this? Ignore it: nothing happens unless you click.` }) === false && !cfg.dev) throw new Error('no email');
             invited.push(c.email);
           } catch (e) {
             failed.push(c.email);
@@ -896,7 +942,8 @@ export function createShed(opts = {}) {
   async function deploy(req, res, slug, user) {
     // Read up to the server's own cap (base64 adds a third), so a deploy over the plan's limit gets a clear message, not a dropped connection.
     const body = await readJson(req, Math.max(teamLimits().deployBytes, cfg.maxDeployBytes) * 1.4);
-    return json(res, 200, await deployFiles(user, slug, body));
+    const team = body.team ? String(body.team).trim().toLowerCase() : null;
+    return json(res, 200, await deployFiles(user, SLUG_RE.test(slug) ? deploySlug(user, slug, team) : slug, body));
   }
 
   // A deploy: { files: [{ path, data (base64) }], name?, team?, rules? }. Shared by the API and the AI-app connector.
@@ -1195,7 +1242,7 @@ export function createShed(opts = {}) {
     const t0 = process.hrtime.bigint();
     const host = String(req.headers.host || '').toLowerCase();
     let route = 'unknown';
-    try { route = routeOf(host, cfg.baseHost, req.method, new URL(req.url, 'http://x').pathname); } catch { /* bad URL: stays unknown */ }
+    try { route = routeOf(host, cfg.baseHost, req.method, new URL(req.url, 'http://x').pathname, cfg.appsHost); } catch { /* bad URL: stays unknown */ }
     res.on('close', () => {
       const s = Number(process.hrtime.bigint() - t0) / 1e9;
       tel.observe(route, res.statusCode, s);
@@ -1210,15 +1257,28 @@ export function createShed(opts = {}) {
         // Saved CLI sign-ins point at the old domain, and fetch drops Authorization on a cross-origin
         // redirect, so the API is served in place. Everything else moves for good.
         if (host === legacy && (url.pathname.startsWith('/api/') || url.pathname === '/healthz')) return await platform(req, res, url);
-        const sub = host.slice(0, host.length - legacy.length);
-        return send(res, 308, '', { Location: `${cfg.proto}//${sub}${cfg.baseHost}${url.pathname}${url.search}` });
+        const sub = host === legacy ? '' : host.slice(0, -legacy.length - 1);
+        const to = !sub ? platformUrl() : store.team(sub) ? teamUrl(sub) : appUrl(sub);
+        return send(res, 308, '', { Location: `${to.slice(0, -1)}${url.pathname}${url.search}` });
       }
       if (host === cfg.baseHost) return await platform(req, res, url);
-      if (host.endsWith('.' + cfg.baseHost)) {
-        const slug = host.slice(0, -cfg.baseHost.length - 1);
-        if (SLUG_RE.test(slug)) return await appHost(req, res, url, slug);
+      const split = cfg.appsHost !== cfg.baseHost;
+      // With apps on their own domain, the bare apps domain is just a way into Shed.
+      if (split && host === cfg.appsHost) return send(res, 308, '', { Location: platformUrl() });
+      const under = (h) => host.endsWith('.' + h) && SLUG_RE.test(host.slice(0, -h.length - 1)) ? host.slice(0, -h.length - 1) : null;
+      const onApps = under(cfg.appsHost), onBase = under(cfg.baseHost);
+      if (!split && onBase) return await appHost(req, res, url, onBase);
+      if (split && onApps) {
+        // A team's address is on the platform's domain: send it there.
+        if (!store.app(onApps) && store.team(onApps)) return send(res, 308, '', { Location: `${teamUrl(onApps).slice(0, -1)}${url.pathname}${url.search}` });
+        return await appHost(req, res, url, onApps);
       }
-      return html(res, 404, pages.message(`Unknown host. Expected ${cfg.baseHost} or <app>.${cfg.baseHost}.`));
+      if (split && onBase) {
+        if (store.team(onBase) && !store.app(onBase)) return await appHost(req, res, url, onBase);
+        // An app's old address, from before apps moved to their own domain: the same page there, for good.
+        return send(res, 308, '', { Location: `${appUrl(onBase).slice(0, -1)}${url.pathname}${url.search}` });
+      }
+      return html(res, 404, pages.message(`Unknown host. Expected ${cfg.baseHost} or <app>.${cfg.appsHost}.`));
     } catch (err) {
       const status = err.status || 500;
       if (status >= 500) tel.serverError(err, { route, method: req.method, status });

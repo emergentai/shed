@@ -136,7 +136,7 @@ export async function deployDir(dir, { name, team } = {}, conn) {
   if (!files.some((f) => f.path === 'index.html')) throw new Error(`No index.html in ${root}. Shed serves a folder with an index.html at its top.`);
   const teamSlug = team ? String(team).trim().toLowerCase() : manifest.team || undefined;
   const result = await request('POST', `/api/apps/${slug}/deploy`, { name: manifest.title || slug, files, ...(teamSlug ? { team: teamSlug } : {}), ...(manifest.rules !== undefined ? { rules: manifest.rules } : {}) }, conn);
-  const next = { ...manifest, name: slug, ...(result.team ? { team: result.team } : {}) };
+  const next = { ...manifest, name: result.slug || slug, ...(result.team ? { team: result.team } : {}) };
   if (!result.team) delete next.team;
   if (JSON.stringify(next) !== JSON.stringify(manifest)) fs.writeFileSync(manifestPath, JSON.stringify(next, null, 2) + '\n');
   return result;

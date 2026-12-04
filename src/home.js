@@ -134,7 +134,7 @@ const typed = (text, d) => `<span class="type" style="--n:${text.length};--d:${d
 const line = (html, d) => `<span class="ln" style="--d:${d}s">${html}</span>`;
 
 function demo(cfg) {
-  const host = cfg.baseHost.replace(/:\d+$/, '');
+  const host = (cfg.appsHost || cfg.baseHost).replace(/:\d+$/, '');
   const cmd1 = 'npx shedcloud deploy ./standup';
   const cmd2 = 'npx shedcloud share standup --add sam@example.com';
   return `<div class="demo" id="demo" aria-label="A deploy: one command gives the folder a web address, a second shares it">
@@ -267,7 +267,7 @@ ${shelf()}
     <colgroup><col class="c-no"><col class="c-part"><col><col class="c-code"></colgroup>
     <thead><tr><th>No.</th><th>Part</th><th>What it does</th><th>In your code</th></tr></thead>
     <tbody>
-      <tr><td>01</td><td>Address</td><td>Its own subdomain, so no app can read another's sessions or data.</td><td><code>standup.${esc(cfg.baseHost)}</code></td></tr>
+      <tr><td>01</td><td>Address</td><td>Its own subdomain, so no app can read another's sessions or data.</td><td><code>standup.${esc((cfg.appsHost || cfg.baseHost))}</code></td></tr>
       <tr><td>02</td><td>Sign-in</td><td>Email links, no passwords. The app is told who is using it.</td><td><code>shed.me()</code></td></tr>
       <tr><td>03</td><td>Sharing</td><td>Viewer, editor or owner, per person, for your company, or for anyone with the link.</td><td><code>shed share</code></td></tr>
       <tr><td>04</td><td>Data</td><td>A shared store per app. Editors write, viewers read.</td><td><code>shed.db('notes').add()</code></td></tr>
@@ -291,7 +291,7 @@ ${shelf()}
     <div><span class="who"><span class="sh-tape">Agent</span></span><span class="tool">wrote <b>retro/index.html</b> · 146 lines</span></div>
     <div><span class="who"><span class="sh-tape">Agent</span></span><span class="tool"><b>shed_deploy</b>(folder: "retro") → retro v1</span></div>
     <div><span class="who"><span class="sh-tape">Agent</span></span><span class="tool"><b>shed_share</b>(app: "retro", add: design team, role: editor)</span></div>
-    <div><span class="who"><span class="sh-tape is-signal">Shed</span></span><span class="say">retro.${esc(cfg.baseHost.replace(/:\d+$/, ''))} is live. 5 people can edit.</span></div>
+    <div><span class="who"><span class="sh-tape is-signal">Shed</span></span><span class="say">retro.${esc((cfg.appsHost || cfg.baseHost).replace(/:\d+$/, ''))} is live. 5 people can edit.</span></div>
   </div>
 </section>
 
