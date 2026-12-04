@@ -1008,7 +1008,7 @@ export function createShed(opts = {}) {
     return store.connections(user.id).map((c) => ({ id: c.client_id, name: clientLabel({ name: c.name, redirect_uris: c.redirect_uris ? JSON.parse(c.redirect_uris) : [] }), expires_at: c.expires_at }));
   }
   function onboardingFor(user) {
-    return { terminal: store.hasSession(user.id, 'cli'), connected: store.hasSession(user.id, 'mcp_refresh'), deployed: store.appsOwnedBy(user.id) > 0, shared: store.sharedCount(user.id) > 0, plan: planInfo(user) };
+    return { terminal: store.hasSession(user.id, 'cli'), connected: store.hasSession(user.id, 'mcp_refresh'), deployed: store.appsOwnedBy(user.id) > 0, shared: store.sharedCount(user.id) > 0, passkeys: store.passkeysFor(user.id).length, plan: planInfo(user) };
   }
   function appsFor(user) {
     return store.appsFor(user, cfg.orgDomain).map((a) => ({ ...describe(a, user), members: store.members(a.slug).length }));

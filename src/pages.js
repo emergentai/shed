@@ -222,7 +222,17 @@ const post = async (p, body, method) => {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Something went wrong. Try again.');
   return j;
-};`;
+};
+// Make a passkey on this device and give Shed its public key.
+async function addPasskey() {
+  const o = await post('/api/passkeys/options');
+  const cred = await navigator.credentials.create({ publicKey: { ...o, challenge: fromB64u(o.challenge), user: { ...o.user, id: fromB64u(o.user.id) },
+    excludeCredentials: o.excludeCredentials.map((c) => ({ ...c, id: fromB64u(c.id) })) } });
+  const r = cred.response;
+  if (typeof r.getPublicKey !== 'function' || !r.getPublicKey()) throw new Error('This browser is too old to add a passkey. Update it and try again.');
+  return post('/api/passkeys', { id: cred.id, clientDataJSON: toB64u(r.clientDataJSON), authenticatorData: toB64u(r.getAuthenticatorData()),
+    publicKey: toB64u(r.getPublicKey()), alg: r.getPublicKeyAlgorithm(), transports: r.getTransports ? r.getTransports() : [] });
+}`;
 
 // Your account: who you're signed in as, and the passkeys that can sign you in.
 export function account(user, cfg, passkeys) {
@@ -250,13 +260,7 @@ if (!window.PublicKeyCredential || !navigator.credentials) { add.hidden = true; 
 add.addEventListener('click', async () => {
   err.hidden = true; add.disabled = true;
   try {
-    const o = await post('/api/passkeys/options');
-    const cred = await navigator.credentials.create({ publicKey: { ...o, challenge: fromB64u(o.challenge), user: { ...o.user, id: fromB64u(o.user.id) },
-      excludeCredentials: o.excludeCredentials.map((c) => ({ ...c, id: fromB64u(c.id) })) } });
-    const r = cred.response;
-    if (typeof r.getPublicKey !== 'function' || !r.getPublicKey()) throw new Error('This browser is too old to add a passkey. Update it and try again.');
-    await post('/api/passkeys', { id: cred.id, clientDataJSON: toB64u(r.clientDataJSON), authenticatorData: toB64u(r.getAuthenticatorData()),
-      publicKey: toB64u(r.getPublicKey()), alg: r.getPublicKeyAlgorithm(), transports: r.getTransports ? r.getTransports() : [] });
+    await addPasskey();
     location.reload();
   } catch (e) { show(e); } finally { add.disabled = false; }
 });
@@ -377,6 +381,9 @@ const OB_CSS = `
 .ob > li.is-done > b { text-decoration: line-through; text-decoration-color: var(--mute) }
 .ob > li.is-done > :not(b) { display: none }
 .ob > li.is-done[data-step=signin] > span { display: block }
+.pk-nudge { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; margin: 0 0 36px; font-family: inherit; font-size: 15px }
+.pk-nudge svg { vertical-align: -3px; margin-right: 8px }
+.pk-acts { display: flex; gap: 8px } .pk-nudge .pk-err { flex-basis: 100%; margin: 0 }
 .ob-acts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px }
 `;
 
@@ -430,6 +437,8 @@ export function dashboard(user, cfg, initial = null) {
     <li data-step="shared"><b>Share it</b><span>Click <b>Manage</b> next to the app below, or tell your agent who should have it. People you add sign in with their email; viewers are free.</span></li>
   </ol>
 </div>
+<div class="sh-note pk-nudge" id="pk-nudge" hidden><span>${KEY_ICON}<b>Skip the email next time.</b> Add a passkey and sign in with Face ID, Touch ID, Windows Hello or your phone.</span>
+  <span class="pk-acts"><button class="is-small" id="pk-nudge-add">Add a passkey</button><button class="is-quiet is-small" id="pk-nudge-no" aria-label="Don't show this again">Not now</button></span></div>
 <div id="teams"></div>
 <div id="apps"><p class="sh-mute">Loading…</p></div>
 
@@ -443,8 +452,25 @@ export function dashboard(user, cfg, initial = null) {
   ${cmd([...(server(cfg) === DEFAULT_SERVER ? [] : ['npx shedcloud login --server ' + server(cfg)]), 'npx shedcloud deploy ./my-tool', '# give your agent deploy and share tools:', 'claude mcp add shed -- npx -y shedcloud@latest mcp'])}
 </section></details>
 
-<script>${clientBase(user, cfg)}
+<script>${clientBase(user, cfg)}${PASSKEY_JS}
 let plan = null;
+// Once someone is using Shed (an app in their list) and has no passkey, offer one, until they add it or say not now.
+function passkeyNudge(o, apps) {
+  const box = document.getElementById('pk-nudge');
+  let dismissed = false; try { dismissed = localStorage.getItem('shed-pk-nudge') === 'no'; } catch {}
+  box.hidden = !(window.PublicKeyCredential && navigator.credentials) || dismissed || o.passkeys > 0 || !apps.length;
+}
+document.getElementById('pk-nudge-no').addEventListener('click', () => { try { localStorage.setItem('shed-pk-nudge', 'no'); } catch {} document.getElementById('pk-nudge').hidden = true; });
+document.getElementById('pk-nudge-add').addEventListener('click', async (e) => {
+  const box = document.getElementById('pk-nudge'), btn = e.currentTarget;
+  btn.disabled = true;
+  try { await addPasskey(); box.innerHTML = '<span>✓ <b>Passkey added.</b> Next time, choose “Sign in with a passkey”. Manage passkeys in <a href="/account">your account</a>.</span>'; }
+  catch (x) {
+    if (x.name === 'AbortError' || x.name === 'NotAllowedError') return;
+    box.querySelector('.pk-err')?.remove();
+    box.insertAdjacentHTML('beforeend', '<span class="pk-err form-error">' + esc(x.name === 'InvalidStateError' ? 'This device already has a Shed passkey for you.' : x.message) + '</span>');
+  } finally { btn.disabled = false; }
+});
 function onboarding(o) {
   plan = o.plan;
   const box = document.getElementById('onboard');
@@ -488,8 +514,9 @@ document.addEventListener('click', (e) => {
 });
 const INITIAL = ${JSON.stringify(initial).replace(/</g, '\\u003c')};
 const fail = (e) => { document.getElementById('apps').innerHTML = '<div class="sh-note is-bad">' + esc(e.message) + '</div>'; };
-if (INITIAL) { onboarding(INITIAL.onboarding); teams(INITIAL.onboarding); render(INITIAL.apps); }
-else api('/api/onboarding').then((o) => { onboarding(o); teams(o); }, () => {}).then(() => api('/api/apps')).then((r) => render(r.apps)).catch(fail);
+if (INITIAL) { onboarding(INITIAL.onboarding); teams(INITIAL.onboarding); render(INITIAL.apps); passkeyNudge(INITIAL.onboarding, INITIAL.apps); }
+else api('/api/onboarding').then((o) => { onboarding(o); teams(o); return o; }, () => null)
+  .then((o) => api('/api/apps').then((r) => { render(r.apps); if (o) passkeyNudge(o, r.apps); })).catch(fail);
 </script>`, user);
 }
 

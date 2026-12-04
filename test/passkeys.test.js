@@ -228,3 +228,12 @@ test('passkey sign-in still respects an invite-only server', async () => {
     assert.equal(r.status, 403, r.text);
   } finally { await s2.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('the dashboard knows whether to offer a passkey', async () => {
+  const web = await signIn('nudge@acme.com');
+  const dash = await req('GET', '/', { headers: { cookie: web } });
+  assert.ok(dash.text.includes('id="pk-nudge" hidden'), 'the offer should start hidden and be shown by the page');
+  assert.equal((await api(web, 'GET', '/api/onboarding')).json().passkeys, 0);
+  await addPasskey(web, device());
+  assert.equal((await api(web, 'GET', '/api/onboarding')).json().passkeys, 1);
+});
