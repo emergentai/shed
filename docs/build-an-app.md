@@ -4,7 +4,7 @@ description: Write a voting board your team can use today. People suggest ideas,
 steps: true
 ---
 
-This tutorial builds **Ideas**, a small app where your team suggests things to build and votes on them. Along the way you'll use every part of the SDK: who is signed in, what they're allowed to do, shared data, and live updates.
+This tutorial builds **Ideas**, a small app where your team (or a client's) suggests things to build and votes on them. Along the way you'll use every part of the SDK: who is signed in, what they're allowed to do, shared data, and live updates.
 
 It takes about 15 minutes. You should have finished the [Quickstart](quickstart.md), so you're signed in.
 

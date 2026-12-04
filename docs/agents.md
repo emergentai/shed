@@ -1,6 +1,6 @@
 ---
 title: Use it from your agent
-description: Add Shed to Claude Code, Cursor or any MCP client, and the agent that builds a tool can also deploy it and share it with your team.
+description: Add Shed to Claude Code, Cursor or any MCP client, and the agent that builds a tool or a demo can also deploy it and share it with your team or your client.
 ---
 
 ## The fastest way: one sentence

@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Deploy an app and share it with a teammate in about two minutes, free. You need Node 22.13 or later.
+description: Deploy an app and share it with a teammate or a client in about two minutes, free. You need Node 22.13 or later.
 steps: true
 ---
 

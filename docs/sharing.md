@@ -41,6 +41,14 @@ Or open your dashboard, choose **Manage** next to the app, and add people there.
 
 Without `--invite`, the command prints a message for you to send instead. When the person opens the link, Shed asks for their email and sends them a sign-in link; they must use the address you shared with. People you share with can always sign in, even on a Shed that only lets some people publish.
 
+### Share with a client
+
+Sharing a demo or prototype with someone outside your company works the same way: add their email, usually as a viewer, or as an editor if they should try entering data. They sign in with that address, nobody else can open the app, and you can remove them at any time. Deploy changes while they watch: the address stays the same, and a bad change is one `rollback` away.
+
+```sh
+$ npx shedcloud share acme-demo --add pat@acme.com --invite
+```
+
 ## Share with your company
 
 ```sh
