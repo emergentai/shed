@@ -2,20 +2,20 @@
 
 The cheapest setup that does everything Shed needs: wildcard TLS, a persistent disk for SQLite, long-lived connections for live updates. One `shared-cpu-1x` 256 MB machine, a 1 GB volume and a wildcard certificate cost roughly $3–4 a month, less when the machine auto-stops overnight. Check [fly.io/pricing](https://fly.io/pricing) for current rates.
 
-`fly.toml` at the repo root is set up for `shedcloud.dev`; change `app`, `SHED_BASE_URL`, `SHED_ORG_DOMAIN` and `SHED_EMAIL_FROM` for your own domain, and drop `SHED_LEGACY_HOSTS`.
+Start from the example config: `cp deploy/fly.example.toml fly.toml` at the repo root (it's git-ignored), then change `app`, `primary_region`, `SHED_BASE_URL`, `SHED_ORG_DOMAIN`, `SHED_EMAIL_FROM` and the health check's `Host` for your own domain.
 
 Moving a running Shed to a new domain? Put the old one in `SHED_LEGACY_HOSTS` (comma-separated) and keep its certificates and DNS. Pages and app links on the old domain redirect to the same path on the new one, and the API keeps answering there, so CLIs signed in to the old address keep working. People sign in again once, since cookies belong to a domain.
 
 ## 1. Create the app, volume and secrets
 
 ```sh
-fly apps create shed-emergentai
+fly apps create shed-example
 fly volumes create shed_data --region yyz --size 1 -y
 fly secrets set SHED_ALLOWED_EMAILS="@yourcompany.com,friend@example.com" RESEND_API_KEY=re_...
 fly deploy --ha=false        # one machine; add --depot=false if the image push fails with 401
 ```
 
-With `SHED_FREE_PLAN` set (as in `fly.toml`), the server is an open cloud: anyone can sign up and publish within the free limits, the allow list gets your full limits, and `SHED_ADMIN_EMAILS` (a secret) names who may delete any app to take down abuse. Without it, `SHED_ALLOWED_EMAILS` makes the server invite-only: those people (or whole `@domains`) can publish. Anyone an app is shared with can still sign in to open it.
+With `SHED_FREE_PLAN` set (as in the example config), the server is an open cloud: anyone can sign up and publish within the free limits, the allow list gets your full limits, and `SHED_ADMIN_EMAILS` (a secret) names who may delete any app to take down abuse. Without it, `SHED_ALLOWED_EMAILS` makes the server invite-only: those people (or whole `@domains`) can publish. Anyone an app is shared with can still sign in to open it.
 
 ## 2. Certificates
 
@@ -29,8 +29,8 @@ fly certs show "*.shed.example.com"     # prints the _acme-challenge CNAME to cr
 
 | Type | Name | Value |
 |---|---|---|
-| CNAME | `shed` | `shed-emergentai.fly.dev` |
-| CNAME | `*.shed` | `shed-emergentai.fly.dev` |
+| CNAME | `shed` | `shed-example.fly.dev` |
+| CNAME | `*.shed` | `shed-example.fly.dev` |
 | CNAME | `_acme-challenge.shed` | the target `fly certs show` printed |
 
 Wildcard certificates are validated through that `_acme-challenge` CNAME, so no DNS API access is needed.
