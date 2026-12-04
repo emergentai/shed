@@ -81,6 +81,10 @@ Ask for changes the same way. Deploying the same folder again updates the same a
 | `shed_share` | Change who can open an app. | `app` (required), `add` (list of `{ email, role }`, role defaults to `viewer`), `remove` (list of emails), `org_role`, `public_role` (`none`, `viewer` or `editor`) |
 | `shed_list` | The apps you can open, with version, role and address. | none |
 | `shed_info` | An app's sharing, versions and record count. | `app` |
+| `shed_data` | What people entered in an app, with who added each entry and when. | `app`, `collection` (optional) |
+| `shed_add_entries` | Add entries as if typed into the page: import a list or a CSV, or add test data. Follows the app's rules; anonymous collections can't be added to. | `app`, `collection`, and `records` (a list of objects) or `file` (a `.json`, `.jsonl` or `.csv` path) |
+| `shed_update_entry` | Change some fields of one entry and keep the rest. | `app`, `collection`, `id`, `fields` |
+| `shed_remove_entries` | Remove entries (owners). | `app`, `collection`, `ids` |
 | `shed_init` | Write the starter app into a folder. | `folder` |
 | `shed_delete` | Delete an app, its versions and its data for good. Agents are told to use it only when you ask to delete that app by name. | `app`, `confirm` (the app name again) |
 

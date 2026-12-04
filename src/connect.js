@@ -117,7 +117,7 @@ export function connect(cfg, user, connections = []) {
 <div class="faq">
   <div><h3>What can I make?</h3><p>Anything that fits in a web page: a sign-up sheet, a poll, a team tracker, a calculator, a quiz, a menu, an event page. If people enter things into it, Shed saves them and everyone sees them live.</p></div>
   <div><h3>Who can see it?</h3><p>Only you, until you say otherwise. Then add people by email (they get an invite), your whole company, or anyone with the link. You can change it any time.</p></div>
-  <div><h3>What can Claude or ChatGPT do with my Shed?</h3><p>Publish and update your apps, share them when you ask, and read what people entered so it can answer questions. It can’t see your email or password. Disconnect it here any time.</p></div>
+  <div><h3>What can Claude or ChatGPT do with my Shed?</h3><p>Publish and update your apps, share them when you ask, and read what people entered so it can answer questions. When you ask, it can also add, change and remove entries (“add these 20 names”), and delete apps. It sees who entered what, unless an app collects answers anonymously. It can’t see your email or password. Disconnect it here any time.</p></div>
   <div><h3>Can people see each other’s answers?</h3><p>You choose. For a team list, everyone sees everything. For a form, each person sees only their own. For a survey, answers can be anonymous: only you see them, with no names. Tell Claude which when you ask, or it will ask you.</p></div>
   <div><h3>What does it cost?</h3><p>Nothing. Cloud Free includes ${free} apps and unlimited people opening them, with no card. Your Claude or ChatGPT plan stays the same.</p></div>
 </div>

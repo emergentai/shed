@@ -138,6 +138,35 @@ $ shed share my-app --remove sam@example.com
 $ shed share my-app --public none
 ```
 
+### `shed data <app> [collection]`
+
+What people entered in an app, one JSON entry per line, grouped by collection. Add `--csv` with a collection name for a spreadsheet. You see what you could see in the app itself: private entries show only your own unless you own the app.
+
+```sh
+$ shed data tracker people --csv > people.csv
+```
+
+### `shed data add <app> <collection> <file>`
+
+Adds entries as if they were typed into the page, from a JSON list, one JSON object per line, or a CSV file with a header row (`-` reads standard input). Use the collection and field names the page uses. An entry with an `id` that already exists is replaced. It follows the app's rules: editors and owners can add, the `author` rule still protects other people's entries, and collections with the `anonymous` rule can't be added to.
+
+```sh
+$ shed data add tracker people people.csv
+Added 11 to "people" in tracker.
+```
+
+### `shed data update <app> <collection> <id> '<json>'`
+
+Changes some fields of one entry and keeps the rest.
+
+```sh
+$ shed data update tracker people rama '{"stage":"Messaged"}'
+```
+
+### `shed data rm <app> <collection> <id...>`
+
+Removes entries. Only owners can.
+
 ### `shed rollback <app> <version>`
 
 Serves an earlier version, such as `v2` or `2`. Data is unchanged. Only owners can roll back.
