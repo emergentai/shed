@@ -25,6 +25,10 @@ Using a Shed
                    [--signed-in none|viewer|editor] [--domain yourcompany.com]   (anyone signed in with the link; --domain: only emails there)
                    [--org none|viewer|editor] [--public none|viewer|editor]   (--org: everyone at your company's email domain)
                    [--team none|viewer|editor]   (a team app: what its team members can do; default editor)
+  shed data <app> [collection] [--csv]  what people entered (--csv: one collection as CSV)
+  shed data add <app> <collection> <file.json|file.csv|->   add entries, as if typed into the page
+  shed data update <app> <collection> <id> '{"field":"value"}'   change some fields of one entry
+  shed data rm <app> <collection> <id...>   remove entries (owners)
   shed rollback <app> <version>         e.g. shed rollback my-app v2 (data is kept)
   shed rm <app> --yes
 
@@ -230,6 +234,7 @@ export async function main(argv) {
       console.log(`Deleted ${rest[0]}.`);
       return;
     }
+    case 'data': return data(rest, args);
     case 'team': return team(rest, args);
     case 'feedback': {
       const message = rest.join(' ').trim();
@@ -341,4 +346,45 @@ export function access(a) {
   if (a.signin_role && a.signin_role !== 'none') wide.push(`${a.signin_domain ? `anyone at ${a.signin_domain} who signs in` : 'anyone signed in'} with the link can ${can(a.signin_role)}`);
   if (a.public_role && a.public_role !== 'none') wide.push(`anyone with the link can ${can(a.public_role)}`);
   return wide.length ? `${wide.join(', ')}, plus people you add` : 'only people you add';
+}
+
+// shed data: read and write an app's entries. Writes follow the app's rules, as if typed into its page.
+async function data(rest, args) {
+  const { readEntries, readEntriesFile, addEntries, updateEntry, removeEntries, toCsv } = await import('./entries.js');
+  const [sub, ...more] = rest;
+  if (sub === 'add' && more.length >= 2) {
+    const [app, collection, file = '-'] = more;
+    const records = readEntriesFile(file);
+    if (!records.length) throw new Error(`No entries in ${file === '-' ? 'the input' : file}.`);
+    const r = await addEntries(app, collection, records, 'cli');
+    console.log(`Added ${r.added.length} to "${collection}" in ${app}${r.replaced.length ? `, replaced ${r.replaced.length}` : ''}.`);
+    return;
+  }
+  if (sub === 'update' && more.length >= 4) {
+    const [app, collection, id, json] = more;
+    let fields;
+    try { fields = JSON.parse(json); } catch { throw new Error(`Fields are JSON, e.g. '{"stage":"done"}'.`); }
+    const r = await updateEntry(app, collection, id, fields, 'cli');
+    const { _meta, ...shown } = r;
+    console.log(JSON.stringify(shown));
+    return;
+  }
+  if (sub === 'rm' && more.length >= 3) {
+    const [app, collection, ...ids] = more;
+    const r = await removeEntries(app, collection, ids);
+    console.log(`Removed ${r.removed.length} from "${collection}" in ${app}.${r.missing.length ? ` Not found: ${r.missing.join(', ')}.` : ''}`);
+    return;
+  }
+  const [app, collection] = rest;
+  if (!app) throw new Error('Usage: shed data <app> [collection] [--csv]   (more: shed help)');
+  const cols = await readEntries(app, collection);
+  if (!cols.length) return console.log(`${app} has no data${collection ? ` in "${collection}"` : ''} yet.`);
+  if (args.csv) {
+    if (cols.length > 1) throw new Error(`--csv is for one collection. ${app} has: ${cols.map((c) => c.name).join(', ')}.`);
+    return console.log(toCsv(cols[0].records));
+  }
+  for (const c of cols) {
+    console.log(`# ${c.name}: ${c.count} entr${c.count === 1 ? 'y' : 'ies'}${c.rule ? ` (${c.rule})` : ''}${c.hidden ? ', only your own shown' : ''}`);
+    for (const r of c.records) console.log(JSON.stringify(r));
+  }
 }

@@ -117,7 +117,7 @@ export function connect(cfg, user, connections = []) {
 <div class="faq">
   <div><h3>What can I make?</h3><p>Anything that fits in a web page: a sign-up sheet, a poll, a team tracker, a calculator, a quiz, a menu, an event page. If people enter things into it, Shed saves them and everyone sees them live.</p></div>
   <div><h3>Who can see it?</h3><p>Only you, until you say otherwise. Then add people by email (they get an invite), your whole company, or anyone with the link. You can change it any time.</p></div>
-  <div><h3>What can Claude or ChatGPT do with my Shed?</h3><p>Publish and update your apps, share them when you ask, and read what people entered so it can answer questions. It can’t see your email or password. Disconnect it here any time.</p></div>
+  <div><h3>What can Claude or ChatGPT do with my Shed?</h3><p>Publish and update your apps, share them when you ask, and read what people entered so it can answer questions. When you ask, it can also add, change and remove entries (“add these 20 names”), and delete apps. It sees who entered what, unless an app collects answers anonymously. It can’t see your email or password. Disconnect it here any time.</p></div>
   <div><h3>Can people see each other’s answers?</h3><p>You choose. For a team list, everyone sees everything. For a form, each person sees only their own. For a survey, answers can be anonymous: only you see them, with no names. Tell Claude which when you ask, or it will ask you.</p></div>
   <div><h3>What does it cost?</h3><p>Nothing. Cloud Free includes ${free} apps and unlimited people opening them, with no card. Your Claude or ChatGPT plan stays the same.</p></div>
 </div>
@@ -157,6 +157,7 @@ const NEW_CSS = `
 .drop .bar input[type=file] { display: none }
 .shareopt { display: flex; gap: 10px; align-items: baseline; margin-top: 18px; max-width: 640px; font: 15px/1.45 var(--sans); text-transform: none; letter-spacing: 0; color: var(--ink) }
 .shareopt[hidden] { display: none }
+.shareopt input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; padding: 0; accent-color: var(--ink) }
 .field { margin-top: 22px; display: grid; gap: 8px; max-width: 520px }
 .field input, .share select, .share input { font: 16px/1.3 var(--sans); padding: 11px 12px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink) }
 .go { margin-top: 22px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap }
@@ -185,7 +186,7 @@ export function newApp(user, cfg) {
     <textarea id="code" spellcheck="false" placeholder="In Claude or ChatGPT, tap Copy on the thing it made. Then tap here and Paste.&#10;&#10;On a computer you can also drop the file it gave you onto this box."></textarea>
     <div class="bar"><span id="kind">Waiting for code</span><span><label>Choose a file<input type="file" id="file" multiple accept=".html,.htm,.jsx,.tsx,.js,.css,.json,.svg,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv"></label></span></div>
   </div>
-  <label class="shareopt" id="shareopt" hidden><input type="checkbox" id="sharesaved" checked> <span><b>Share what people save in it.</b> This page saves in each person’s own browser, so nobody else would see their entries. Leave this ticked and everyone with the link sees the same list, live.</span></label>
+  <label class="shareopt" id="shareopt" hidden><input type="checkbox" id="sharesaved" checked> <span><b>Share what people save in it.</b> This page saves in each person’s own browser, so nobody else would see their entries. Leave this ticked and everyone you share it with sees the same list, live.</span></label>
   <div class="field"><label class="sh-label" for="title">Name</label><input id="title" maxlength="80" placeholder="e.g. Team lunch poll" autocomplete="off"></div>
   <div class="go"><button class="sh-btn" id="publish">Put it online</button><span class="sh-mute" id="status"></span></div>
 </div>

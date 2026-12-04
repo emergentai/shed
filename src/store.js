@@ -70,6 +70,8 @@ export function openStore(file) {
   // Added in 0.6: Cloud Team. An app may belong to a team, whose members get team_role on it.
   if (!hasCol('apps', 'team_slug')) db.exec('ALTER TABLE apps ADD COLUMN team_slug TEXT REFERENCES teams(slug)');
   if (!hasCol('apps', 'team_role')) db.exec("ALTER TABLE apps ADD COLUMN team_role TEXT NOT NULL DEFAULT 'editor'");
+  // Where the last write to a record came from, when it wasn't the app's own page: 'ai' (the connector), 'agent' (local MCP) or 'cli'.
+  if (!hasCol('records', 'updated_via')) db.exec('ALTER TABLE records ADD COLUMN updated_via TEXT');
   // Before 0.6 the no-limits plan was stored as 'team'; that name now means Cloud Team, which comes from membership.
   db.exec("UPDATE users SET plan = 'unlimited' WHERE plan = 'team'");
   const q = (sql) => db.prepare(sql);
@@ -320,11 +322,11 @@ export function openStore(file) {
       const r = q('SELECT * FROM records WHERE app_slug = ? AND collection = ? AND id = ?').get(slug, collection, id);
       return r ? rowToRecord(r) : null;
     },
-    putRecord(slug, collection, id, data, by) {
+    putRecord(slug, collection, id, data, by, via = null) {
       const t = now();
-      q(`INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT DO UPDATE SET data = excluded.data, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
-        .run(slug, collection, id, JSON.stringify(data), by, by, t, t);
+      q(`INSERT INTO records (app_slug, collection, id, data, created_by, updated_by, created_at, updated_at, updated_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET data = excluded.data, updated_by = excluded.updated_by, updated_at = excluded.updated_at, updated_via = excluded.updated_via`)
+        .run(slug, collection, id, JSON.stringify(data), by, by, t, t, via);
       return store.getRecord(slug, collection, id);
     },
     deleteRecord(slug, collection, id) {
@@ -351,5 +353,5 @@ export function openStore(file) {
 export const signinAllows = (app, email) => !!app && app.signin_role !== 'none' && (!app.signin_domain || String(email).endsWith('@' + app.signin_domain));
 
 function rowToRecord(r) {
-  return { id: r.id, ...JSON.parse(r.data), _meta: { created_by: r.created_by, updated_by: r.updated_by, created_at: r.created_at, updated_at: r.updated_at } };
+  return { id: r.id, ...JSON.parse(r.data), _meta: { created_by: r.created_by, updated_by: r.updated_by, created_at: r.created_at, updated_at: r.updated_at, ...(r.updated_via ? { via: r.updated_via } : {}) } };
 }

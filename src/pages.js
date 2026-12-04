@@ -485,6 +485,7 @@ async function load() {
 }
 const RULE = { private: 'Private: each person sees only their own', anonymous: 'Anonymous: only you see these, without names', author: 'Shared: people change only their own' };
 let entryData = [];
+const VIA = { ai: 'via Claude or ChatGPT', agent: 'via an agent', cli: 'via the command line' };
 async function loadEntries() {
   const box = document.getElementById('entries'); if (!box) return;
   try { entryData = (await api('/api/apps/' + SLUG + '/entries')).collections; } catch (err) { box.innerHTML = '<p class="sh-mute">' + esc(err.message) + '</p>'; return; }
@@ -495,7 +496,7 @@ async function loadEntries() {
     const rows = c.records.slice().reverse();
     return '<div class="entries"><div class="row" style="justify-content:space-between"><b>' + esc(c.name) + '</b><span class="sh-mute" style="font-size:14px">' + c.count + (c.count === 1 ? ' entry' : ' entries') + (c.rule ? ' · ' + esc(RULE[c.rule] || c.rule) : '') +
       ' · <a href="#" data-csv="' + esc(c.name) + '">Download</a></span></div><div style="overflow-x:auto"><table class="sh-ledger" style="margin-top:8px;font-size:14px"><thead><tr>' + keys.map((k) => '<th>' + esc(k) + '</th>').join('') + '<th>By</th><th>When</th><th></th></tr></thead><tbody>' +
-      rows.slice(0, 50).map((r) => '<tr>' + keys.map((k) => '<td>' + (r[k] === undefined ? '' : show(r[k])) + '</td>').join('') + '<td class="sh-mono">' + esc(r._meta.created_by || (c.rule === 'anonymous' ? 'anonymous' : 'visitor')) + '</td><td>' + ago(r._meta.created_at) + '</td>' +
+      rows.slice(0, 50).map((r) => '<tr>' + keys.map((k) => '<td>' + (r[k] === undefined ? '' : show(r[k])) + '</td>').join('') + '<td class="sh-mono">' + esc(r._meta.created_by || (c.rule === 'anonymous' ? 'anonymous' : 'visitor')) + (r._meta.via ? '<br><span class="sh-mute" style="font-family:var(--sans);font-size:12px">' + esc(VIA[r._meta.via] || '') + '</span>' : '') + '</td><td>' + ago(r._meta.created_at) + '</td>' +
         '<td><button class="is-quiet is-small" data-entry="' + esc(r.id) + '" data-col="' + esc(c.name) + '">Remove</button></td></tr>').join('') + '</tbody></table></div>' +
       (rows.length > 50 ? '<p class="sh-mute" style="font-size:14px">Showing the newest 50. Download has them all.</p>' : '') + '</div>';
   }).join('');

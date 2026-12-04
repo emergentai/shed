@@ -72,6 +72,11 @@ export const RESERVED = new Set([
 ]);
 const NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+// Agents and the CLI add entries in batches of at most this many, in a request of at most ENTRIES_BODY_BYTES.
+const MAX_ENTRIES_PER_CALL = 500;
+const ENTRIES_BODY_BYTES = 8 * 1048576;
+// Where a write came from when it isn't the app's own page: the connector, a local agent (shed mcp), the CLI.
+const VIAS = ['ai', 'agent', 'cli'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MEMBER_ROLES = ['none', 'viewer', 'editor', 'owner'];
 const ACCESS_ROLES = ['none', 'viewer', 'editor'];
@@ -252,6 +257,53 @@ export function createShed(opts = {}) {
           : rule === 'private' ? store.listRecordsBy(app.slug, c.name, user.email, 5000) : [];
         return { ...c, rule, hidden: !owner && (rule === 'private' || rule === 'anonymous'), count: owner || !rule || rule === 'author' ? c.count : records.length, records: records.slice(-max) };
       });
+    },
+    // Agents and the CLI add entries for the person: fill an app from a list, or record what they're told.
+    // The same checks as the app's own page, plus one: nobody adds answers to an anonymous collection
+    // except the people answering, so an owner can't fill their own survey.
+    addEntries(user, app, collection, records, via) {
+      if (!NAME_RE.test(collection || '')) throw new HttpError(400, `A collection name is 1 to 64 letters, digits, _ or -, like "responses".`);
+      if (!Array.isArray(records) || !records.length) throw new HttpError(400, 'records is a list of one or more JSON objects.');
+      if (records.length > MAX_ENTRIES_PER_CALL) throw new HttpError(400, `That's ${records.length} entries. Send at most ${MAX_ENTRIES_PER_CALL} at a time.`);
+      const role = store.roleFor(app, user, cfg.orgDomain);
+      const { rule, needEdit, needAuthor } = recordRules(app, user, role, collection);
+      needEdit();
+      if (rule === 'anonymous') throw new HttpError(403, `"${collection}" in ${app.slug} collects anonymous answers, so only the people answering can add to it. Entries can still be removed.`);
+      const lim = limitsForApp(app);
+      // Check everything before writing anything, so a refused list writes nothing.
+      let fresh = 0;
+      records.forEach((r, i) => {
+        if (!r || typeof r !== 'object' || Array.isArray(r)) throw new HttpError(400, `Entry ${i + 1} isn't a JSON object.`);
+        if (JSON.stringify(r).length > cfg.maxRecordBytes) throw new HttpError(413, `Entry ${i + 1} is over ${Math.round(cfg.maxRecordBytes / 1024)} KB.`);
+        if (r.id !== undefined && !ID_RE.test(String(r.id))) throw new HttpError(400, `Entry ${i + 1}'s id "${r.id}" isn't valid: use 1 to 128 letters, digits, _ or -.`);
+        const cur = r.id !== undefined ? store.getRecord(app.slug, collection, String(r.id)) : null;
+        needAuthor(cur);
+        if (!cur) fresh++;
+      });
+      if (store.countRecords(app.slug) + fresh > lim.recordsPerApp) throw limitHit('records', user, app.slug, 413, `That would take ${app.slug} past its record limit (${lim.recordsPerApp.toLocaleString('en-US')}).`);
+      const bytes = records.reduce((n, r) => n + JSON.stringify(r).length, 0);
+      if (store.dataBytes(app.slug) + bytes > lim.dataBytesPerApp) throw limitHit('data', user, app.slug, 413, `That would take ${app.slug} past its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB).`);
+      const added = [], replaced = [];
+      for (const r of records) {
+        const { id, ...fields } = r;
+        const had = id !== undefined && store.getRecord(app.slug, collection, String(id));
+        const rec = id !== undefined ? writeRecord({ app, user, role, collection, method: 'PUT', id: String(id), body: fields, via })
+          : writeRecord({ app, user, role, collection, method: 'POST', body: fields, via });
+        (had ? replaced : added).push(rec.id);
+      }
+      tel.track('entries_added', { user, app: app.slug, meta: { count: records.length, via } });
+      return { collection, added, replaced };
+    },
+    // Change some fields of one entry and keep the rest.
+    updateEntry(user, app, collection, id, fields, via) {
+      if (!NAME_RE.test(collection || '')) throw new HttpError(400, `"${collection}" isn't a collection in ${app.slug}.`);
+      if (!ID_RE.test(String(id ?? ''))) throw new HttpError(400, 'id is the entry\'s id, as get_app_data shows it.');
+      const role = store.roleFor(app, user, cfg.orgDomain);
+      if (recordRules(app, user, role, collection).rule === 'anonymous') throw new HttpError(403, `"${collection}" in ${app.slug} collects anonymous answers, which can't be changed. They can be removed.`);
+      if (!store.getRecord(app.slug, collection, String(id))) throw new HttpError(404, `There's no entry "${id}" in "${collection}".`);
+      const rec = writeRecord({ app, user, role, collection, method: 'PATCH', id: String(id), body: fields, via });
+      tel.track('entries_added', { user, app: app.slug, meta: { count: 1, via, update: true } });
+      return rec;
     },
     // Owners take entries out: a mistaken sign-up, a duplicate, something rude.
     removeEntries(user, app, collection, ids) {
@@ -467,7 +519,7 @@ export function createShed(opts = {}) {
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
         // Keep the person on the form, with what they typed and what to do next.
-        return html(res, e.status, pages.login(next, { appName: appFor(next), email: form.get('email') || '', error: LOGIN_HELP[e.status] || e.message }));
+        return html(res, e.status, pages.login(next, { appName: appFor(next), email: form.get('email') || '', error: (e.status === 429 && e.message.includes('network') ? e.message : LOGIN_HELP[e.status]) || e.message }));
       }
     }
     // The six-digit code from the sign-in email, typed into the window that's waiting.
@@ -610,7 +662,7 @@ export function createShed(opts = {}) {
     // Invite-only servers: allowed people may publish; anyone an app was shared with may still sign in to open it.
     if (!mayUseServer(email, next)) throw new HttpError(403, 'This server is invite-only.');
     limit('login-email:' + email, 5, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
-    limit('login-ip:' + ip, 20, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
+    limit('login-ip:' + ip, 20, 10 * 60e3, 'A lot of people on this network asked for sign-in links just now. Wait a few minutes and try again.');
     const deviceCode = device ? store.createDevice(email) : null;
     const t = store.createLoginToken(email, deviceCode);
     const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(next)}`);
@@ -703,11 +755,17 @@ export function createShed(opts = {}) {
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return teamsApi(req, res, url, user);
 
     // An app's entries, for its settings page: read what people entered, and remove one.
-    const entries = p.match(/^\/api\/apps\/([^/]+)\/entries(?:\/([^/]+)\/([^/]+))?$/);
+    // Agents and the CLI also add entries (POST .../entries/<collection>) and change one (PATCH .../entries/<collection>/<id>).
+    const entries = p.match(/^\/api\/apps\/([^/]+)\/entries(?:\/([^/]+)(?:\/([^/]+))?)?$/);
     if (entries) {
       const app = ops.app(user, entries[1], { owner: m === 'DELETE' });
-      if (m === 'GET' && !entries[2]) return json(res, 200, { collections: ops.data(user, app, null, 1000) });
-      if (m === 'DELETE' && entries[2]) return json(res, 200, ops.removeEntries(user, app, decodeURIComponent(entries[2]), [decodeURIComponent(entries[3])]));
+      const [col, id] = [entries[2], entries[3]].map((x) => x === undefined ? x : decodeURIComponent(x));
+      const via = (b) => VIAS.includes(b?.via) ? b.via : 'cli';
+      if (m === 'GET' && !col) return json(res, 200, { collections: ops.data(user, app, null, 1000) });
+      if (m === 'GET' && col && !id) return json(res, 200, { collections: ops.data(user, app, col, 5000) });
+      if (m === 'DELETE' && id) return json(res, 200, ops.removeEntries(user, app, col, [id]));
+      if (m === 'POST' && col && !id) { const b = await readJson(req, ENTRIES_BODY_BYTES); return json(res, 200, ops.addEntries(user, app, col, b?.records, via(b))); }
+      if (m === 'PATCH' && id) { const b = await readJson(req, cfg.maxRecordBytes); return json(res, 200, ops.updateEntry(user, app, col, id, b?.fields, via(b))); }
       throw new HttpError(405, 'Method not allowed.');
     }
     const match = p.match(/^\/api\/apps\/([^/]+)(\/[a-z]+)?$/);
@@ -1151,19 +1209,8 @@ export function createShed(opts = {}) {
     const slug = app.slug;
     const m = req.method;
     const by = user?.email || null;
-    const lim = limitsForApp(app);
     const show = user ? (r) => r : redactRecord; // what this person may see of _meta
-    const needEdit = () => { if (rank(role) < rank('editor')) throw new HttpError(403, 'You can view this app but not change it.'); };
-    // "author" rule: editors add records; only whoever created one (or an owner) changes or deletes it.
-    const rule = app.rules ? JSON.parse(app.rules)[collection] : null;
-    const owner = role === 'owner';
-    // private: people only see what they added. anonymous: only owners see anything.
-    const mayRead = (rec) => owner || (rule === 'private' ? !!user && rec._meta.created_by === user.email : rule !== 'anonymous');
-    const needAuthor = (rec) => {
-      if (rule === 'anonymous' && !owner && rec) throw new HttpError(403, `In "${collection}", answers can't be changed once they're sent.`);
-      if ((rule !== 'author' && rule !== 'private') || !rec || owner) return;
-      if (!user || rec._meta.created_by !== user.email) throw new HttpError(403, `In "${collection}", only the person who added a record can change it.`);
-    };
+    const { rule, owner, mayRead, needEdit, needAuthor } = recordRules(app, user, role, collection);
 
     if (m === 'GET' && !id) {
       const n = Math.trunc(Number(url.searchParams.get('limit')) || 1000);
@@ -1184,29 +1231,60 @@ export function createShed(opts = {}) {
       return json(res, ok ? 200 : 404, ok ? { deleted: id } : { error: 'Not found.' });
     }
     const body = await readJson(req, cfg.maxRecordBytes);
+    const rec = writeRecord({ app, user, role, collection, method: m, id, body });
+    return json(res, m === 'POST' ? 201 : 200, show(rec));
+  }
+
+  // The rules for one collection, as they apply to one person. Every route into an app's data uses these:
+  // the app's own page (SDK), the connector, local agents and the CLI.
+  function recordRules(app, user, role, collection) {
+    // "author" rule: editors add records; only whoever created one (or an owner) changes or deletes it.
+    const rule = app.rules ? JSON.parse(app.rules)[collection] : null;
+    const owner = role === 'owner';
+    // private: people only see what they added. anonymous: only owners see anything.
+    const mayRead = (rec) => owner || (rule === 'private' ? !!user && rec._meta.created_by === user.email : rule !== 'anonymous');
+    const needEdit = () => { if (rank(role) < rank('editor')) throw new HttpError(403, 'You can view this app but not change it.'); };
+    const needAuthor = (rec) => {
+      if (rule === 'anonymous' && !owner && rec) throw new HttpError(403, `In "${collection}", answers can't be changed once they're sent.`);
+      if ((rule !== 'author' && rule !== 'private') || !rec || owner) return;
+      if (!user || rec._meta.created_by !== user.email) throw new HttpError(403, `In "${collection}", only the person who added a record can change it.`);
+    };
+    return { rule, owner, mayRead, needEdit, needAuthor };
+  }
+
+  // Writes one record: POST adds (with or without an id), PUT creates or replaces by id, PATCH changes some fields.
+  // via: where the write came from when it isn't the app's own page ('ai', 'agent' or 'cli').
+  function writeRecord({ app, user, role, collection, method, id, body, via = null }) {
+    const slug = app.slug;
+    const by = user?.email || null;
+    const lim = limitsForApp(app);
+    const { rule, needEdit, needAuthor } = recordRules(app, user, role, collection);
+    needEdit();
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'A record is a JSON object.');
     const { id: bodyId, _meta, ...fields } = body;
     let recId = id, merged = fields;
-    if (m === 'POST' && !id) {
+    if (method === 'POST' && !id) {
       if (rule && bodyId && store.getRecord(slug, collection, String(bodyId))) throw new HttpError(409, `A record with id "${bodyId}" already exists in "${collection}".`);
       if (store.countRecords(slug) >= lim.recordsPerApp) throw limitHit('records', user, slug, 413, `This app has reached its record limit (${lim.recordsPerApp.toLocaleString('en-US')}). Delete records it no longer needs.`);
       recId = bodyId && ID_RE.test(String(bodyId)) ? String(bodyId) : randomUUID();
-    } else if (m === 'PATCH' && id) {
+    } else if (method === 'PATCH' && id) {
       const cur = store.getRecord(slug, collection, id);
       if (!cur) throw new HttpError(404, 'Not found.');
       needAuthor(cur);
       const { id: _i, _meta: _m, ...old } = cur;
       merged = { ...old, ...fields };
-    } else if (m === 'PUT' && id) {
-      needAuthor(store.getRecord(slug, collection, id));
+    } else if (method === 'PUT' && id) {
+      const cur = store.getRecord(slug, collection, id);
+      needAuthor(cur);
+      if (!cur && store.countRecords(slug) >= lim.recordsPerApp) throw limitHit('records', user, slug, 413, `This app has reached its record limit (${lim.recordsPerApp.toLocaleString('en-US')}). Delete records it no longer needs.`);
     } else {
       throw new HttpError(405, 'Method not allowed.');
     }
     if (store.dataBytes(slug) + JSON.stringify(merged).length > lim.dataBytesPerApp) throw limitHit('data', user, slug, 413, `This app has reached its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB). Delete records it no longer needs.`);
     // Anonymous answers are stored without anyone's email.
-    const rec = store.putRecord(slug, collection, recId, merged, rule === 'anonymous' ? null : by);
+    const rec = store.putRecord(slug, collection, recId, merged, rule === 'anonymous' ? null : by, via);
     broadcast(slug, { op: 'put', collection, id: recId, record: rec, by: rule === 'anonymous' ? null : by, author: by }, rule);
-    return json(res, m === 'POST' ? 201 : 200, show(rec));
+    return rec;
   }
 
   // Each open stream holds a connection, so a visitor gets a few and the server a fixed number.
