@@ -152,9 +152,14 @@ test('people on a full plan, and teams, keep the name as asked', async () => {
 });
 
 test('publishing from a chat always makes a new suffixed app', async () => {
-  const cookie = F.web('chat@gmail.com');
-  const pub = () => F.req('POST', 'free.test', '/api/publish', { headers: { cookie, 'x-shed-csrf': '1' }, body: { title: 'Bake sale', html: '<p>x</p>' } });
-  const a = (await pub()).json().slug, b = (await pub()).json().slug;
+  // As the connector does it: an access token like the one Claude gets, then publish_app twice.
+  const t = F.shed.store.createSession(F.shed.store.ensureUser('chat@gmail.com').id, 'mcp', 'test-client', 3600e3);
+  let id = 0;
+  const pub = async () => {
+    const r = await F.req('POST', 'free.test', '/mcp', { headers: { authorization: `Bearer ${t}`, accept: 'application/json, text/event-stream' }, body: { jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name: 'publish_app', arguments: { title: 'Bake sale', html: '<p>x</p>' } } } });
+    return r.json().result.content[0].text.match(/https?:\/\/([a-z0-9-]+)\./)[1];
+  };
+  const a = await pub(), b = await pub();
   assert.match(a, /^bake-sale-[2-9a-hjkmnp-z]{4}$/);
   assert.match(b, /^bake-sale-[2-9a-hjkmnp-z]{4}$/);
   assert.notEqual(a, b);

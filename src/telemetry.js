@@ -23,8 +23,7 @@ export function routeOf(host, baseHost, method, pathname, appsHost = baseHost) {
     if (p === '/healthz') return 'health';
     if (p === '/mcp') return 'mcp';
     if (p.startsWith('/oauth/') || p.startsWith('/.well-known/')) return 'oauth';
-    if (p === '/connect' || p === '/new') return 'start';
-    if (p === '/api/publish') return 'api_deploy';
+    if (p === '/connect') return 'start';
     if (p.startsWith('/login') || p === '/logout' || p === '/auth/app' || p.startsWith('/api/auth/')) return 'auth';
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return 'api_teams';
     if (p.startsWith('/teams/')) return 'team_settings';

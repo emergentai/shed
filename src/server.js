@@ -23,7 +23,7 @@ import { adminPage } from './admin.js';
 import { HttpError } from './errors.js';
 import { createOAuth } from './oauth.js';
 import { createRemoteMcp } from './remote.js';
-import { STORAGE_JS, SHARED_STORAGE_JS, filesFromChat, slugFromTitle } from './wrap.js';
+import { STORAGE_JS, SHARED_STORAGE_JS } from './wrap.js';
 import { clientLabel } from './oauth.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -666,12 +666,9 @@ export function createShed(opts = {}) {
     if (p === '/mcp') return mcpEndpoint(req, res);
     if (await oauth(req, res, url, webUser)) return;
     if (p.startsWith('/api/')) return api(req, res, url, webUser);
-    // For people in Claude or ChatGPT: connect Shed, or paste what the chat made.
+    // For people in a chat: connect Shed to Claude. (/new was "paste it in", removed: old links land here.)
     if (p === '/connect' && req.method === 'GET') return html(res, 200, pages.connect(cfg, webUser, webUser ? connectionsFor(webUser) : []));
-    if (p === '/new' && req.method === 'GET') {
-      if (!webUser) return redirect(res, '/login?next=/new');
-      return html(res, 200, pages.newApp(webUser, cfg));
-    }
+    if (p === '/new' && req.method === 'GET') return redirect(res, '/connect');
     // Getting started: a page for people, and the same steps written for coding agents.
     if (p === '/start' && req.method === 'GET') return html(res, 200, pages.start(cfg, webUser));
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
@@ -783,16 +780,6 @@ export function createShed(opts = {}) {
       if (!store.disconnect(user.id, decodeSeg(conn[1]))) throw new HttpError(404, 'No such connection.');
       tel.track('ai_disconnect', { user });
       return json(res, 200, { ok: true });
-    }
-    // Publish from the browser: code pasted from a chat, or files dropped on the page. Always a new app.
-    if (p === '/api/publish' && m === 'POST') {
-      const body = await readJson(req, maxBodyFor(user));
-      const title = String(body.title || '').trim().slice(0, 80) || 'My app';
-      const files = filesFromChat({ html: body.html, react: body.react, files: body.files, title, shareSaved: !!body.share_saved_data });
-      const slug = body.app ? ops.app(user, body.app, { owner: true }).slug : ops.freeSlug(slugFromTitle(title), user);
-      const r = await deployFiles(user, slug, { name: title, files });
-      tel.track('web_publish', { user, app: slug, meta: { kind: body.react != null ? 'react' : 'html' } });
-      return json(res, 200, r);
     }
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return teamsApi(req, res, url, user);
 

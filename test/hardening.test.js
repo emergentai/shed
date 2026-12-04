@@ -184,13 +184,6 @@ test('Shed\'s admins may use a few reserved names for Shed\'s own apps; nobody e
   assert.equal((await plain.deploy(plain.cli('maker@acme.com'), 'status')).status, 400);
 });
 
-test('an app made from a chat with a reserved title gets another address', async () => {
-  const t = plain.cli('chat@acme.com');
-  const r = await plain.req('POST', plain.base, '/api/publish', { headers: { authorization: `Bearer ${t}` }, body: { title: 'Status', html: '<p>ok</p>' } });
-  assert.equal(r.status, 200, r.text);
-  assert.equal(r.json().slug, 'status-app');
-});
-
 test('an existing app whose name is now reserved keeps working and deploying for its owner', async () => {
   const owner = plain.shed.store.ensureUser('old@acme.com');
   plain.shed.store.createApp('status', 'Status board', owner.id); // made before "status" was reserved

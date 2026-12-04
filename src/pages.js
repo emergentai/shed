@@ -157,7 +157,7 @@ export const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 
 export { home } from './home.js';
 export { start, pricing } from './onboard.js';
-export { connect, newApp } from './connect.js';
+export { connect } from './connect.js';
 export { teamPage, teamHome } from './teams.js';
 import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
 import { DEFAULT_SERVER } from './client.js';
@@ -213,7 +213,7 @@ export function connectSignedIn(user, next) {
   return layout('Signed in', `
 <div class="narrow">
   <h1 class="h-msg">You're signed in.</h1>
-  <p class="lead">Go back to the Shed window that Claude or ChatGPT opened: it carries on by itself. You can close this tab.</p>
+  <p class="lead">Go back to the Shed window your chat app opened: it carries on by itself. You can close this tab.</p>
   <p class="sh-mute">No Shed window any more? <a href="${esc(next)}">Continue here</a>.</p>
 </div>`, user, { signingIn: true });
 }
@@ -319,13 +319,13 @@ function access(a) {
 // initial: { onboarding, apps } from the server, so the first paint is the finished page.
 export function dashboard(user, cfg, initial = null) {
   return layout('Your apps', `<style>${PROMPT_CSS}${OB_CSS}</style>
-<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div><div class="head-acts" style="display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-quiet is-small" href="/connect">Claude &amp; ChatGPT</a><a class="sh-btn is-small" href="/new">Paste it in</a></div></div>
+<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div><div class="head-acts" style="display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-small" href="/connect">Connect Claude</a></div></div>
 <div id="onboard" hidden>
   <div class="ob-head"><h2>Get your first app live</h2><span class="sh-label" id="ob-count"></span></div>
   <ol class="ob">
     <li class="is-done" data-step="signin"><b>Sign in</b><span>Done. You're ${esc(user.email)}.</span></li>
-    <li data-step="deployed"><b>Put something online</b><span><b>Made it in Claude or ChatGPT?</b> Connect Shed to your chat once, then say “put this on Shed”. Or paste the code in.</span>
-      <span class="ob-acts"><a class="sh-btn is-small" href="/connect">Connect Claude or ChatGPT</a><a class="sh-btn is-quiet is-small" href="/new">Paste it in</a><span class="sh-mute" data-connected hidden>✓ Your chat is connected: ask it to “put this on Shed”.</span></span>
+    <li data-step="deployed"><b>Put something online</b><span><b>Made it in Claude?</b> Connect Shed to Claude once, then say “put this on Shed”. Works on every Claude plan, including Free.</span>
+      <span class="ob-acts"><a class="sh-btn is-small" href="/connect">Connect Claude</a><span class="sh-mute" data-connected hidden>✓ Your chat is connected: ask it to “put this on Shed”.</span></span>
       <span style="margin-top:14px"><b>Using a coding agent?</b> Paste this into it, in the project you want online:</span>
       ${promptBox(agentPrompt(cfg))}
       <span class="sh-mute">Or in a terminal: <code>npx shedcloud deploy ./folder</code> (any folder with an <code>index.html</code>), or <code>npx shedcloud init my-app</code> for a working starter.</span></li>
@@ -336,8 +336,8 @@ export function dashboard(user, cfg, initial = null) {
 <div id="apps"><p class="sh-mute">Loading…</p></div>
 
 <section class="section split">
-  <div><h2>From Claude or ChatGPT</h2><p class="sh-mute" style="margin-top:10px">Connect Shed to your chat once, then say “put this on Shed”. It can share, update and read your apps for you, too.</p></div>
-  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><a class="sh-btn" href="/connect">Connect Claude or ChatGPT</a><a class="sh-btn is-quiet" href="/new">Paste it in</a></div>
+  <div><h2>From Claude</h2><p class="sh-mute" style="margin-top:10px">Connect Shed to Claude once, then say “put this on Shed”. It can share, change and read your apps for you, too. On ChatGPT Business, Enterprise or Edu? It works there as well.</p></div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><a class="sh-btn" href="/connect">Connect Claude</a></div>
 </section>
 <details class="section dev-box"${initial?.onboarding?.terminal ? ' open' : ''}><summary class="sh-label" style="cursor:pointer">For developers: deploy from a terminal</summary>
 <section class="split" style="margin-top:18px">
@@ -478,14 +478,14 @@ async function load() {
     section('General access', 'On top of the people above. Right now: <b>' + esc(access(a)) + '</b>.', general) +
     section('Entries', 'What people have entered in the app. Remove a duplicate or a mistake here, or download it all.', '<div id="entries"><p class="sh-mute">Loading…</p></div>') +
     section('Versions', 'Every publish is a new version. Restoring changes the code people see; data stays as it is.', versions +
-      '<p style="margin-top:14px"><a class="sh-btn is-quiet is-small" href="/new?app=' + encodeURIComponent(SLUG) + '">Paste a new version</a> <span class="sh-mute" style="font-size:14px">or ask Claude or ChatGPT to change it, if it’s <a href="/connect">connected</a>.</span></p>') +
+      '<p class="sh-mute" style="margin-top:14px;font-size:14px">To change it, ask Claude in a chat (<a href="/connect">connect Claude</a> first), or deploy again from a terminal.</p>') +
     (a.owner === ME ? section('Delete app', 'Removes the app, its ' + plural(a.versions.length, 'version') + ' and ' + plural(a.records, 'entry').replace('entrys', 'entries') + ' for good, and frees its name. There is no undo.',
       '<button class="is-quiet is-danger" data-delete>Delete ' + esc(a.name) + '…</button>', 'is-danger') : '');
   loadEntries();
 }
 const RULE = { private: 'Private: each person sees only their own', anonymous: 'Anonymous: only you see these, without names', author: 'Shared: people change only their own' };
 let entryData = [];
-const VIA = { ai: 'via Claude or ChatGPT', agent: 'via an agent', cli: 'via the command line' };
+const VIA = { ai: 'via a chat app', agent: 'via an agent', cli: 'via the command line' };
 async function loadEntries() {
   const box = document.getElementById('entries'); if (!box) return;
   try { entryData = (await api('/api/apps/' + SLUG + '/entries')).collections; } catch (err) { box.innerHTML = '<p class="sh-mute">' + esc(err.message) + '</p>'; return; }

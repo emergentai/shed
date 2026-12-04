@@ -265,27 +265,28 @@ test('disconnecting from /connect stops the connector at once', async () => {
   assert.equal(refresh.json.error, 'invalid_grant');
 });
 
-test('paste it in: publish from the browser, then share', async () => {
+test('paste it in is gone: old links go to the connector page, and its API is closed', async () => {
   const cookie = webCookie('pat@gmail.com');
-  assert.equal((await req('GET', '/new')).status, 302);
-  assert.match((await req('GET', '/new', { headers: { cookie } })).text, /Put what the chat made online/);
-  const r = await req('POST', '/api/publish', { body: { title: 'Pat’s Quiz!', html: '<h1>Quiz</h1>' }, headers: { cookie, 'x-shed-csrf': '1' } });
-  assert.equal(r.status, 200, r.text);
-  assert.equal(r.json.slug, 'pat-s-quiz');
-  // No CSRF header, no publish.
-  assert.equal((await req('POST', '/api/publish', { body: { title: 'x', html: '<p>x</p>' }, headers: { cookie } })).status, 401);
-  // Free plan limits apply the same way.
-  for (const n of ['b', 'c']) await req('POST', '/api/publish', { body: { title: n, html: '<p>x</p>' }, headers: { cookie, 'x-shed-csrf': '1' } });
-  const over = await req('POST', '/api/publish', { body: { title: 'd', html: '<p>x</p>' }, headers: { cookie, 'x-shed-csrf': '1' } });
-  assert.equal(over.status, 402);
+  const r = await req('GET', '/new', { headers: { cookie } });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.location, '/connect');
+  assert.equal((await req('POST', '/api/publish', { body: { title: 'x', html: '<p>x</p>' }, headers: { cookie, 'x-shed-csrf': '1' } })).status, 404);
+  for (const page of ['/', '/connect', '/start']) assert.doesNotMatch((await req('GET', page, { headers: { cookie } })).text, /href="\/new/, page);
+});
+
+test('a chat app with a reserved title gets another address', async () => {
+  const { access_token: t } = await connect('quiz@gmail.com');
+  const pub = await tool(t, 'publish_app', { title: 'Status', html: '<p>ok</p>' });
+  assert.equal(pub.isError, false, pub.text);
+  assert.match(pub.text, /status-app/);
 });
 
 test('onboarding pages point people in chats at the connector', async () => {
   assert.match((await req('GET', '/connect')).text, /http:\/\/shed\.test\/mcp/);
-  assert.match((await req('GET', '/')).text, /Made something in Claude or ChatGPT\?/);
-  assert.match((await req('GET', '/start')).text, /Connect Claude or ChatGPT/);
+  assert.match((await req('GET', '/')).text, /Made something in Claude\?/);
+  assert.match((await req('GET', '/start')).text, /Connect Claude</);
   const dash = await req('GET', '/', { headers: { cookie: webCookie('new@acme.com') } });
-  assert.match(dash.text, /Connect Claude or ChatGPT/);
+  assert.match(dash.text, /Connect Claude</);
   assert.match((await req('GET', '/docs/ai-apps')).text, /Add custom connector/);
   assert.equal((await req('GET', '/_shed/storage.js', { host: 'any.shed.test' })).status, 200);
 });
