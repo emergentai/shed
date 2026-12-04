@@ -246,7 +246,7 @@ export function createRemoteMcp({ ops, origin, tel }) {
     switch (method) {
       case 'initialize': {
         const v = PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0];
-        return ok({ protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'shed', title: 'Shed', version: '0.7.0', websiteUrl: origin }, instructions: instructions(origin) });
+        return ok({ protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'shed', title: 'Shed', version: '0.8.0', websiteUrl: origin }, instructions: instructions(origin) });
       }
       case 'ping': return ok({});
       case 'tools/list': return ok({ tools: TOOLS });
