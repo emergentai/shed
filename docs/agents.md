@@ -5,7 +5,7 @@ description: Add Shed to Claude Code, Cursor or any MCP client, and the agent th
 
 ## The fastest way: one sentence
 
-You don't need to set anything up. Paste this into any agent that can run terminal commands, in the project you want online:
+You don't need to set anything up. Say this to any agent that can run terminal commands, in the project you want online:
 
 ```text
 Put this on Shed so I can share it. Follow https://shedcloud.dev/start.md

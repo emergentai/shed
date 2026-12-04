@@ -1,13 +1,13 @@
 // The getting-started page (/start) and pricing (/pricing). Most people arrive with a coding
-// agent open, so the first thing /start offers is one sentence to paste into it.
+// agent open, so the first thing /start offers is one sentence to say to it.
 import { esc, layout, cmd, server, REPO } from './pages.js';
 import { PLANS, FREE_DEFAULTS, TEAM_DEFAULTS } from './plans.js';
 
-/** The one sentence people paste into their agent. */
+/** The one sentence people say to their agent. */
 export const agentPrompt = (cfg) => `Put this on Shed so I can share it. Follow ${server(cfg)}/start.md`;
 
 /** A block of text to copy, styled as a prompt rather than a terminal. */
-export function promptBox(text, label = 'Paste into your agent') {
+export function promptBox(text, label = 'Say this to your agent') {
   return `<div class="prompt" data-text="${esc(text)}"><span class="sh-label">${esc(label)}</span><p>${esc(text)}</p><button class="sh-copy" data-copy>Copy</button></div>`;
 }
 
@@ -51,7 +51,7 @@ export function start(cfg, user) {
 <div class="paths">
   <div class="path">
     <span class="sh-label">With your coding agent · recommended</span>
-    <h2>Paste one sentence.</h2>
+    <h2>Say one sentence.</h2>
     ${promptBox(agentPrompt(cfg))}
     <p class="agents">Works in Claude Code, Cursor, Codex, Windsurf, Copilot, Cline and any agent that can run a terminal command. Open it in the project you want to ship, or ask it to build something first.</p>
     <ol class="flow" aria-label="What happens next">
@@ -93,7 +93,7 @@ export function start(cfg, user) {
 </div>`;
   return layout('Get started', body, user, {
     head: `<style>${CSS}</style>`,
-    description: 'Put what you built online in two minutes: paste one sentence into your coding agent, click one email, get a link you can share. Free.',
+    description: 'Put what you built online in two minutes: say one sentence to your coding agent, click one email, get a link you can share. Free.',
     nav: nav(),
   });
 }
@@ -141,7 +141,7 @@ export function pricing(cfg, user) {
   <div><h3>Who counts against my limits?</h3><p>Only apps you create. People you share with, as viewers or editors, don't count and need no account of their own beyond an email.</p></div>
   <div><h3>What happens at a free limit?</h3><p>Nothing breaks. An app past the limit, or an oversized deploy, is refused with a message saying why; your live apps and their data keep working.</p></div>
   <div><h3>Do I need a card for Cloud Free?</h3><p>No. Sign in with your email and deploy. There's no trial clock.</p></div>
-  <div><h3>Can my agent sign me up?</h3><p>Yes. Paste <a href="/start">one sentence</a> into it. It asks for your email; you click one link.</p></div>
+  <div><h3>Can my agent sign me up?</h3><p>Yes. Say <a href="/start">one sentence</a> to it. It asks for your email; you click one link.</p></div>
   <div><h3>Is my data private?</h3><p>An app opens only for the people you add until you choose otherwise. Each app has its own origin, so no app can read another's data. See <a href="/docs/security">Security</a>.</p></div>
   <div><h3>How do we get Cloud Team?</h3><p><a href="${esc(cfg.contact)}">Reach out to EmergentAI</a>. We switch it on for your organization and make you its admin; you add your people. It's $25 a month per team, flat, for up to ${t.members} members, billed by invoice. Need more members? Ask.</p></div>
   <div><h3>Do team apps use up my free apps?</h3><p>No. A team's ${t.apps} apps are its own; your Cloud Free apps stay yours. Move an app between them any time.</p></div>

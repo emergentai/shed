@@ -10,7 +10,7 @@ Most of what people make with AI never leaves the chat: the sign-up sheet, the t
 Works on every Claude plan, Free included (Free allows one custom connector), on the web, desktop and phone apps.
 
 1. Open [Claude's connector settings](https://claude.ai/customize/connectors): **Customize → Connectors**.
-2. Click **+ Add**, then **Add custom connector**. Name it **Shed** and paste this address:
+2. Click **+ Add**, then **Add custom connector**. Name it **Shed** and add this address:
 
 ```text
 https://shedcloud.dev/mcp
@@ -34,7 +34,7 @@ ChatGPT lets only **Business, Enterprise and Edu** workspaces add apps that can 
 
 ## Other AI apps
 
-Anything that can add a remote MCP server works the same way: paste `https://shedcloud.dev/mcp`, sign in, click **Allow**. Coding agents in a terminal have their own setup in [Use it from your agent](agents.md).
+Anything that can add a remote MCP server works the same way: add `https://shedcloud.dev/mcp`, sign in, click **Allow**. Coding agents in a terminal have their own setup in [Use it from your agent](agents.md).
 
 ## What to say
 

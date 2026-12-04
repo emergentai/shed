@@ -54,7 +54,7 @@ export function connect(cfg, user, connections = []) {
   const claude = `<p class="plan-note" style="margin:18px 0 4px"><b>On a phone?</b> Do this part once on a computer, or at claude.ai in your phone’s browser. After that, Shed works in the Claude phone app too.</p>
   <ol class="howto">
     <li><span>Open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Claude’s connector settings</a>: <b class="ui">Customize</b> → <b class="ui">Connectors</b>.</span></li>
-    <li><span>Click <b class="ui">+ Add</b>, then <b class="ui">Add custom connector</b>. Name it <b>Shed</b> and paste this address:</span>${addressBox(cfg)}</li>
+    <li><span>Click <b class="ui">+ Add</b>, then <b class="ui">Add custom connector</b>. Name it <b>Shed</b> and add this address:</span>${addressBox(cfg)}</li>
     <li><span>Click <b class="ui">Add</b>, then <b class="ui">Connect</b>. A Shed window opens: sign in with your email${google ? ' or Google' : ''}, and click <b class="ui">Allow</b>.</span></li>
     <li><span>That’s it. In any chat, say <b>“Put this on Shed.”</b> If Claude doesn’t reach for it, switch Shed on under <b class="ui">+</b> → <b class="ui">Connectors</b>.</span></li>
   </ol>
@@ -63,13 +63,13 @@ export function connect(cfg, user, connections = []) {
   <p class="plan-note" style="margin:14px 0 4px"><b>ChatGPT Business, Enterprise or Edu:</b></p>
   <ol class="howto">
     <li><span>In ChatGPT on the web, open <b class="ui">Settings</b> → <b class="ui">Apps</b> (on some accounts it’s called <b>Plugins</b> or <b>Connectors</b>). If you don’t see a way to add one, turn on <b class="ui">Advanced settings</b> → <b class="ui">Developer mode</b>.</span></li>
-    <li><span>Choose <b class="ui">Create</b> or <b class="ui">Add custom MCP server</b>. Name it <b>Shed</b>, paste this address as the <b>Server URL</b>, and pick <b class="ui">OAuth</b> for authentication:</span>${addressBox(cfg)}</li>
+    <li><span>Choose <b class="ui">Create</b> or <b class="ui">Add custom MCP server</b>. Name it <b>Shed</b>, use this address as the <b>Server URL</b>, and pick <b class="ui">OAuth</b> for authentication:</span>${addressBox(cfg)}</li>
     <li><span>Tick <b class="ui">I understand</b>, click <b class="ui">Create</b>, then sign in to Shed in the window that opens and click <b class="ui">Allow</b>.</span></li>
     <li><span>In a new chat, type <b>@Shed</b> (or pick it under <b class="ui">+</b>) and say <b>“Put this on Shed.”</b> ChatGPT asks you to confirm before it publishes or shares.</span></li>
   </ol>
   <p class="plan-note">In a Business, Enterprise or Edu workspace, an admin may need to allow custom apps first.</p>`;
   const other = `<ol class="howto">
-    <li><span>Any AI app that can add a <b>remote MCP server</b> or <b>custom connector</b> works: Claude Desktop, Cursor, VS Code, Le Chat, Goose and others. Paste this address:</span>${addressBox(cfg)}</li>
+    <li><span>Any AI app that can add a <b>remote MCP server</b> or <b>custom connector</b> works: Claude Desktop, Cursor, VS Code, Le Chat, Goose and others. Add this address:</span>${addressBox(cfg)}</li>
     <li><span>When it asks you to sign in, use your email${google ? ' or Google' : ''}, and click <b class="ui">Allow</b>.</span></li>
     <li><span>Coding in a terminal instead? <a href="/start">Get started</a> has the one-line setup for coding agents.</span></li>
   </ol>`;
