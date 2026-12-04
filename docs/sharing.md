@@ -90,7 +90,7 @@ You can make anyone an owner, but an owner can deploy new code, change sharing a
 
 ```sh
 $ npx shedcloud info standup
-standup (standup)  https://standup.shed.example.com/
+standup (standup)  https://standup.shedcloud.app/
   owner: ana@example.com   your role: owner   records: 42
   access: your org can view, plus people you add
   member: sam@example.com (viewer)

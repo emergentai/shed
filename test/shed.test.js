@@ -407,7 +407,7 @@ test('the docs renderer escapes HTML and keeps links between docs on the site', 
   assert.match(html, /<a href="\/docs\/cli#sharing">the CLI<\/a>/);
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
   assert.match(html, /<code>a&lt;b<\/code>/);
-  assert.match(html, /<td><code>x\|y<\/code><\/td><td><b>z<\/b><\/td>/);
+  assert.match(html, /<td data-label="A"><code>x\|y<\/code><\/td><td data-label="B"><b>z<\/b><\/td>/);
 });
 
 test('the docs renderer handles code blocks, tabs, callouts and front matter', async () => {

@@ -85,7 +85,7 @@ Dotfiles, `node_modules` and version-control folders are skipped. See [Deploys a
 ```sh
 $ shed deploy my-app
 Deployed my-app v1 (1 file)
-  https://my-app.shed.example.com/
+  https://my-app.shedcloud.app/
   Access: people you add
   Share it: npx shedcloud share my-app --add teammate@example.com
 ```
@@ -96,8 +96,8 @@ The apps you can open: name, live version, your role and address.
 
 ```sh
 $ shed ls
-my-app                   v1    owner   https://my-app.shed.example.com/
-standup                  v7    editor  https://standup.shed.example.com/
+my-app                   v1    owner   https://my-app.shedcloud.app/
+standup                  v7    editor  https://standup.shedcloud.app/
 ```
 
 ### `shed info <app>`
@@ -106,7 +106,7 @@ An app's owner, your role, record count, who has access and every version. Anyon
 
 ```sh
 $ shed info my-app
-my-app (my-app)  https://my-app.shed.example.com/
+my-app (my-app)  https://my-app.shedcloud.app/
   owner: you@example.com   your role: owner   records: 12
   access: people you add, your org can view
   member: sam@example.com (viewer)

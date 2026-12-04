@@ -51,7 +51,7 @@ Deploy it now, so you can watch each step work:
 ```sh
 $ npx shedcloud deploy ideas
 Deployed ideas v1 (1 file)
-  https://ideas.shed.example.com/
+  https://ideas.shedcloud.app/
 ```
 
 ## Find out who's here
@@ -166,7 +166,7 @@ if (del) await ideas.remove(del.dataset.delete);
 ```
 
 :::note
-This is a rule in your page, not on the server. Shed checks roles, not authorship: any editor *could* delete any record through the SDK. For a team tool that's usually right. See [Security](security.md#what-shed-doesnt-do).
+This is a rule in your page, not on the server: any editor *could* still delete any record through the SDK. For a team tool that's usually right. To have the server enforce it, give the collection the `author` rule: see [Only authors change their records](sdk.md#only-authors-change-their-records).
 :::
 
 ## Share it with your team
