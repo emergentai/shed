@@ -129,8 +129,8 @@ Each app runs on its own subdomain, so no app can read another's cookies, sessio
 Don't want to run it? **Shed Cloud** is the hosted distribution at [shedcloud.dev](https://shedcloud.dev). Same code, same CLI, and the CLI uses it by default.
 
 - **Cloud Free**, $0 and open to everyone: 3 apps, unlimited viewers and editors, 5 MB deploys, 10 MB of data per app. [Get started](https://shedcloud.dev/start).
-- **Cloud Team**, $25 a month per team (flat, up to 10 members) and switched on per organization: 20 apps per team, a team address (`your-team.shedcloud.dev`) listing every team app, everyone on the team can open them, sign in with Google. [Reach out to EmergentAI](https://emergentai.ca) to get one. See [Teams](docs/teams.md).
-- Need more than that? [Talk to EmergentAI](https://emergentai.ca), or self-host.
+- **Cloud Team**, $25 a month per team (flat, up to 10 members) and switched on per organization: 20 apps per team, a team address (`your-team.shedcloud.dev`) listing every team app, everyone on the team can open them, sign in with Google. [Reach out to EmergentAI](mailto:emergentaisolutions@gmail.com) to get one. See [Teams](docs/teams.md).
+- Need more than that? [Talk to EmergentAI](mailto:emergentaisolutions@gmail.com), or self-host.
 
 ## What's next
 

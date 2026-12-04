@@ -87,7 +87,7 @@ test('team plan spec: defaults are 20 apps, and typos are refused', () => {
 test('only a Shed admin can switch a team on; everyone else is pointed at EmergentAI', async () => {
   const r = await req('POST', base, '/api/teams', { headers: auth(lead), body: { slug: 'acme', name: 'Acme' } });
   assert.equal(r.status, 403);
-  assert.match(r.json().error, /reach out: https:\/\/emergentai\.ca/);
+  assert.match(r.json().error, /reach out: emergentaisolutions@gmail\.com/);
   assert.equal(shed.store.team('acme'), undefined);
 });
 

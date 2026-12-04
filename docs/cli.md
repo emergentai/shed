@@ -187,7 +187,7 @@ $ shed rm my-app --yes
 
 ## Teams
 
-[Cloud Team](teams.md) commands. Your teams are switched on by Shed; [reach out](https://emergentai.ca) for one.
+[Cloud Team](teams.md) commands. Your teams are switched on by Shed; [reach out](mailto:emergentaisolutions@gmail.com) for one.
 
 | Command | Does |
 |---|---|

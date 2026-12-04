@@ -32,7 +32,7 @@ Using a Shed
   shed rollback <app> <version>         e.g. shed rollback my-app v2 (data is kept)
   shed rm <app> --yes
 
-Cloud Team (switched on for your organization by Shed; ask at https://emergentai.ca)
+Cloud Team (switched on for your organization by Shed; email emergentaisolutions@gmail.com)
   shed team ls                          your teams, their apps and limits
   shed team info <team>                 members and apps
   shed team add <team> email[:admin] [--invite]   add people (admins only); --invite emails them a sign-in link
@@ -298,7 +298,7 @@ async function team([sub, ...rest], args) {
   switch (sub) {
     case 'ls': case undefined: {
       const { teams } = await request('GET', '/api/teams');
-      if (!teams.length) return console.log('You\'re not on a team. Cloud Team ($25/month per team) is switched on per organization: reach out at https://emergentai.ca');
+      if (!teams.length) return console.log('You\'re not on a team. Cloud Team ($25/month per team) is switched on per organization: email emergentaisolutions@gmail.com');
       for (const t of teams) show(t);
       return;
     }

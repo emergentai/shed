@@ -158,7 +158,8 @@ export function createShed(opts = {}) {
     // "Continue with Google" (Better Auth): { clientId, clientSecret }. Off when unset.
     google: opts.google?.clientId && opts.google?.clientSecret ? opts.google : null,
     admins: opts.adminEmails || null, // optional (email) => boolean: may delete any app, to take down abuse
-    contact: opts.contact || 'https://emergentai.ca',
+    // Where "Reach out to EmergentAI" goes: an email by default, so people write to us rather than land on a website.
+    contact: opts.contact || 'mailto:emergentaisolutions@gmail.com',
     // Where abuse reports can also go by email (shown on /abuse). The report form works without it.
     abuseEmail: opts.abuseEmail || null,
     // Telemetry: JSON log lines, and where alerts go (admin inboxes and/or a Slack or Discord webhook).
@@ -487,6 +488,8 @@ export function createShed(opts = {}) {
       usage: { apps: t.apps, members: t.members },
       limits: { apps: fin(l.apps), members: fin(l.members), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions } };
   }
+  // The contact as people read it in a message: the address, not the mailto: link.
+  const reachOut = cfg.contact.replace(/^mailto:/i, '');
   const isAdmin = (user) => !!(user && cfg.admins?.(user.email));
   // Free apps stop growing when the disk is nearly full; everything already there keeps working.
   function freeDiskGuard(lim, user, slug) {
@@ -1050,7 +1053,7 @@ export function createShed(opts = {}) {
       return json(res, 200, { teams: store.teamsFor(user.email).map(teamSummary), ...(isAdmin(user) ? { all: store.allTeams().map(teamSummary) } : {}) });
     }
     if (!slug && m === 'POST') {
-      if (!isAdmin(user)) throw new HttpError(403, `Cloud Team is switched on by Shed for each organization. To get it, reach out: ${cfg.contact}`);
+      if (!isAdmin(user)) throw new HttpError(403, `Cloud Team is switched on by Shed for each organization. To get it, reach out: ${reachOut}`);
       const body = await readJson(req);
       const tslug = String(body.slug || '').trim().toLowerCase();
       checkTeamSlug(tslug);
@@ -1072,7 +1075,7 @@ export function createShed(opts = {}) {
     }
     if (action === '' && m === 'DELETE') {
       const { team } = teamFor(slug, user);
-      if (!isAdmin(user)) throw new HttpError(403, `Only Shed can switch a team off. Reach out: ${cfg.contact}`);
+      if (!isAdmin(user)) throw new HttpError(403, `Only Shed can switch a team off. Reach out: ${reachOut}`);
       const n = store.teamAppCount(slug);
       if (n) throw new HttpError(409, `${team.name} still has ${n} app${n === 1 ? '' : 's'}. Delete them, or move them out with: npx shedcloud team move <app> --personal`);
       store.deleteTeam(slug);
@@ -1092,7 +1095,7 @@ export function createShed(opts = {}) {
       store.tx(() => {
         for (const c of changes) store.setTeamMember(slug, c.email, c.role);
         const n = store.teamMembers(slug).length;
-        if (n > lim.members) throw limitHit('team_members', user, null, 402, `${team.name} can have ${lim.members} members on Cloud Team, and this would make ${n}. Need more? ${cfg.contact}`);
+        if (n > lim.members) throw limitHit('team_members', user, null, 402, `${team.name} can have ${lim.members} members on Cloud Team, and this would make ${n}. Need more? ${reachOut}`);
         if (!store.teamAdmins(slug)) throw new HttpError(400, `${team.name} needs at least one admin. Make someone else an admin first.`);
       });
       tel.track('team_members', { user, meta: { team: slug, added: changes.filter((c) => c.role !== 'none').length, removed: changes.filter((c) => c.role === 'none').length } });
@@ -1136,7 +1139,7 @@ export function createShed(opts = {}) {
       const { team } = teamFor(to, user);
       const lim = teamLimits();
       const have = store.teamAppCount(to);
-      if (have >= lim.apps) throw limitHit('team_apps', user, app.slug, 402, `${team.name} has ${have} of ${lim.apps} apps on Cloud Team. Delete one it no longer needs, or ask for more: ${cfg.contact}`);
+      if (have >= lim.apps) throw limitHit('team_apps', user, app.slug, 402, `${team.name} has ${have} of ${lim.apps} apps on Cloud Team. Delete one it no longer needs, or ask for more: ${reachOut}`);
       checkFits(app, lim);
     } else {
       const owner = store.userById(app.owner_id);
@@ -1194,7 +1197,7 @@ export function createShed(opts = {}) {
     const lim = app ? limitsForApp(app) : team ? teamLimits() : limitsFor(user);
     if (!app && team) {
       const have = store.teamAppCount(team.slug);
-      if (have >= lim.apps) throw limitHit('team_apps', user, slug, 402, `${team.name} has ${have} of ${lim.apps} apps on Cloud Team. Deploy a new version of one of them, or delete one it no longer needs. Need more? ${cfg.contact}`);
+      if (have >= lim.apps) throw limitHit('team_apps', user, slug, 402, `${team.name} has ${have} of ${lim.apps} apps on Cloud Team. Deploy a new version of one of them, or delete one it no longer needs. Need more? ${reachOut}`);
     } else if (!app) {
       const have = store.appsOwnedBy(user.id);
       if (have >= lim.apps) {
