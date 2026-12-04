@@ -134,7 +134,7 @@ ${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${
 </div></header>
 <main id="main" class="sh-frame page${opts.wide ? ' is-wide' : ''}">${body}</main>${opts.after || ''}
 <footer class="sh-foot"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
-<span class="sh-label"><a href="${esc((opts.home || '').replace(/\/$/, ''))}/feedback" data-feedback>Send feedback</a> · Shed 0.7 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
+<span class="sh-label"><a href="${esc((opts.home || '').replace(/\/$/, ''))}/feedback" data-feedback>Send feedback</a> · <a href="${esc((opts.home || '').replace(/\/$/, ''))}/abuse">Report abuse</a> · Shed 0.7 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
 <script>
 ${THEME_JS}
 // Feedback links say which page they came from, so a report about "this" has context.
@@ -573,7 +573,7 @@ export const FEEDBACK_KINDS = {
   other: ['Anything else', 'A question, a note, or what you like.'],
   abuse: ['Report an app', 'Phishing, malware, spam, or something illegal or harmful on a Shed app.'],
 };
-export function feedbackPage(user, { kind = 'idea', message = '', email = '', page = '', error = '', contact = '' } = {}) {
+export function feedbackPage(user, { kind = 'idea', message = '', email = '', page = '', error = '', contact = '', abuseEmail = '' } = {}) {
   if (!FEEDBACK_KINDS[kind]) kind = 'idea';
   const abuse = kind === 'abuse';
   return layout(abuse ? 'Report an app' : 'Feedback', `
@@ -581,7 +581,7 @@ export function feedbackPage(user, { kind = 'idea', message = '', email = '', pa
   <span class="sh-label">${abuse ? 'Report an app' : 'Feedback'}</span>
   <h1 class="h-msg" style="margin-top:12px">${abuse ? 'Tell us what\'s wrong with this app.' : 'Tell us what Shed should do next.'}</h1>
   <p class="lead">${abuse
-    ? `Apps on Shed are made by the people who publish them, not by Shed. If one is phishing, spreading malware, spamming or breaking the law, tell us and we'll look at it and take it down if it breaks the rules.${page ? ` You're reporting <b class="sh-mono">${esc(page)}</b>.` : ' Include the app\'s address.'}`
+    ? `Apps on Shed are made by the people who publish them, not by Shed. If one is phishing, spreading malware, spamming or breaking the law, tell us and we'll look at it and take it down if it breaks the rules.${page ? ` You're reporting <b class="sh-mono">${esc(page)}</b>.` : ' Include the app\'s address.'}${abuseEmail ? ` You can also email <a href="mailto:${esc(abuseEmail)}">${esc(abuseEmail)}</a>.` : ''}`
     : `Ask for a feature, report something that broke, or just say what you think. Every message is read by the people building Shed${user ? ', and we reply to your email when there\'s news' : ''}.`}</p>
   <form method="post" action="/feedback" class="stack" style="margin-top:30px">
     ${error ? `<p class="form-error" id="fb-error" role="alert">${esc(error)}</p>` : ''}

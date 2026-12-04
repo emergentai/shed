@@ -140,6 +140,8 @@ export function createShed(opts = {}) {
     google: opts.google?.clientId && opts.google?.clientSecret ? opts.google : null,
     admins: opts.adminEmails || null, // optional (email) => boolean: may delete any app, to take down abuse
     contact: opts.contact || 'https://emergentai.ca',
+    // Where abuse reports can also go by email (shown on /abuse). The report form works without it.
+    abuseEmail: opts.abuseEmail || null,
     // Telemetry: JSON log lines, and where alerts go (admin inboxes and/or a Slack or Discord webhook).
     logLine: opts.logLine || opts.log || ((line) => console.log(line)),
     alertEmails: opts.alertEmails || [],
@@ -549,12 +551,13 @@ export function createShed(opts = {}) {
       return html(res, 200, adminPage(tel.usage({ days: 14 }), webUser, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() }));
     }
     // Feedback: anyone may send it, signed in or not. A plain form, so it works without JavaScript.
-    if (p === '/feedback' && req.method === 'GET') {
-      const kind = url.searchParams.get('kind') || 'idea';
+    // /abuse: the address to give anyone who needs to report an app (a stable link for abuse desks and lists).
+    if ((p === '/feedback' || p === '/abuse') && req.method === 'GET') {
+      const kind = p === '/abuse' ? 'abuse' : url.searchParams.get('kind') || 'idea';
       // "Report it" links on Shed's pages about an app name the app, so the report says which one.
       const reported = kind === 'abuse' && SLUG_RE.test(url.searchParams.get('app') || '') ? url.searchParams.get('app') : '';
       const page = reported ? appUrl(reported) : url.searchParams.get('from') ? safeNext(url.searchParams.get('from')) : '';
-      return html(res, 200, pages.feedbackPage(webUser, { kind, page, contact: cfg.contact }));
+      return html(res, 200, pages.feedbackPage(webUser, { kind, page, contact: cfg.contact, abuseEmail: cfg.abuseEmail }));
     }
     if (p === '/feedback' && req.method === 'POST') {
       const form = new URLSearchParams((await readBody(req, 24 * 1024)).toString());
@@ -565,7 +568,7 @@ export function createShed(opts = {}) {
         return html(res, 200, pages.feedbackSent(webUser, fields.kind));
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
-        return html(res, e.status, pages.feedbackPage(webUser, { ...fields, error: e.message, contact: cfg.contact }));
+        return html(res, e.status, pages.feedbackPage(webUser, { ...fields, error: e.message, contact: cfg.contact, abuseEmail: cfg.abuseEmail }));
       }
     }
     if (p === '/mcp') return mcpEndpoint(req, res);
