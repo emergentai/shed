@@ -59,7 +59,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 3000) => { for (const end = Date.now() + ms; Date.now() < end && !fn();) await sleep(20); return fn(); };
 
 test('favicon: every page links it, and the platform and app hosts serve it', async () => {
-  const home = await req('GET', base, '/');
+  const home = await req('GET', base, '/login');
   assert.match(home.text, /<link rel="icon" href="\/_shed\/favicon.svg" type="image\/svg\+xml">/);
   assert.match(home.text, /rel="apple-touch-icon"/);
   for (const [p, type] of [['/favicon.ico', 'image/x-icon'], ['/favicon.svg', 'image/svg+xml'], ['/apple-touch-icon.png', 'image/png'], ['/_shed/favicon.svg', 'image/svg+xml']]) {
@@ -89,7 +89,7 @@ test('feedback: anyone can send it from the web form, and it reaches the admins'
   assert.equal(page.status, 200);
   assert.match(page.text, /value="problem" checked/);
   assert.match(page.text, /name="page" value="\/pricing"/);
-  assert.match((await req('GET', base, '/')).text, /href="\/feedback" data-feedback>Send feedback/);
+  assert.match((await req('GET', base, '/login')).text, /href="\/feedback" data-feedback>Send feedback/);
 
   const bad = await req('POST', base, '/feedback', { headers: FORM, body: form({ kind: 'idea', message: ' ' }) });
   assert.equal(bad.status, 400);
@@ -160,13 +160,16 @@ test('a busy network gets its own sign-in message, not "five links"', async () =
   assert.doesNotMatch(last.text, /five links/);
 });
 
-test('"Reach out to EmergentAI" emails us instead of linking to the website', async () => {
+test('"Reach out" uses the contact the server is given, and a self-hosted Shed has none', async () => {
   const { pricing } = await import('../src/pages.js');
-  const shed = createShed({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'shed-contact-')), baseUrl: 'http://localhost:1', log: () => {}, logLine: () => {} });
+  const plain = createShed({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'shed-contact-')), baseUrl: 'http://localhost:1', log: () => {}, logLine: () => {} });
+  assert.equal(plain.cfg.contact, null);
+  await plain.close();
+  const shed = createShed({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'shed-contact-')), baseUrl: 'http://localhost:1', contact: 'mailto:hello@example.com', log: () => {}, logLine: () => {} });
   try {
-    assert.equal(shed.cfg.contact, 'mailto:emergentaisolutions@gmail.com');
+    assert.equal(shed.cfg.contact, 'mailto:hello@example.com');
     const page = pricing(shed.cfg, null);
-    assert.ok(page.includes('href="mailto:emergentaisolutions@gmail.com">Reach out to EmergentAI</a>'));
+    assert.ok(page.includes('href="mailto:hello@example.com">Reach out</a>'));
     assert.ok(!/href="https:\/\/emergentai\.ca">(Reach out|Talk to)/.test(page), 'a contact link still goes to the website');
   } finally { await shed.close(); }
 });

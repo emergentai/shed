@@ -161,7 +161,9 @@ export function createShed(opts = {}) {
     google: opts.google?.clientId && opts.google?.clientSecret ? opts.google : null,
     admins: opts.adminEmails || null, // optional (email) => boolean: may delete any app, to take down abuse
     // Where "Reach out to EmergentAI" goes: an email by default, so people write to us rather than land on a website.
-    contact: opts.contact || 'mailto:emergentaisolutions@gmail.com',
+    // Who runs this server, for "reach out" links (SHED_CONTACT). None by default: a self-hosted Shed
+    // never points its people at EmergentAI.
+    contact: opts.contact || null,
     // Where abuse reports can also go by email (shown on /abuse). The report form works without it.
     abuseEmail: opts.abuseEmail || null,
     // Telemetry: JSON log lines, and where alerts go (admin inboxes and/or a Slack or Discord webhook).
@@ -500,7 +502,7 @@ export function createShed(opts = {}) {
       limits: { apps: fin(l.apps), members: fin(l.members), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions } };
   }
   // The contact as people read it in a message: the address, not the mailto: link.
-  const reachOut = cfg.contact.replace(/^mailto:/i, '');
+  const reachOut = cfg.contact ? `Reach out: ${cfg.contact.replace(/^mailto:/i, '')}` : 'Ask the people who run this Shed.';
   const isAdmin = (user) => !!(user && cfg.admins?.(user.email));
   // Free apps stop growing when the disk is nearly full; everything already there keeps working.
   function freeDiskGuard(lim, user, slug) {
@@ -543,7 +545,9 @@ export function createShed(opts = {}) {
 
     if (p === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       // The dashboard's data goes in the page, so it paints complete instead of a placeholder that fills in.
-      return html(res, 200, webUser ? pages.dashboard(webUser, cfg, { onboarding: onboardingFor(webUser), apps: appsFor(webUser) }) : pages.home(cfg));
+      if (webUser) return html(res, 200, pages.dashboard(webUser, cfg, { onboarding: onboardingFor(webUser), apps: appsFor(webUser) }));
+      // The marketing homepage is for an open cloud (SHED_FREE_PLAN). A company's own Shed opens on its sign-in.
+      return cfg.freePlan ? html(res, 200, pages.home(cfg)) : redirect(res, '/login');
     }
     // An app's settings page. The page loads the app over the API, which does the access check.
     const appPath = p.match(/^\/apps\/([^/]+)\/?$/);
@@ -773,7 +777,7 @@ export function createShed(opts = {}) {
     if (p === '/start' && req.method === 'GET') return html(res, 200, pages.start(cfg, webUser));
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/skill.md' && req.method === 'GET') return send(res, 200, skillMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
-    if (p === '/pricing' && req.method === 'GET') return html(res, 200, pages.pricing(cfg, webUser));
+    if (p === '/pricing' && req.method === 'GET' && cfg.freePlan) return html(res, 200, pages.pricing(cfg, webUser));
     if ((p === '/docs' || p.startsWith('/docs/')) && req.method === 'GET') {
       const slug = p.slice('/docs'.length).replace(/^\/|\/$/g, '');
       if (slug === 'llms.txt') return send(res, 200, llmsTxt(platformUrl('').replace(/\/$/, '')), { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -1088,7 +1092,7 @@ export function createShed(opts = {}) {
       return json(res, 200, { teams: store.teamsFor(user.email).map(teamSummary), ...(isAdmin(user) ? { all: store.allTeams().map(teamSummary) } : {}) });
     }
     if (!slug && m === 'POST') {
-      if (!isAdmin(user)) throw new HttpError(403, `Cloud Team is switched on by Shed for each organization. To get it, reach out: ${reachOut}`);
+      if (!isAdmin(user)) throw new HttpError(403, `Teams are switched on by this server's admins. ${reachOut}`);
       const body = await readJson(req);
       const tslug = String(body.slug || '').trim().toLowerCase();
       checkTeamSlug(tslug);
@@ -1110,7 +1114,7 @@ export function createShed(opts = {}) {
     }
     if (action === '' && m === 'DELETE') {
       const { team } = teamFor(slug, user);
-      if (!isAdmin(user)) throw new HttpError(403, `Only Shed can switch a team off. Reach out: ${reachOut}`);
+      if (!isAdmin(user)) throw new HttpError(403, `Only this server's admins can switch a team off. ${reachOut}`);
       const n = store.teamAppCount(slug);
       if (n) throw new HttpError(409, `${team.name} still has ${n} app${n === 1 ? '' : 's'}. Delete them, or move them out with: npx shedcloud team move <app> --personal`);
       store.deleteTeam(slug);

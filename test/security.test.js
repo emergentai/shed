@@ -127,7 +127,8 @@ test('expired tokens and sessions are purged', () => {
 });
 
 test('the landing page answers HEAD', async () => {
-  assert.equal((await req('HEAD', base, '/')).status, 200);
+  // A self-hosted Shed's landing page is its sign-in.
+  assert.equal((await req('HEAD', base, '/')).status, 302);
 });
 
 test('other sites cannot sign people out of an app', async () => {

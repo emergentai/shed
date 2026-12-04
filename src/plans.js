@@ -36,6 +36,6 @@ export const PLANS = [
     cta: 'Start free',
     lines: (f) => [`${f.apps} apps`, 'Unlimited viewers and editors', 'Sign-in, sharing, data and live updates', `${f.deploy_mb} MB per deploy · ${f.data_mb} MB data per app`, `Last ${f.versions} versions, one-click rollback`, 'Deploy from any agent: CLI or MCP'] },
   { id: 'team', name: 'Cloud Team', price: TEAM_PRICE, per: 'per team / month, flat', for: 'A group that shares its tools',
-    cta: 'Reach out to EmergentAI', contact: true,
+    cta: 'Reach out', contact: true,
     lines: (f, t, host) => [`${t.apps} apps per team, on top of your own`, `A team address: your-team.${host}`, 'Everyone on the team can open its apps', 'Sign in with Google', `Up to ${t.members} members · unlimited viewers`, `${t.deploy_mb} MB per deploy · ${t.data_mb} MB data per app`, `Last ${t.versions} versions, one-click rollback`] },
 ];

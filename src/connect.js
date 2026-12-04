@@ -110,7 +110,7 @@ export function connect(cfg, user, connections = []) {
   <div><h3>Who can see it?</h3><p>Only you, until you say otherwise. Then add people by email (they get an invite), your whole company, or anyone with the link. You can change it any time.</p></div>
   <div><h3>What can Claude do with my Shed?</h3><p>Publish and update your apps, share them when you ask, and read what people entered so it can answer questions. When you ask, it can also add, change and remove entries (“add these 20 names”), and delete apps. It sees who entered what, unless an app collects answers anonymously. It can’t see your email or password. Disconnect it here any time.</p></div>
   <div><h3>Can people see each other’s answers?</h3><p>You choose. For a team list, everyone sees everything. For a form, each person sees only their own. For a survey, answers can be anonymous: only you see them, with no names. Tell Claude which when you ask, or it will ask you.</p></div>
-  <div><h3>What does it cost?</h3><p>Nothing. Cloud Free includes ${free} apps and unlimited people opening them, with no card. Your Claude plan stays the same.</p></div>
+${cfg.freePlan ? `  <div><h3>What does it cost?</h3><p>Nothing. Cloud Free includes ${free} apps and unlimited people opening them, with no card. Your Claude plan stays the same.</p></div>` : ''}
 </div>
 </div>
 <script>
@@ -131,6 +131,6 @@ document.querySelectorAll('[data-disconnect]').forEach((b) => b.addEventListener
   return layout('Use Shed from Claude', body, user, {
     head: `<style>${CSS}</style>`,
     description: 'Made something in Claude? Connect Shed once and say “put this on Shed”: it gets a link, sign-in, saved data and a share button. Free.',
-    nav: [['/connect', 'Claude'], ['/start', 'Get started'], ['/pricing', 'Pricing'], ['/docs', 'Docs']],
+    nav: [['/connect', 'Claude'], ['/start', 'Get started'], ...(cfg.freePlan ? [['/pricing', 'Pricing']] : []), ['/docs', 'Docs']],
   });
 }

@@ -22,7 +22,7 @@ before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-plans-'));
   configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-cfg-'));
   process.env.SHED_CONFIG = path.join(configDir, 'config.json');
-  shed = createShed({
+  shed = createShed({ contact: 'mailto:sales@shed.test',
     port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {},
     allowedEmails: allowList('@team.com'), adminEmails: allowList('admin@team.com'),
     freePlan: parseFreePlan('apps=2,deploy_mb=1,records=3,data_mb=1,versions=2'),
@@ -159,9 +159,9 @@ test('getting-started pages: /start, /start.md, /skill.md, /pricing', async () =
   assert.match(skill.text, /^---\nname: shed\ndescription: /);
   const price = await req('GET', base, '/pricing');
   assert.match(price.text, /Viewers are free/);
-  // Cloud Team is $25 a month, and asked for rather than bought: its button reaches out to EmergentAI.
+  // Cloud Team is $25 a month, and asked for rather than bought: its button goes to the server's contact.
   assert.match(price.text, /Cloud Team<\/span>\s*<div><div class="price">\$25<\/div><div class="per">per team \/ month, flat/);
-  assert.match(price.text, /href="mailto:emergentaisolutions@gmail\.com">Reach out to EmergentAI/);
+  assert.match(price.text, /href="mailto:sales@shed\.test">Reach out</);
   assert.doesNotMatch(price.text, /Cloud Business|per publisher|\$15|\$35/);
 });
 

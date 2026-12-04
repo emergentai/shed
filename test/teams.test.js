@@ -81,13 +81,14 @@ test('team plan spec: defaults are 20 apps, and typos are refused', () => {
   assert.throws(() => parseTeamPlan('aps=7'), /SHED_TEAM_PLAN/);
   const team = PLANS.find((p) => p.id === 'team');
   assert.equal(team.price, '$25');
-  assert.match(team.cta, /EmergentAI/);
+  assert.equal(team.cta, 'Reach out');
 });
 
-test('only a Shed admin can switch a team on; everyone else is pointed at EmergentAI', async () => {
+test('only a Shed admin can switch a team on; everyone else is pointed at the server\'s contact', async () => {
   const r = await req('POST', base, '/api/teams', { headers: auth(lead), body: { slug: 'acme', name: 'Acme' } });
   assert.equal(r.status, 403);
-  assert.match(r.json().error, /reach out: emergentaisolutions@gmail\.com/);
+  assert.match(r.json().error, /this server's admins/);
+  assert.doesNotMatch(r.json().error, /emergentai/i);
   assert.equal(shed.store.team('acme'), undefined);
 });
 
