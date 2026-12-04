@@ -23,7 +23,7 @@
 
 ---
 
-Agents now write useful tools in minutes: the sprint tracker, the on-call dashboard, the prototype you want feedback on. Getting that tool to your teammates still means picking a cloud, wiring up auth and standing up a database. Shed removes all of it.
+AI now writes useful apps in minutes: the sprint tracker for your team, the prototype a client needs to see, the sign-up sheet you made in a chat. Getting it in front of people still means picking a cloud, wiring up auth and standing up a database. Shed removes all of it: deploy a folder, get a link, share it like a Google Doc.
 
 ```sh
 npx shedcloud deploy ./standup        # first run signs you in; Cloud Free is $0
@@ -45,7 +45,7 @@ Put this on Shed so I can share it. Follow https://shedcloud.dev/start.md
 
 Every app gets, with no backend code:
 
-- **Its own URL**, on its own origin: `standup.shed.yourcompany.com`.
+- **Its own URL**, on its own origin: `standup.shedcloud.app`, or under your own domain if you [self-host](https://shedcloud.dev/docs/self-host).
 - **Sign-in** with email magic links. Apps learn who is using them from `shed.me()`.
 - **Google-Doc sharing**: people as viewer, editor or owner, everyone at your company, or anyone with the link.
 - **A shared database**: `shed.db('updates').add({...})`. Editors write, viewers read.

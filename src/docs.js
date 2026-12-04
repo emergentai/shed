@@ -212,8 +212,10 @@ export function render(md) {
       for (; i < lines.length && /^\|/.test(lines[i]); i++) rows.push(lines[i]);
       const [head, , ...body] = rows;
       const cells = (row) => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => inline(c.trim().replace(/\\\|/g, '|')));
+      // Each cell carries its column's name, so on a phone a row can stack as label: value.
+      const labels = cells(head).map((c) => esc(strip(c)));
       const html = `<div class="doc-table"><table><thead><tr>${cells(head).map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${
-        body.map((r) => `<tr>${cells(r).map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+        body.map((r) => `<tr>${cells(r).map((c, k) => `<td${labels[k] ? ` data-label="${labels[k]}"` : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
       textFor(html);
       push(html);
     } else if (/^(\s*)([-*]|\d+\.) /.test(line)) {
@@ -414,7 +416,7 @@ kbd { font: 500 11px/1 var(--mono); padding: 3px 5px; border: 1px solid var(--ha
 .doc-body h2:hover .anchor, .doc-body h3:hover .anchor, .anchor:focus { opacity: 1; background: none }
 .doc-body ul, .doc-body ol { padding-left: 22px; margin: 12px 0 } .doc-body li { margin: 6px 0 } .doc-body li::marker { color: var(--mute) }
 .doc-body code { font-size: .86em; padding: 2px 5px; line-height: 1; overflow-wrap: anywhere }
-.doc-table code { white-space: nowrap; overflow-wrap: normal }
+.doc-table code { overflow-wrap: anywhere }
 .doc-body a code { text-decoration: inherit }
 .doc-body b { font-weight: 650 }
 
@@ -437,11 +439,20 @@ kbd { font: 500 11px/1 var(--mono); padding: 3px 5px; border: 1px solid var(--ha
 .code-tabs [role=tab][aria-selected=true] { background: #15140f; color: #f2f0e9 }
 
 /* Tables */
-.doc-table { overflow-x: auto; margin: 18px 0 }
+.doc-table { margin: 18px 0 }
 .doc-table table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.55; border-top: 2px solid var(--ink) }
 .doc-table th { text-align: left; font: 500 11px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--mute); padding: 11px 16px 9px 0; border-bottom: 1px solid var(--ink) }
 .doc-table td { padding: 11px 16px 11px 0; border-bottom: 1px solid var(--hair); vertical-align: top }
-.doc-table td:first-child { white-space: nowrap } .doc-table td:first-child code { white-space: nowrap; overflow-wrap: normal }
+.doc-table td:first-child { min-width: 9ch; max-width: 30ch }
+/* Tables wrap instead of scrolling sideways; on a phone each row stacks as label: value. */
+@media (max-width: 640px) {
+  .doc-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0) }
+  .doc-table tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--hair) }
+  .doc-table td { display: block; padding: 3px 0; border: 0; max-width: none }
+  .doc-table td:first-child { font-weight: 600; min-width: 0 }
+  .doc-table td[data-label]:not(:first-child)::before { content: attr(data-label) ": "; font: 500 11px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--mute) }
+  .doc-table td:empty { display: none }
+}
 
 /* Callouts */
 .callout { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; margin: 22px 0; padding: 14px 18px; background: var(--paper-2); border-left: 3px solid var(--ink-2) }

@@ -18,7 +18,7 @@ $ npm run build && npx shedcloud deploy dist --name standup
 ```sh
 $ npx shedcloud deploy standup
 Deployed standup v1 (3 files)
-  https://standup.shed.example.com/
+  https://standup.shedcloud.app/
   Access: people you add
 ```
 
@@ -36,7 +36,7 @@ A deploy can be up to 50 MB and 2,000 files. See [Limits](limits.md).
 
 ## Names and addresses
 
-The app's name is its subdomain: the `standup` app lives at `standup.shed.example.com`. The first deploy takes the name from the folder, lowercased with anything other than letters and digits turned into `-`. Pick another with `--name`:
+The app's name is its address: the `standup` app lives at `standup.shedcloud.app`. (A self-hosted Shed puts apps under its own domain instead.) The first deploy takes the name from the folder, lowercased with anything other than letters and digits turned into `-`. Pick another with `--name`:
 
 ```sh
 $ npx shedcloud deploy ./build --name team-standup

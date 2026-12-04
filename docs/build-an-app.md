@@ -4,7 +4,7 @@ description: Write a voting board your team can use today. People suggest ideas,
 steps: true
 ---
 
-This tutorial builds **Ideas**, a small app where your team suggests things to build and votes on them. Along the way you'll use every part of the SDK: who is signed in, what they're allowed to do, shared data, and live updates.
+This tutorial builds **Ideas**, a small app where your team (or a client's) suggests things to build and votes on them. Along the way you'll use every part of the SDK: who is signed in, what they're allowed to do, shared data, and live updates.
 
 It takes about 15 minutes. You should have finished the [Quickstart](quickstart.md), so you're signed in.
 
@@ -51,7 +51,7 @@ Deploy it now, so you can watch each step work:
 ```sh
 $ npx shedcloud deploy ideas
 Deployed ideas v1 (1 file)
-  https://ideas.shed.example.com/
+  https://ideas.shedcloud.app/
 ```
 
 ## Find out who's here
@@ -166,7 +166,7 @@ if (del) await ideas.remove(del.dataset.delete);
 ```
 
 :::note
-This is a rule in your page, not on the server. Shed checks roles, not authorship: any editor *could* delete any record through the SDK. For a team tool that's usually right. See [Security](security.md#what-shed-doesnt-do).
+This is a rule in your page, not on the server: any editor *could* still delete any record through the SDK. For a team tool that's usually right. To have the server enforce it, give the collection the `author` rule: see [Only authors change their records](sdk.md#only-authors-change-their-records).
 :::
 
 ## Share it with your team

@@ -1,7 +1,7 @@
 ---
 title: Shed documentation
 nav: Overview
-description: Shed hosts the small tools your team builds. Deploy a folder, get an address with sign-in, a shared database and live updates, and share it like a doc.
+description: Shed puts the small apps you make with AI online, behind a link you share like a doc. Team tools, client demos, or something you made in a chat. Sign-in, a shared database, live updates and versions are built in.
 ---
 
 :::cards
@@ -12,7 +12,7 @@ description: Shed hosts the small tools your team builds. Deploy a folder, get a
 
 ## How Shed works
 
-An app is a folder with an `index.html`. You deploy it with one command, and it gets its own address, like `standup.shed.example.com`. Only the people you share it with can open it, and they sign in with their email. No passwords, no accounts to create.
+An app is a folder with an `index.html`. You deploy it with one command, and it gets its own address, like `standup.shedcloud.app`. Only the people you share it with can open it, and they sign in with their email. No passwords, no accounts to create.
 
 Inside the page, one script tag gives your code the signed-in person, their role and a shared database that updates live in every open tab. There is no backend to write.
 
@@ -28,7 +28,7 @@ Inside the page, one script tag gives your code the signed-in person, their role
 ```sh
 $ npx shedcloud deploy my-app
 Deployed my-app v1 (1 file)
-  https://my-app.shed.example.com/
+  https://my-app.shedcloud.app/
 $ npx shedcloud share my-app --add sam@example.com
 ```
 
