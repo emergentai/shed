@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createShed } from '../src/server.js';
-import { partialString, applyEdits, titleOf, slugify, runTurn, PREVIEW_SHIM, previewPage } from '../src/builder.js';
+import { applyEdits, titleOf, slugify, runTurn, PREVIEW_SHIM, previewPage } from '../src/builder.js';
 
 // ---------------------------------------------------------------- a fake Claude
 // Each call takes the next scripted reply: a list of blocks ({ text } or { tool, input }), and a stop reason.
@@ -42,17 +42,6 @@ fakeModel.model = 'fake';
 const PAGE = (title, body = '<p>Hi</p>') => `<!DOCTYPE html><html><head><title>${title}</title><script src="/_shed/sdk.js"></script></head><body>${body}</body></html>`;
 
 // ---------------------------------------------------------------- helpers
-test('partialString decodes a JSON string that is still arriving', () => {
-  const full = JSON.stringify({ html: '<p class="x">a\nb "q" é \\ end</p>' });
-  for (let n = 0; n <= full.length; n++) {
-    const got = partialString(full.slice(0, n), 'html');
-    if (got === null) continue;
-    assert.ok('<p class="x">a\nb "q" é \\ end</p>'.startsWith(got), `prefix at ${n}: ${JSON.stringify(got)}`);
-  }
-  assert.equal(partialString(full, 'html'), '<p class="x">a\nb "q" é \\ end</p>');
-  assert.equal(partialString('{"htm', 'html'), null);
-});
-
 test('applyEdits: exact, unique, in order, all or nothing', () => {
   assert.equal(applyEdits('a b c', [{ find: 'b', replace: 'B' }, { find: 'B c', replace: 'X' }]), 'a X');
   assert.throws(() => applyEdits('a b', [{ find: 'z', replace: '' }]), /not in the current code/);
@@ -86,7 +75,6 @@ test('a turn: the model writes the app, a bad edit is refused and retried, priva
   const fail = calls.at(-2).messages.at(-1).content[0];
   assert.equal(fail.is_error, true);
   assert.match(fail.content, /not in the current code/);
-  assert.ok(events.some((e) => e.type === 'code' && e.tool === 'write_app'), 'code streams while it is written');
   assert.ok(events.filter((e) => e.type === 'app').length >= 2, 'each change reaches the preview');
 });
 
@@ -323,7 +311,6 @@ test('the Claude client sends a well-formed request and its stream drives a turn
     assert.match(r.html, /<title>Poll<\/title>/);
     assert.equal(r.reply, 'Making it.\n\nYour poll is ready.');
     assert.equal(r.usage.output_tokens, 84);
-    assert.ok(sent.some((e) => e.type === 'code' && e.text && PAGE('Poll').startsWith(e.text)), 'partial code reaches the page');
     const first = bodies[0];
     assert.match(first.url, /\/v1\/messages/);
     assert.ok(first.headers['x-api-key'] === 'test-key' || first.headers.authorization === 'Bearer test-key', 'the key is sent');

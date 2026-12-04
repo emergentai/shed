@@ -89,9 +89,6 @@ button.is-picking { background: var(--signal); color: #15140f; border-color: #15
 .viewport.is-phone iframe { width: 390px; max-width: 100%; height: min(844px, 100%); box-shadow: 6px 6px 0 var(--ink) }
 .code { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 16px; font: 400 12.5px/1.55 var(--mono); background: var(--paper); white-space: pre; tab-size: 2 }
 .empty-stage { position: absolute; inset: 49px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--ink-2); text-align: center; padding: 20px; pointer-events: none }
-.ticker { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); width: min(560px, calc(100% - 40px)); background: #15140f; color: #ece9df; border: 2px solid #15140f; box-shadow: 6px 6px 0 var(--signal); pointer-events: none }
-.ticker .head { display: flex; justify-content: space-between; padding: 8px 12px; font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: #f2c200 }
-.ticker pre { margin: 0; padding: 0 12px 10px; height: 9.3em; overflow: hidden; font: 400 11.5px/1.55 var(--mono); white-space: pre; color: #bcb8ac; -webkit-mask-image: linear-gradient(transparent, #000 40%) ; mask-image: linear-gradient(transparent, #000 40%) }
 .errbar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; background: var(--paper); border-top: 2px solid var(--stop); font-size: 14px }
 .errbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12.5px }
 dialog { border: 2px solid var(--ink); background: var(--paper); color: var(--ink); padding: 26px; width: min(520px, calc(100% - 32px)); box-shadow: 8px 8px 0 var(--ink) }
@@ -139,7 +136,7 @@ export function builderPage(user, cfg, { enabled, build, builds, editApp, quota,
   <p class="lead">Describe it in your own words. Shed builds it, you try it, then publish it to a link you can share. Sign-in and shared data are built in.</p>
   <form class="ask" id="ask-form">
     <label for="ask" class="hp" style="position:absolute;left:-9999px">Describe your app</label>
-    <textarea id="ask" placeholder="A sign-up sheet for our volunteer shifts, where people can see who else is coming…" rows="4"></textarea>
+    <textarea id="ask" placeholder="Describe your app…" rows="4"></textarea>
     <div class="row"><span class="hint" id="ask-hint">Enter to build · Shift+Enter for a new line</span><button id="ask-go">Build it →</button></div>
   </form>
   <div class="ideas" id="ideas"></div>
@@ -152,7 +149,7 @@ export function builderPage(user, cfg, { enabled, build, builds, editApp, quota,
     <form class="compose" id="compose">
       <label for="say" style="position:absolute;left:-9999px">Ask for a change</label>
       <div class="chips" id="chips"></div>
-      <textarea id="say" placeholder="Ask for a change: “make the header green”, “add a date field”, “only I should see the answers”…"></textarea>
+      <textarea id="say" placeholder="Ask for a change…"></textarea>
       <div class="row"><span class="hint" id="quota"></span><span style="display:flex;gap:8px"><button type="button" class="is-quiet is-small" id="attach" title="Add a screenshot, sketch or example (you can also paste one)">Picture</button><input type="file" id="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden><button type="button" class="is-quiet is-small" id="stop" hidden>Stop</button><button class="is-small" id="send">Send</button></span></div>
     </form>
   </div>
@@ -170,7 +167,6 @@ export function builderPage(user, cfg, { enabled, build, builds, editApp, quota,
     <pre class="code" id="code" hidden></pre>
     <div class="errbar" id="errbar" hidden><span id="errtext"></span><button type="button" class="is-small" id="fix">Fix it</button></div>
     <div class="empty-stage" id="empty-stage" hidden><span class="status" id="es-busy"><i></i>Building your app</span><span class="sh-mute" id="es-text">It shows up here as soon as it's ready, usually in under a minute.</span></div>
-    <div class="ticker" id="ticker" hidden><div class="head"><span id="ticker-what">Writing the app</span><span id="ticker-size"></span></div><pre id="ticker-code"></pre></div>
   </div>
 </section>
 
@@ -343,25 +339,17 @@ async function say(text, errs) {
         const ev = JSON.parse(line.slice(6));
         if (ev.type === 'status') status(ev.text);
         else if (ev.type === 'text') { said += ev.text; live.querySelector('.said').innerHTML = prose(said); $('log').scrollTop = $('log').scrollHeight; }
-        else if (ev.type === 'code') ticker(ev);
-        else if (ev.type === 'app') { $('ticker').hidden = true; build.html = ev.html; build.rules = ev.rules; chrome(); render(); }
+        else if (ev.type === 'app') { build.html = ev.html; build.rules = ev.rules; chrome(); render(); }
         else if (ev.type === 'done') { build = ev.build; quota = ev.quota || quota; }
       }
     }
   } catch (x) {
     build.messages.push({ role: 'assistant', text: x.message, error: true });
   } finally {
-    busy = false; $('ticker').hidden = true;
+    busy = false;
     renderLog(); chrome(); render();
     $('say').focus();
   }
-}
-function ticker(ev) {
-  if (tab !== 'preview') return;
-  $('ticker').hidden = false;
-  $('ticker-what').textContent = ev.tool === 'write_app' ? 'Writing the app' : 'Making changes';
-  $('ticker-size').textContent = (ev.bytes / 1024).toFixed(1) + ' KB';
-  $('ticker-code').textContent = String(ev.text || '').split('\\n').slice(-8).join('\\n');
 }
 enterSends($('say'), () => $('compose').requestSubmit());
 $('compose').addEventListener('submit', (e) => { e.preventDefault(); const t = $('say').value.trim(); if (t) say(t); });
