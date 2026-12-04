@@ -93,7 +93,7 @@ document.getElementById('new-team').addEventListener('submit', async (e) => {
 
 <h2 id="feedback">Feedback</h2>
 <p class="sh-mute" style="max-width:70ch">${Object.entries(FEEDBACK_KINDS).map(([k, [t]]) => { const c = feedback.counts.find((x) => x.kind === k); return `${esc(t)}: <b>${n(c?.open)}</b> open of ${n(c?.n)}`; }).join(' · ')}. New messages also go to the alert inboxes and webhook.</p>
-${feedback.items.length ? `<ul class="fb">${feedback.items.map((f) => `<li class="${f.done_at ? 'is-done' : ''}"><div><span class="sh-tape${f.kind === 'problem' ? '' : ' is-ghost'}">${esc(FEEDBACK_KINDS[f.kind]?.[0] || f.kind)}</span><div class="meta" style="margin-top:8px">${when(f.created_at)}<br>via ${esc(f.via)}</div></div>
+${feedback.items.length ? `<ul class="fb">${feedback.items.map((f) => `<li class="${f.done_at ? 'is-done' : ''}"><div><span class="sh-tape${f.kind === 'problem' || f.kind === 'abuse' ? '' : ' is-ghost'}">${esc(FEEDBACK_KINDS[f.kind]?.[0] || f.kind)}</span><div class="meta" style="margin-top:8px">${when(f.created_at)}<br>via ${esc(f.via)}</div></div>
 <div><div class="meta">${f.email ? `<a href="mailto:${esc(f.email)}?subject=${encodeURIComponent('Your Shed feedback')}">${esc(f.email)}</a>` : 'anonymous'}${f.page ? ` · on ${esc(f.page)}` : ''}</div><p class="msg">${esc(f.message)}</p></div>
 <div><button class="is-quiet is-small" data-fb="${esc(f.id)}" data-done="${f.done_at ? '0' : '1'}">${f.done_at ? 'Reopen' : 'Done'}</button></div></li>`).join('')}</ul>` : '<p class="sh-mute">No feedback yet. The link is in every page\'s footer, at /feedback, and in the CLI as shed feedback.</p>'}
 <script>

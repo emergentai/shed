@@ -44,7 +44,7 @@ main { flex: 1 0 auto; width: 100% }
 @media (max-width: 560px) { .theme-btn span { display: none } }
 
 /* Feedback */
-.kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0 }
+.kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0 }
 .kinds legend { font: 500 11.5px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--mute); padding: 0; margin-bottom: 6px }
 .kinds label { display: flex; align-items: flex-start; gap: 10px; padding: 14px; border: 1.5px solid var(--hair); cursor: pointer; text-transform: none; letter-spacing: 0; font: 400 14px/1.35 var(--sans); color: var(--ink-2) }
 .kinds label b { display: block; font: 700 16px/1.2 var(--sans); font-stretch: 108%; color: var(--ink); margin-bottom: 4px }
@@ -162,6 +162,10 @@ export { teamPage, teamHome } from './teams.js';
 import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
 import { DEFAULT_SERVER } from './client.js';
 
+// A quiet way to report an app for abuse, on Shed's own pages about that app (Shed adds nothing to apps' pages).
+export const reportHref = (slug, home = '') => `${String(home).replace(/\/$/, '')}/feedback?kind=abuse&app=${encodeURIComponent(slug)}`;
+const reportLink = (slug, home = '') => slug ? `<p class="sh-mute" style="font-size:13px;margin-top:28px">Something wrong with this app? <a href="${esc(reportHref(slug, home))}" rel="nofollow">Report it</a>.</p>` : '';
+
 export function login(next, { email = '', error = '', appName = '', google = false } = {}) {
   const connecting = String(next).startsWith('/oauth/authorize');
   return layout(appName ? `Sign in to open ${appName}` : connecting ? 'Sign in to connect' : 'Sign in', `
@@ -175,6 +179,7 @@ export function login(next, { email = '', error = '', appName = '', google = fal
   </form>
   ${google ? `<form method="post" action="/login/google" class="google-row"><input type="hidden" name="next" value="${esc(next)}">
     <span class="sh-label">Or</span><button class="is-quiet google">${GOOGLE_G}Continue with Google</button></form>` : ''}
+  ${reportLink(appName)}
 </div>`, null, { signingIn: true });
 }
 
@@ -226,6 +231,7 @@ export function confirm(token, next, row, code = null, appName = '') {
       : `<button autofocus>Continue as ${esc(row.email)}</button><a class="sh-btn is-quiet" href="/login">Not you?</a>`}</div>
   </form>
   <p class="sh-mute" style="font-size:14px;margin-top:18px">This step stops mail scanners from using your link before you do.</p>
+  ${device ? '' : reportLink(appName)}
 </div>`, null, { signingIn: true });
 }
 
@@ -256,6 +262,7 @@ export function noAccess(email, app, ownerEmail, home) {
     ${when ? `<tr><td>Updated</td><td class="sh-mono">${when} · v${app.current_version}</td></tr>` : ''}
   </tbody></table>
   <div class="row" style="margin-top:28px">${mail ? `<a class="sh-btn" href="${mail}">Ask for access</a>` : ''}<a class="sh-btn is-quiet" href="/_shed/logout">Use another account</a></div>
+  ${reportLink(app.slug, home)}
 </div>`, null, { home });
 }
 
@@ -564,25 +571,29 @@ export const FEEDBACK_KINDS = {
   idea: ['Feature request', 'Something Shed should do, or do differently.'],
   problem: ['Something\'s wrong', 'A bug, an error, or a step that confused you.'],
   other: ['Anything else', 'A question, a note, or what you like.'],
+  abuse: ['Report an app', 'Phishing, malware, spam, or something illegal or harmful on a Shed app.'],
 };
 export function feedbackPage(user, { kind = 'idea', message = '', email = '', page = '', error = '', contact = '' } = {}) {
   if (!FEEDBACK_KINDS[kind]) kind = 'idea';
-  return layout('Feedback', `
+  const abuse = kind === 'abuse';
+  return layout(abuse ? 'Report an app' : 'Feedback', `
 <div class="narrow" style="max-width:720px">
-  <span class="sh-label">Feedback</span>
-  <h1 class="h-msg" style="margin-top:12px">Tell us what Shed should do next.</h1>
-  <p class="lead">Ask for a feature, report something that broke, or just say what you think. Every message is read by the people building Shed${user ? ', and we reply to your email when there\'s news' : ''}.</p>
+  <span class="sh-label">${abuse ? 'Report an app' : 'Feedback'}</span>
+  <h1 class="h-msg" style="margin-top:12px">${abuse ? 'Tell us what\'s wrong with this app.' : 'Tell us what Shed should do next.'}</h1>
+  <p class="lead">${abuse
+    ? `Apps on Shed are made by the people who publish them, not by Shed. If one is phishing, spreading malware, spamming or breaking the law, tell us and we'll look at it and take it down if it breaks the rules.${page ? ` You're reporting <b class="sh-mono">${esc(page)}</b>.` : ' Include the app\'s address.'}`
+    : `Ask for a feature, report something that broke, or just say what you think. Every message is read by the people building Shed${user ? ', and we reply to your email when there\'s news' : ''}.`}</p>
   <form method="post" action="/feedback" class="stack" style="margin-top:30px">
     ${error ? `<p class="form-error" id="fb-error" role="alert">${esc(error)}</p>` : ''}
     <fieldset class="kinds"><legend>What is it?</legend>
       ${Object.entries(FEEDBACK_KINDS).map(([k, [t, d]]) => `<label><input type="radio" name="kind" value="${k}"${k === kind ? ' checked' : ''}><span><b>${esc(t)}</b>${esc(d)}</span></label>`).join('')}
     </fieldset>
-    <label>Your message<textarea name="message" maxlength="4000" required placeholder="What would you like Shed to do? What were you trying to get done?"${error ? ' aria-invalid="true" aria-describedby="fb-error"' : ''}>${esc(message)}</textarea></label>
+    <label>Your message<textarea name="message" maxlength="4000" required placeholder="${abuse ? 'What does the app do that it shouldn\'t? Where did you find the link?' : 'What would you like Shed to do? What were you trying to get done?'}"${error ? ' aria-invalid="true" aria-describedby="fb-error"' : ''}>${esc(message)}</textarea></label>
     ${user ? `<p class="sh-mute" style="font-size:14px;margin:0">Sending as <b class="sh-mono">${esc(user.email)}</b>.</p>`
       : `<label>Your email, if you'd like a reply<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email"></label>`}
     <input type="hidden" name="page" value="${esc(page)}">
     <label class="hp" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
-    <div class="row"><button>Send feedback</button>${contact ? `<span class="sh-mute" style="font-size:14px">Rather talk? <a href="${esc(contact)}">Reach out</a>.</span>` : ''}</div>
+    <div class="row"><button>${abuse ? 'Send report' : 'Send feedback'}</button>${contact ? `<span class="sh-mute" style="font-size:14px">Rather talk? <a href="${esc(contact)}">Reach out</a>.</span>` : ''}</div>
   </form>
 </div>`, user);
 }
@@ -592,7 +603,7 @@ export function feedbackSent(user, kind) {
 <div class="narrow">
   <span class="sh-label">Feedback sent</span>
   <h1 class="h-msg" style="margin-top:12px">Thank you. We've got it.</h1>
-  <p class="lead">${kind === 'problem' ? 'We look at every problem report. If we need more detail, we\'ll ask.' : kind === 'idea' ? 'Feature requests decide what we build next. Yours is on the list.' : 'We read every message.'}</p>
+  <p class="lead">${kind === 'abuse' ? 'Thanks for telling us. Someone who runs Shed looks at every report.' : kind === 'problem' ? 'We look at every problem report. If we need more detail, we\'ll ask.' : kind === 'idea' ? 'Feature requests decide what we build next. Yours is on the list.' : 'We read every message.'}</p>
   <div class="row" style="margin-top:28px"><a class="sh-btn" href="/">${user ? 'Back to your apps' : 'Back to Shed'}</a><a class="sh-btn is-quiet" href="/feedback">Send more</a></div>
 </div>`, user);
 }

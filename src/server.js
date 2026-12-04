@@ -59,7 +59,17 @@ function serveAsset(res, p) {
 }
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
-const RESERVED = new Set(['www', 'api', 'app', 'apps', 'admin', 'login', 'auth', 'static', 'mail', 'shed']);
+// Addresses no new app or team may take: Shed's own pages, mail and DNS hosts, and names that
+// would pass for Shed. An app that already has one of these keeps it (see deployFiles).
+export const RESERVED = new Set([
+  'www', 'api', 'app', 'apps', 'admin', 'login', 'auth', 'static', 'mail', 'shed',
+  'docs', 'doc', 'help', 'support', 'status', 'blog', 'news', 'mcp', 'oauth', 'connect', 'new', 'start', 'pricing', 'billing',
+  'account', 'accounts', 'settings', 'dashboard', 'console', 'cdn', 'assets', 'img', 'images', 'media', 'files', 'download', 'downloads',
+  'dev', 'staging', 'test', 'beta', 'demo', 'internal', 'security', 'abuse', 'legal', 'terms', 'privacy', 'about', 'contact',
+  'team', 'teams', 'signin', 'signup', 'register', 'logout', 'sso', 'id', 'my', 'root',
+  'mx', 'smtp', 'imap', 'pop', 'ftp', 'ns1', 'ns2', 'webmail', 'autodiscover',
+  'feedback', 'metrics', 'health', 'healthz', 'emergentai', 'shedcloud',
+]);
 const NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -371,16 +381,24 @@ export function createShed(opts = {}) {
   const isAdmin = (user) => !!(user && cfg.admins?.(user.email));
   const freeNote = (user) => planFor(user) === 'free' ? ` Need more? ${platformUrl('/pricing')}` : '';
 
+  // Over HTTPS every Shed cookie carries the __Host- prefix: the browser then refuses one set with a
+  // Domain, so an app on a sibling subdomain can't plant ("toss") a session on Shed or on another app.
+  // Plain-http dev servers keep the bare names, since browsers only accept __Host- with Secure.
+  const cookieName = (name) => cookieNameFor(name, cfg.secure);
   function cookie(name, value, maxAgeSec) {
-    return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${cfg.secure ? '; Secure' : ''}`;
+    return `${cookieName(name)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${cfg.secure ? '; Secure' : ''}`;
   }
+  const readCookies = (req) => {
+    const c = cookies(req);
+    return { shed_session: c[cookieName('shed_session')], shed_app: c[cookieName('shed_app')], shed_seen: c[cookieName('shed_seen')] };
+  };
 
   // ------------------------------------------------------------------ platform
   async function platform(req, res, url) {
     const p = url.pathname;
     if (serveAsset(res, p)) return;
     if (ROOT_ICONS.has(p) && (req.method === 'GET' || req.method === 'HEAD')) return serveAsset(res, ROOT_ICONS.get(p));
-    const webUser = store.sessionUser(cookies(req).shed_session, 'web');
+    const webUser = store.sessionUser(readCookies(req).shed_session, 'web');
 
     if (p === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       // The dashboard's data goes in the page, so it paints complete instead of a placeholder that fills in.
@@ -497,7 +515,7 @@ export function createShed(opts = {}) {
     // The waiting sign-in window asks whether this browser is signed in yet.
     if (p === '/login/status' && req.method === 'GET') return send(res, 200, JSON.stringify({ signed_in: !!webUser }), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     if (p === '/logout' && req.method === 'POST') {
-      store.deleteSession(cookies(req).shed_session);
+      store.deleteSession(readCookies(req).shed_session);
       // App sessions live on other origins, so their cookies can't be cleared from here.
       // End them on the server instead; any browser still signed in to Shed gets a new one silently.
       if (webUser) store.deleteSessionsFor(webUser.id, 'app');
@@ -533,7 +551,10 @@ export function createShed(opts = {}) {
     // Feedback: anyone may send it, signed in or not. A plain form, so it works without JavaScript.
     if (p === '/feedback' && req.method === 'GET') {
       const kind = url.searchParams.get('kind') || 'idea';
-      return html(res, 200, pages.feedbackPage(webUser, { kind, page: url.searchParams.get('from') ? safeNext(url.searchParams.get('from')) : '', contact: cfg.contact }));
+      // "Report it" links on Shed's pages about an app name the app, so the report says which one.
+      const reported = kind === 'abuse' && SLUG_RE.test(url.searchParams.get('app') || '') ? url.searchParams.get('app') : '';
+      const page = reported ? appUrl(reported) : url.searchParams.get('from') ? safeNext(url.searchParams.get('from')) : '';
+      return html(res, 200, pages.feedbackPage(webUser, { kind, page, contact: cfg.contact }));
     }
     if (p === '/feedback' && req.method === 'POST') {
       const form = new URLSearchParams((await readBody(req, 24 * 1024)).toString());
@@ -948,7 +969,8 @@ export function createShed(opts = {}) {
 
   // A deploy: { files: [{ path, data (base64) }], name?, team?, rules? }. Shared by the API and the AI-app connector.
   async function deployFiles(user, slug, body) {
-    if (!SLUG_RE.test(slug) || RESERVED.has(slug)) {
+    // A name reserved after an app took it stays its owner's: only new apps are refused.
+    if (!SLUG_RE.test(slug) || (RESERVED.has(slug) && !store.app(slug))) {
       throw new HttpError(400, 'App names are 1-40 lowercase letters, digits or dashes, and not a reserved word.');
     }
     if (!store.app(slug) && store.team(slug)) throw new HttpError(403, `"${slug}" is a team's address. Pick another name with --name.`);
@@ -1031,14 +1053,14 @@ export function createShed(opts = {}) {
     if (serveAsset(res, url.pathname)) return;
     const app = store.app(slug);
     if (!app && store.team(slug)) return teamHost(req, res, url, store.team(slug));
-    if (!app && !store.sessionUser(cookies(req).shed_app, 'app', slug) && url.pathname !== '/_shed/login') {
+    if (!app && !store.sessionUser(readCookies(req).shed_app, 'app', slug) && url.pathname !== '/_shed/login') {
       // To someone not signed in, a missing app and a private one look the same.
       if (req.method === 'GET' && !url.pathname.startsWith('/_shed/')) return redirect(res, `/_shed/login?next=${encodeURIComponent(url.pathname + url.search)}`);
       throw new HttpError(401, 'Sign in to use this app.');
     }
     if (!app && url.pathname === '/_shed/login') return redirect(res, platformUrl(`/auth/app?app=${slug}&next=/`));
     if (!app) return html(res, 404, pages.message(`There's no app called "${slug}" here.`, platformUrl(), { home: platformUrl(), linkText: 'Go to your apps', detail: 'Check the address for typos, or ask whoever sent it for a new link.' }));
-    const c = cookies(req);
+    const c = readCookies(req);
     const user = store.sessionUser(c.shed_app, 'app', slug);
     const role = store.roleFor(app, user, cfg.orgDomain);
     const p = url.pathname;
@@ -1089,7 +1111,7 @@ export function createShed(opts = {}) {
   // A team's own address (<team>.<server>): its members see the team's apps in one place.
   // Signed in the same way as an app: a one-time code from the platform, then a session for this host only.
   function teamHost(req, res, url, team) {
-    const slug = team.slug, p = url.pathname, c = cookies(req);
+    const slug = team.slug, p = url.pathname, c = readCookies(req);
     if (p === '/_shed/callback') {
       const row = store.consumeAppCode(url.searchParams.get('code'), slug);
       if (!row) return html(res, 400, pages.message('That sign-in link has expired. Try again.', '/', { home: platformUrl() }));
@@ -1308,6 +1330,11 @@ export function createShed(opts = {}) {
 }
 
 // ------------------------------------------------------------------- helpers
+// The cookie a logical name is sent as: __Host-<name> over HTTPS, the bare name over plain http.
+export function cookieNameFor(name, secure) {
+  return secure ? `__Host-${name}` : name;
+}
+
 function cookies(req) {
   const out = {};
   for (const part of String(req.headers.cookie || '').split(';')) {
