@@ -467,7 +467,7 @@ export function createShed(opts = {}) {
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
         // Keep the person on the form, with what they typed and what to do next.
-        return html(res, e.status, pages.login(next, { appName: appFor(next), email: form.get('email') || '', error: LOGIN_HELP[e.status] || e.message }));
+        return html(res, e.status, pages.login(next, { appName: appFor(next), email: form.get('email') || '', error: (e.status === 429 && e.message.includes('network') ? e.message : LOGIN_HELP[e.status]) || e.message }));
       }
     }
     // The six-digit code from the sign-in email, typed into the window that's waiting.
@@ -610,7 +610,7 @@ export function createShed(opts = {}) {
     // Invite-only servers: allowed people may publish; anyone an app was shared with may still sign in to open it.
     if (!mayUseServer(email, next)) throw new HttpError(403, 'This server is invite-only.');
     limit('login-email:' + email, 5, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
-    limit('login-ip:' + ip, 20, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
+    limit('login-ip:' + ip, 20, 10 * 60e3, 'A lot of people on this network asked for sign-in links just now. Wait a few minutes and try again.');
     const deviceCode = device ? store.createDevice(email) : null;
     const t = store.createLoginToken(email, deviceCode);
     const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(next)}`);

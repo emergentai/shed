@@ -149,3 +149,13 @@ test('feedback: one address cannot flood it', async () => {
   assert.equal(last.status, 429);
   assert.match(last.text, /a lot of feedback this hour/);
 });
+
+// Keep last: it uses up this server's sign-in allowance for 127.0.0.1.
+test('a busy network gets its own sign-in message, not "five links"', async () => {
+  const post = (email) => req('POST', base, '/login', { headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ email, next: '/' }).toString() });
+  let last;
+  for (let i = 0; i < 25 && (!last || last.status !== 429); i++) last = await post(`person${i}@cafe.test`);
+  assert.equal(last.status, 429);
+  assert.match(last.text, /A lot of people on this network/);
+  assert.doesNotMatch(last.text, /five links/);
+});
