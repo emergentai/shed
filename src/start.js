@@ -90,7 +90,7 @@ Optional look: \`<link rel="stylesheet" href="/_shed/kit.css">\` gives clean pap
 ${x('deploy ./dist --name my-app')}
 \`\`\`
 
-Use the app's folder (\`.\` for the current one). \`--name\` becomes the address, \`${cfg.proto}//my-app.${cfg.baseHost}\`: 1 to 40 lowercase letters, digits or dashes. Without it, the folder's name is used. The deploy writes \`shed.json\` with the name (into the project root when you deploy a build folder like \`dist/\`, so rebuilds don't erase it). Keep it and commit it: deploying again updates the same app as a new version. Data is never touched by a deploy.
+Use the app's folder (\`.\` for the current one). \`--name\` becomes the address, \`${cfg.proto}//my-app.${(cfg.appsHost || cfg.baseHost)}\`: 1 to 40 lowercase letters, digits or dashes. Without it, the folder's name is used. The deploy writes \`shed.json\` with the name (into the project root when you deploy a build folder like \`dist/\`, so rebuilds don't erase it). Keep it and commit it: deploying again updates the same app as a new version. Data is never touched by a deploy.
 
 If it fails:
 
@@ -124,7 +124,7 @@ Don't use \`--public editor\` unless they ask for it: it lets anyone with the li
 
 End with the link and what happens next, for example:
 
-> **It's live: ${cfg.proto}//my-app.${cfg.baseHost}**
+> **It's live: ${cfg.proto}//my-app.${(cfg.appsHost || cfg.baseHost)}**
 > Only you can open it right now. I can share it with people (view or edit), or make it public. To change it, ask me; I'll redeploy to the same address, and every version is kept so we can roll back with \`shedcloud rollback my-app v1\`.
 
 ## Optional: remember Shed for next time
@@ -162,7 +162,7 @@ Shed (${server}) hosts small web apps: a folder with an \`index.html\` gets its 
 
 \`\`\`sh
 ${x('whoami')}                                   # signed in? if not, see "Sign in"
-${x('deploy <folder> --name <app>')}             # prints ${cfg.proto}//<app>.${cfg.baseHost}
+${x('deploy <folder> --name <app>')}             # prints ${cfg.proto}//<app>.${(cfg.appsHost || cfg.baseHost)}
 ${x('share <app> --add person@example.com --invite')}   # :editor to let them change data; --invite emails them
 ${x('share <app> --org editor')}                 # everyone at the user's company email domain
 ${x('share <app> --signed-in editor')}           # anyone who signs in with the link (--domain x.com to limit)

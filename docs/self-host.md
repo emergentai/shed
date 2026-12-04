@@ -35,6 +35,8 @@ Put any TLS-terminating proxy or load balancer in front that sends both `shed.ex
 | Variable | Flag | What it does |
 |---|---|---|
 | `SHED_BASE_URL` | `--base-url` | The public address. Apps live at its subdomains. **Required in production.** |
+| `SHED_APPS_URL` | `--apps-url` | Optional: a separate domain for apps, such as `https://example-apps.com`, so apps live at `<app>.example-apps.com` and the platform keeps `SHED_BASE_URL` to itself. Recommended when strangers can publish (see [Security](security.md#apps-on-a-domain-of-their-own)). Apps' old addresses under `SHED_BASE_URL` redirect to the new ones; team addresses stay under `SHED_BASE_URL`. Needs its own wildcard certificate and DNS. |
+| `SHED_FREE_SUFFIX` | `--free-suffix` | With `SHED_FREE_PLAN`: `on` gives new free apps a short suffix (`standup-k7f2`). Team apps and people with full limits keep plain names. |
 | `SHED_LEGACY_HOSTS` | `--legacy-hosts` | Domains this Shed used to live on, comma-separated. Pages and apps there redirect to the same path on `SHED_BASE_URL`; the API keeps answering, so CLIs signed in to the old address keep working. Keep their DNS and certificates. |
 | `SHED_ORG_DOMAIN` | `--org-domain` | Your company's email domain. Turns on "everyone at example.com" sharing. |
 | `SHED_ALLOWED_EMAILS` | `--allow` | Who may publish apps: emails and `@domains`, comma-separated. Leave empty to let anyone who can sign in publish. People an app is shared with can always sign in to open it. |

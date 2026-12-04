@@ -17,6 +17,10 @@ Shed is one Node process and one data folder. The platform (`shed.example.com`) 
 - **No cross-origin calls to the data API.** It requires an `X-Shed` header, and Shed never answers CORS preflights, so pages on other origins, other Shed apps included, can't call it.
 - **No server code to attack.** Apps are static pages plus Shed's data API. Nothing a user uploads runs on the server.
 
+### Apps on a domain of their own
+
+Subdomains of one domain count as the same *site* to browsers. An app at `evil.shed.example.com` can't read the platform's cookies, but it can set cookies for all of `shed.example.com`, and a bad page there can get the whole domain flagged by phishing filters. If strangers can publish on your Shed, set `SHED_APPS_URL` to a separate domain: apps then live at `<app>.example-apps.com`, a different site from the platform, and the platform's domain only ever serves Shed's own pages. Shed Cloud does this. For the strongest separation, also add the apps domain to the [Public Suffix List](https://publicsuffix.org), so browsers treat every app as a site of its own.
+
 ## Access
 
 Every app has one access rule. Your role is the highest of:

@@ -12,6 +12,7 @@ Hosting
              [--free-plan on|"apps=5,deploy_mb=5"] [--team-plan on|"apps=20"] [--admins "you@x.com"]
              (Google sign-in: set SHED_GOOGLE_CLIENT_ID and SHED_GOOGLE_CLIENT_SECRET)
              [--alert-emails "you@x.com"] [--alert-webhook URL] [--metrics-port 9091]
+             [--apps-url https://example-apps.com] [--free-suffix on] [--legacy-hosts old.example.com]
 
 Using a Shed
   shed login [--email you@company.com] [--no-wait] [--server URL]   (defaults to Shed Cloud, free)
@@ -47,7 +48,7 @@ SDK reference (sign-in, roles, data, live updates): https://github.com/emergenta
 // The options each command takes. Anything else is an error, so a typo never passes silently.
 const SIGN_IN = ['email', 'server', 'no-wait', 'wait', 'resend'];
 const OPTIONS = {
-  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts'],
+  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts', 'apps-url', 'free-suffix'],
   login: SIGN_IN, deploy: ['name', 'team', ...SIGN_IN], team: ['name', 'admin', 'invite', 'personal'], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public', 'team'],
   rm: ['yes'], feedback: ['kind'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
 };
@@ -101,6 +102,8 @@ export async function main(argv) {
         port, dataDir: args.data || process.env.SHED_DATA, dev: !!args.dev || process.env.SHED_DEV === '1',
         baseUrl: args['base-url'] || process.env.SHED_BASE_URL || `http://localhost:${port}`,
         orgDomain: args['org-domain'] || process.env.SHED_ORG_DOMAIN,
+        freeSuffix: ['1', 'on', 'true'].includes(String(args['free-suffix'] ?? process.env.SHED_FREE_SUFFIX ?? '').toLowerCase()) || args['free-suffix'] === true,
+        appsUrl: args['apps-url'] || process.env.SHED_APPS_URL || undefined,
         legacyHosts: String(args['legacy-hosts'] || process.env.SHED_LEGACY_HOSTS || '').split(',').filter((h) => h.trim()),
         allowedEmails: allowList(args.allow || process.env.SHED_ALLOWED_EMAILS),
         maxDeployBytes: Number(args['max-deploy-mb'] || process.env.SHED_MAX_DEPLOY_MB || 50) * 1024 * 1024,

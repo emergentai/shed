@@ -132,7 +132,7 @@ export function createRemoteMcp({ ops, origin, tel }) {
         if (a.app) {
           const app = ops.app(user, String(a.app).trim().toLowerCase(), { owner: true });
           slug = app.slug; update = true;
-        } else slug = ops.freeSlug(slugFromTitle(title));
+        } else slug = ops.freeSlug(slugFromTitle(title), user);
         const r = await ops.deploy(user, slug, { name: title, files, ...(rules !== undefined ? { rules } : {}) });
         tel?.track('ai_publish', { user, app: slug, meta: { kind: a.react != null ? 'react' : 'html', update } });
         const said = r.rules && Object.keys(r.rules).length ? `\nEntries: ${Object.entries(r.rules).map(([c, v]) => `"${c}" ${v === 'private' ? 'is private: each person sees only their own; the user sees all' : v === 'anonymous' ? 'is anonymous: only the user sees answers, without names' : 'is shared; people change only their own'}`).join('; ')}.` : '';

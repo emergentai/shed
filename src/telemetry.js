@@ -14,7 +14,7 @@ const BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
 export const EVENT_KINDS = ['signup', 'login', 'deploy', 'share', 'invite', 'rollback', 'app_deleted', 'app_open', 'limit_hit', 'error', 'ai_connect', 'ai_disconnect', 'ai_publish', 'ai_tool_error', 'web_publish', 'entries_removed'];
 
 // A short, low-cardinality name for a request, for metrics and logs. Never includes ids, tokens or app names.
-export function routeOf(host, baseHost, method, pathname) {
+export function routeOf(host, baseHost, method, pathname, appsHost = baseHost) {
   const onPlatform = host === baseHost;
   const p = pathname;
   if (p.startsWith('/_shed/') && /\.(css|js|woff2|svg|png|ico)$/.test(p) && p !== '/_shed/sdk.js') return 'asset';
@@ -39,7 +39,7 @@ export function routeOf(host, baseHost, method, pathname) {
     if (['/start', '/start.md', '/skill.md', '/pricing'].includes(p)) return 'start';
     return 'platform_other';
   }
-  if (!host.endsWith('.' + baseHost)) return 'unknown_host';
+  if (!host.endsWith('.' + baseHost) && !host.endsWith('.' + appsHost)) return 'unknown_host';
   if (p === '/_shed/events') return 'app_events';
   if (p.startsWith('/_shed/db/')) return method === 'GET' ? 'app_data_read' : 'app_data_write';
   if (p.startsWith('/_shed/')) return 'app_shed';
