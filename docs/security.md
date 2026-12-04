@@ -21,7 +21,7 @@ Shed is one Node process and one data folder. The platform (`shed.example.com`) 
 
 ### Apps on a domain of their own
 
-Subdomains of one domain count as the same *site* to browsers. An app at `evil.shed.example.com` can't read the platform's cookies, but it can set cookies for all of `shed.example.com`, and a bad page there can get the whole domain flagged by phishing filters. If strangers can publish on your Shed, set `SHED_APPS_URL` to a separate domain: apps then live at `<app>.example-apps.com`, a different site from the platform, and the platform's domain only ever serves Shed's own pages. Shed Cloud does this, with apps on `shedcloud.app`. For the strongest separation, also add the apps domain to the [Public Suffix List](https://publicsuffix.org), so browsers treat every app as a site of its own. `shedcloud.app` isn't on the list yet, so apps there count as the same site as each other. The `__Host-` cookies, the `X-Shed` header and the sign-out check above keep them apart.
+Subdomains of one domain count as the same *site* to browsers. An app at `evil.shed.example.com` can't read the platform's cookies, but it can set cookies for all of `shed.example.com`, and a bad page there can get the whole domain flagged by phishing filters. If strangers can publish on your Shed, set `SHED_APPS_URL` to a separate domain: apps then live at `<app>.example-apps.com`, a different site from the platform, and the platform's domain only ever serves Shed's own pages. For the strongest separation, also add the apps domain to the [Public Suffix List](https://publicsuffix.org), so browsers treat every app as a site of its own. Until it's on the list, apps count as the same site as each other; the `__Host-` cookies, the `X-Shed` header and the sign-out check above keep them apart.
 
 ## Access
 
@@ -29,7 +29,7 @@ Your role in an app is the highest of:
 
 1. owner, if you created the app (for a team app, while you're on the team);
 2. a direct grant: someone added your email as viewer, editor or owner;
-3. the company grant, if your email is on the server's company domain (`SHED_ORG_DOMAIN`);
+3. the company grant, if your email is at the company's domain and the app is open to the company;
 4. the sign-in grant, if the app is open to anyone who signs in with the link, optionally only from listed domains;
 5. the team grant, if the app belongs to a team you're on. Team admins are owners of every team app;
 6. the link grant, if the app is open to anyone with the link, signed in or not.
@@ -59,15 +59,15 @@ The dashboard asks before an owner opens an app's data to editing by anyone with
 - **AI apps (MCP):** OAuth with PKCE. Access tokens last an hour; refresh tokens expire after 60 days unused. Disconnecting an app on `/connect` revokes its tokens at once.
 - **Terminal:** `shed login` saves a token that lasts 365 days in `~/.shed/config.json`. `shed logout` deletes it from that machine but doesn't revoke it on the server, so treat a copied config file as a live credential until it expires.
 
-## Where data goes
+## Services Shed calls
 
-Shed sends nothing to analytics or tracking services. It does use:
+Shed sends nothing to analytics or tracking services. Depending on its settings, it calls:
 
 - an email provider ([Resend](https://resend.com)) for sign-in links, invites and alerts;
 - Google, only if "Continue with Google" is on;
 - Anthropic, only if the AI builder is on (`SHED_AI_KEY`, limited to listed people). What people type there, and the code it writes, go to Anthropic's API. Until it's published, a built app runs in a sandboxed frame on `shed-preview.<apps domain>` with test data only.
 
-Shed Cloud runs on [Fly.io](https://fly.io) in Toronto, on an encrypted volume with daily snapshots.
+Who runs a Shed decides where it's hosted and how it's backed up: see [Self-host](self-host.md) for your own.
 
 ## What Shed doesn't do
 
