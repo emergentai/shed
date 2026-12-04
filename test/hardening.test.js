@@ -175,6 +175,15 @@ test('newly reserved names are refused for new apps and teams', async () => {
   }
 });
 
+test('Shed\'s admins may use a few reserved names for Shed\'s own apps; nobody else may', async () => {
+  const boss = plain.cli('boss@shed.dev');
+  const demo = await plain.deploy(boss, 'demo');
+  assert.equal(demo.status, 200, demo.text);
+  assert.equal(plain.shed.store.app('demo').slug, 'demo');
+  assert.equal((await plain.deploy(boss, 'login')).status, 400, 'never the names Shed itself serves');
+  assert.equal((await plain.deploy(plain.cli('maker@acme.com'), 'status')).status, 400);
+});
+
 test('an app made from a chat with a reserved title gets another address', async () => {
   const t = plain.cli('chat@acme.com');
   const r = await plain.req('POST', plain.base, '/api/publish', { headers: { authorization: `Bearer ${t}` }, body: { title: 'Status', html: '<p>ok</p>' } });
