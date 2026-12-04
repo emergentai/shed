@@ -31,7 +31,7 @@ Most people you work with are not programmers. They describe what they need ("a 
 
 - Make every change with your tools: write_app for the first version or a redesign, edit_app for everything else. Never paste code into the chat.
 - Build a strong first version straight away, with sensible choices, rather than asking questions. Ask one short question only when the request is too vague to build anything useful.
-- After a change, reply in one to three short, plain sentences: what you made or changed, and, when it helps, one idea for what to add next. No code, no file names, no technical words like "component", "state", "API", "SDK", "database" or "localStorage": say "saves", "shared", "everyone with the link sees it".
+- Be brief. Don't announce what you're about to do: just do it. After a change, reply with one short sentence (under 20 words) saying what changed, like "Done: the shifts now show a progress bar." No lists, no feature tours, no suggestions for what to add next unless asked. No code, no file names, no technical words like "component", "state", "API", "SDK", "database" or "localStorage": say "saves", "shared", "everyone with the link sees it".
 - When the message includes errors from the preview, fix their cause.
 - When the person points at part of the app (<selected>), change that part. When they attach a picture, use it as the reference for layout, content or style.
 - Keep what already works. Change only what was asked, and keep the person's wording, data fields and look unless they ask otherwise.
@@ -154,27 +154,6 @@ export function anthropicModel({ apiKey, effort = 'medium', baseURL }) {
 }
 
 // ------------------------------------------------------------------ helpers
-// The text of a JSON string value that is still arriving ("html": "<!DOCTYPE ...), decoded as far as it goes.
-export function partialString(json, key) {
-  const m = new RegExp('"' + key + '"\\s*:\\s*"').exec(json);
-  if (!m) return null;
-  const ESC = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f' };
-  let out = '';
-  for (let i = m.index + m[0].length; i < json.length; i++) {
-    const c = json[i];
-    if (c === '"') return out;
-    if (c !== '\\') { out += c; continue; }
-    if (i + 1 >= json.length) break;
-    const n = json[i + 1];
-    if (n === 'u') {
-      if (i + 6 > json.length) break;
-      out += String.fromCharCode(parseInt(json.slice(i + 2, i + 6), 16));
-      i += 5;
-    } else { out += ESC[n] ?? n; i++; }
-  }
-  return out;
-}
-
 // Apply find-and-replace edits in order; all or nothing.
 export function applyEdits(html, edits) {
   let out = html;
@@ -231,7 +210,6 @@ export async function runTurn({ model, build, text, errors, selected, images, se
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const inputs = new Map(); // block index -> { name, json }
-    let lastCode = 0;
     const final = await model({ system: SYSTEM, tools: TOOLS, messages }, (ev) => {
       if (ev.type === 'content_block_start') {
         const b = ev.content_block;
@@ -246,10 +224,6 @@ export async function runTurn({ model, build, text, errors, selected, images, se
           const t = inputs.get(ev.index);
           if (!t) return;
           t.json += ev.delta.partial_json;
-          if (Date.now() - lastCode > 250 && t.name !== 'set_privacy') {
-            const code = t.name === 'write_app' ? partialString(t.json, 'html') : t.json;
-            if (code) { lastCode = Date.now(); send({ type: 'code', tool: t.name, bytes: t.json.length, text: code }); }
-          }
         }
       }
     }, signal);
