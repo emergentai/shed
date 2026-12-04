@@ -73,6 +73,10 @@ export const RESERVED = new Set([
 // Reserved so they pass for Shed, which is why Shed's own admins may use them for Shed's own apps (demo.<apps domain>).
 export const ADMIN_NAMES = new Set(['demo', 'status', 'blog', 'news', 'help', 'about', 'pricing', 'start', 'beta']);
 const NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+// Rate-limit keys kept in memory at most (about 20 MB at the worst).
+const MAX_LIMIT_KEYS = 100000;
+// Live-update bytes a viewer may have waiting before it's disconnected.
+const STREAM_BACKLOG = 1048576;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 // Agents and the CLI add entries in batches of at most this many, in a request of at most ENTRIES_BODY_BYTES.
 const MAX_ENTRIES_PER_CALL = 500;
@@ -137,6 +141,13 @@ export function createShed(opts = {}) {
     clientIpHeader: (opts.clientIpHeader || '').toLowerCase() || null,
     maxStreamsPerIp: opts.maxStreamsPerIp || 8,
     maxStreams: opts.maxStreams || 150,
+    // One app can't take every live connection on the server.
+    maxStreamsPerApp: opts.maxStreamsPerApp || 60,
+    // Past this much of the disk used, free apps can't grow (teams and full plans still can), so free
+    // sign-ups can never fill the volume and take every app down with it.
+    freeDiskStop: opts.freeDiskStop || 0.8,
+    // Sign-in and invite emails the whole server sends in an hour, so nobody can spend our sending quota and reputation.
+    maxEmailsPerHour: opts.maxEmailsPerHour || 200,
     // Cloud Free: when set, anyone may sign up and publish within these limits (see plans.js).
     freePlan: opts.freePlan || null,
     // With a free plan: give free apps a short suffix (standup-k7f2), keeping plain names for teams and full plans.
@@ -173,10 +184,16 @@ export function createShed(opts = {}) {
   const redactRecord = (r) => r && { ...r, _meta: { ...r._meta, created_by: pseudonym(r._meta.created_by), updated_by: pseudonym(r._meta.updated_by) } };
   const redactEvent = (e) => ({ ...e, by: pseudonym(e.by), ...(e.record ? { record: redactRecord(e.record) } : {}) });
 
-  const clientIp = (req) => String((cfg.clientIpHeader && req.headers[cfg.clientIpHeader]) || req.socket.remoteAddress || '').split(',')[0].trim();
+  // For rate limits: an IPv6 visitor is their /64, since anyone with one network has billions of addresses in it.
+  const clientIp = (req) => {
+    const ip = String((cfg.clientIpHeader && req.headers[cfg.clientIpHeader]) || req.socket.remoteAddress || '').split(',')[0].trim();
+    return ip.includes(':') && !ip.startsWith('::ffff:') ? ipv6Prefix(ip) : ip;
+  };
   function limit(key, max, windowMs, message) {
     const recent = (hits.get(key) || []).filter((t) => t > Date.now() - windowMs);
     if (recent.length >= max) throw new HttpError(429, message);
+    // A bounded table: past this many keys, the oldest go first, so varied keys can't use up memory.
+    if (!hits.has(key) && hits.size >= MAX_LIMIT_KEYS) hits.delete(hits.keys().next().value);
     hits.set(key, [...recent, Date.now()]);
   }
   // Expired sign-in links, device codes, handoff codes and sessions are deleted, and old rate-limit entries dropped.
@@ -348,7 +365,7 @@ export function createShed(opts = {}) {
         'WWW-Authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"${bearer ? ', error="invalid_token"' : ''}, scope="shed"` });
     }
     let body;
-    try { body = JSON.parse((await readBody(req, Math.max(teamLimits().deployBytes, cfg.maxDeployBytes) * 1.4)).toString()); }
+    try { body = JSON.parse((await readBody(req, maxBodyFor(user))).toString()); }
     catch (e) { if (e.status === 413) throw e; return send(res, 400, JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }), { 'Content-Type': 'application/json', ...MCP_CORS }); }
     const batch = Array.isArray(body);
     const replies = (await Promise.all((batch ? body : [body]).map((m) => remote.message(user, m)))).filter(Boolean);
@@ -435,6 +452,24 @@ export function createShed(opts = {}) {
       limits: { apps: fin(l.apps), members: fin(l.members), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions } };
   }
   const isAdmin = (user) => !!(user && cfg.admins?.(user.email));
+  // Free apps stop growing when the disk is nearly full; everything already there keeps working.
+  function freeDiskGuard(lim, user, slug) {
+    if (!cfg.freePlan || lim.deployBytes !== (cfg.freePlan.deploy_mb * 1048576)) return;
+    const d = tel.diskUsage();
+    if (d && d.ratio > cfg.freeDiskStop) {
+      tel.alert('disk:free-stop', `Free apps can't grow: the disk is ${Math.round(d.ratio * 100)}% full`, { fix: 'Extend the volume: fly volumes extend <id> -s <GB>' }).catch(() => {});
+      throw limitHit('disk', user, slug, 507, `Shed Cloud is short on space for free apps right now, so this change wasn't saved. Your app and its data are fine. Try again later.${freeNote(user)}`);
+    }
+  }
+  // Every email Shed sends to someone who didn't ask the server for it themselves counts here.
+  function emailBudget() {
+    try { limit('email-global', cfg.maxEmailsPerHour, 60 * 60e3, 'Shed is sending a lot of email right now. Try again in a few minutes.'); }
+    catch (e) { tel.alert('email:global-cap', 'The hourly email cap was hit', { cap: cfg.maxEmailsPerHour }).catch(() => {}); throw e; }
+  }
+  // The most a deploy from this person can be: their own plan's limit, or their teams'. Bodies are read only up to
+  // that (base64 adds a third, JSON a little), so a free account can't make the server hold the server-wide maximum.
+  // Twice the limit, so a deploy that is a little over still gets a message that says by how much.
+  const maxBodyFor = (user) => Math.max(limitsFor(user).deployBytes, store.teamsFor(user.email).length ? teamLimits().deployBytes : 0) * 2 * 1.4 + 64 * 1024;
   const freeNote = (user) => planFor(user) === 'free' ? ` Need more? ${platformUrl('/pricing')}` : '';
 
   // Over HTTPS every Shed cookie carries the __Host- prefix: the browser then refuses one set with a
@@ -526,9 +561,11 @@ export function createShed(opts = {}) {
     }
     // The six-digit code from the sign-in email, typed into the window that's waiting.
     if (p === '/login/code' && req.method === 'POST') {
+      sameSiteOnly(req);
       const form = new URLSearchParams((await readBody(req, 4096)).toString());
       const email = normEmail(form.get('email'));
       const next = safeNext(form.get('next'));
+      limit('login-code-ip:' + clientIp(req), 30, 15 * 60e3, 'Too many tries. Use the link in the email, or ask for a new one.');
       limit('login-code:' + (email || clientIp(req)), 8, 15 * 60e3, 'Too many tries. Use the link in the email, or ask for a new one.');
       const row = email && store.consumeLoginCode(email, form.get('code') || '');
       if (!row) return html(res, 400, pages.sent(email || '', null, appFor(next), next, { codeError: 'That code didn\'t work. Check the newest email from Shed, or use its link.' }));
@@ -549,6 +586,7 @@ export function createShed(opts = {}) {
       return html(res, 200, pages.confirm(t, next, row, row.device_code ? deviceWords(row.device_code) : null, appFromNext(next)));
     }
     if (p === '/login/verify' && req.method === 'POST') {
+      sameSiteOnly(req);
       const form = new URLSearchParams((await readBody(req, 4096)).toString());
       url.searchParams.set('next', form.get('next') || '/');
       const row = store.consumeLoginToken(form.get('token'));
@@ -663,8 +701,10 @@ export function createShed(opts = {}) {
     if (!email) throw new HttpError(400, 'A valid email is required.');
     // Invite-only servers: allowed people may publish; anyone an app was shared with may still sign in to open it.
     if (!mayUseServer(email, next)) throw new HttpError(403, 'This server is invite-only.');
-    limit('login-email:' + email, 5, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
     limit('login-ip:' + ip, 20, 10 * 60e3, 'A lot of people on this network asked for sign-in links just now. Wait a few minutes and try again.');
+    limit('login-email:' + email, 5, 10 * 60e3, 'Too many sign-in emails. Try again in a few minutes.');
+    // People who already have an account always get their sign-in email; only new addresses count against the cap.
+    if (!store.userByEmail(email)) emailBudget();
     const deviceCode = device ? store.createDevice(email) : null;
     const t = store.createLoginToken(email, deviceCode);
     const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(next)}`);
@@ -740,13 +780,13 @@ export function createShed(opts = {}) {
     if (p === '/api/connections' && m === 'GET') return json(res, 200, { connections: connectionsFor(user) });
     const conn = p.match(/^\/api\/connections\/(.+)$/);
     if (conn && m === 'DELETE') {
-      if (!store.disconnect(user.id, decodeURIComponent(conn[1]))) throw new HttpError(404, 'No such connection.');
+      if (!store.disconnect(user.id, decodeSeg(conn[1]))) throw new HttpError(404, 'No such connection.');
       tel.track('ai_disconnect', { user });
       return json(res, 200, { ok: true });
     }
     // Publish from the browser: code pasted from a chat, or files dropped on the page. Always a new app.
     if (p === '/api/publish' && m === 'POST') {
-      const body = await readJson(req, Math.max(teamLimits().deployBytes, cfg.maxDeployBytes) * 1.4);
+      const body = await readJson(req, maxBodyFor(user));
       const title = String(body.title || '').trim().slice(0, 80) || 'My app';
       const files = filesFromChat({ html: body.html, react: body.react, files: body.files, title, shareSaved: !!body.share_saved_data });
       const slug = body.app ? ops.app(user, body.app, { owner: true }).slug : ops.freeSlug(slugFromTitle(title), user);
@@ -761,7 +801,7 @@ export function createShed(opts = {}) {
     const entries = p.match(/^\/api\/apps\/([^/]+)\/entries(?:\/([^/]+)(?:\/([^/]+))?)?$/);
     if (entries) {
       const app = ops.app(user, entries[1], { owner: m === 'DELETE' });
-      const [col, id] = [entries[2], entries[3]].map((x) => x === undefined ? x : decodeURIComponent(x));
+      const [col, id] = [entries[2], entries[3]].map((x) => x === undefined ? x : decodeSeg(x));
       const via = (b) => VIAS.includes(b?.via) ? b.via : 'cli';
       if (m === 'GET' && !col) return json(res, 200, { collections: ops.data(user, app, null, 1000) });
       if (m === 'GET' && col && !id) return json(res, 200, { collections: ops.data(user, app, col, 5000) });
@@ -853,14 +893,15 @@ export function createShed(opts = {}) {
         if (c.role === 'none' || email === user.email) continue;
         limit('invite-sender:' + user.id, 50, 864e5, 'That\'s 50 invite emails today. Send the link yourself, or try again tomorrow.');
         limit(`invite:${slug}:${email}`, 3, 864e5, `${email} already got three invites to ${slug} today. Send them the link yourself.`);
+        emailBudget();
         // A sign-in link for that address, good for a week, that ends inside the app.
         const t = store.createLoginToken(email, null, 7 * 864e5);
         const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(`/auth/app?app=${slug}&next=/`)}`);
         const can = c.role === 'viewer' ? 'view' : 'view and edit';
         try {
           // false: this server has no email set up, so nothing went out.
-          if (await cfg.sendEmail({ to: email, subject: `${user.email} shared "${updated.name}" with you`, link, cfg, kind: 'invite',
-            text: `${user.email} shared "${updated.name}" with you on Shed. You can ${can} it.\n\nOpen it:\n${link}\n\nThe link signs you in as ${email} and works once, for 7 days. After that, open ${appUrl(slug)} and sign in with this address.\n\nNot expecting this? Ignore it: nothing happens unless you click.` }) === false && !cfg.dev) throw new Error('no email');
+          if (await cfg.sendEmail({ to: email, subject: `${user.email} shared an app with you on Shed`, link, cfg, kind: 'invite',
+            text: `${user.email} shared an app with you on Shed: "${String(updated.name).replace(/[\r\n]+/g, ' ')}". You can ${can} it.\n\nOpen it:\n${link}\n\nThe link signs you in as ${email} and works once, for 7 days. After that, open ${appUrl(slug)} and sign in with this address.\n\nNot expecting this? Ignore it: nothing happens unless you click.` }) === false && !cfg.dev) throw new Error('no email');
           invited.push(email);
           if (cfg.dev) devLinks[email] = link;
         } catch (e) {
@@ -976,6 +1017,7 @@ export function createShed(opts = {}) {
           if (c.role === 'none' || c.email === user.email) continue;
           limit('invite-sender:' + user.id, 50, 864e5, 'That\'s 50 invite emails today. Send the link yourself, or try again tomorrow.');
           limit(`invite:${slug}:${c.email}`, 3, 864e5, `${c.email} already got three invites to ${slug} today. Send them the link yourself.`);
+          emailBudget();
           const t = store.createLoginToken(c.email, null, 7 * 864e5);
           const link = platformUrl(`/login/verify?token=${t}&next=${encodeURIComponent(`/auth/app?app=${slug}&next=/`)}`);
           try {
@@ -1025,7 +1067,7 @@ export function createShed(opts = {}) {
 
   async function deploy(req, res, slug, user) {
     // Read up to the server's own cap (base64 adds a third), so a deploy over the plan's limit gets a clear message, not a dropped connection.
-    const body = await readJson(req, Math.max(teamLimits().deployBytes, cfg.maxDeployBytes) * 1.4);
+    const body = await readJson(req, maxBodyFor(user));
     const team = body.team ? String(body.team).trim().toLowerCase() : null;
     return json(res, 200, await deployFiles(user, SLUG_RE.test(slug) ? deploySlug(user, slug, team) : slug, body));
   }
@@ -1076,11 +1118,19 @@ export function createShed(opts = {}) {
     if (files.length > cfg.maxFiles) throw new HttpError(413, `Too many files (max ${cfg.maxFiles}).`);
 
     const decoded = files.map((f) => ({ path: safeRelPath(f.path), data: Buffer.from(String(f.data || ''), 'base64') }));
+    const seen = new Set(decoded.map((f) => f.path));
+    for (const f of decoded) {
+      const parts = f.path.split('/');
+      for (let i = 1; i < parts.length; i++) if (seen.has(parts.slice(0, i).join('/'))) throw new HttpError(400, `${parts.slice(0, i).join('/')} is both a file and a folder.`);
+    }
+    if (seen.size !== decoded.length) throw new HttpError(400, 'The same file path appears twice.');
+    if (decoded.some((f) => f.path.length > 1024 || f.path.split('/').some((x) => Buffer.byteLength(x) > 255))) throw new HttpError(400, 'A file path is too long.');
     const bytes = decoded.reduce((n, f) => n + f.data.length, 0);
     if (bytes > lim.deployBytes) {
       throw limitHit('deploy_size', user, slug, 413, `Deploy is too large: ${(bytes / 1048576).toFixed(1)} MB, and the limit is ${Math.round(lim.deployBytes / 1048576)} MB. Deploy only the built output (for example dist/), without source maps, videos or data files.${app?.team_slug || team ? '' : freeNote(owner)}`);
     }
 
+    freeDiskGuard(lim, user, slug);
     const tmp = path.join(cfg.dataDir, 'apps', `.tmp-${randomUUID()}`);
     try {
       for (const f of decoded) {
@@ -1283,6 +1333,7 @@ export function createShed(opts = {}) {
     } else {
       throw new HttpError(405, 'Method not allowed.');
     }
+    freeDiskGuard(lim, user, slug);
     if (store.dataBytes(slug) + JSON.stringify(merged).length > lim.dataBytesPerApp) throw limitHit('data', user, slug, 413, `This app has reached its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB). Delete records it no longer needs.`);
     // Anonymous answers are stored without anyone's email.
     const rec = store.putRecord(slug, collection, recId, merged, rule === 'anonymous' ? null : by, via);
@@ -1293,7 +1344,7 @@ export function createShed(opts = {}) {
   // Each open stream holds a connection, so a visitor gets a few and the server a fixed number.
   function events(req, res, slug, viewer) {
     const ip = clientIp(req);
-    if (streamCount >= cfg.maxStreams || (streamsByIp.get(ip) || 0) >= cfg.maxStreamsPerIp) throw new HttpError(429, 'Too many live connections. Close some tabs and reload.');
+    if (streamCount >= cfg.maxStreams || (streamsByIp.get(ip) || 0) >= cfg.maxStreamsPerIp || (subscribers.get(slug)?.size || 0) >= cfg.maxStreamsPerApp) throw new HttpError(429, 'Too many live connections. Close some tabs and reload.');
     streamCount++; streamsByIp.set(ip, (streamsByIp.get(ip) || 0) + 1);
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     res.write(': connected\n\n');
@@ -1312,12 +1363,17 @@ export function createShed(opts = {}) {
   function broadcast(slug, event, rule = null) {
     const subs = subscribers.get(slug);
     if (!subs?.size) return;
-    const full = `data: ${JSON.stringify(event)}\n\n`;
+    // author decides who receives a private record; it is never sent, since it is an email even when by isn't.
+    const { author: _author, ...out } = event;
+    const full = `data: ${JSON.stringify(out)}\n\n`;
     let anon;
     for (const [res, v] of subs) {
       if (rule === 'anonymous' && !v.owner) continue;
       if (rule === 'private' && !v.owner && (!v.email || v.email !== event.author)) continue;
-      res.write(v.anonymous ? (anon ??= `data: ${JSON.stringify(redactEvent(event))}\n\n`) : full);
+      // A viewer that isn't reading (a stalled tab, or someone doing it on purpose) would make the server
+      // hold every update for it. Past 1 MB waiting, it's disconnected; its page reconnects and reloads.
+      if (res.writableLength > STREAM_BACKLOG) { res.destroy(); subs.delete(res); continue; }
+      res.write(v.anonymous ? (anon ??= `data: ${JSON.stringify(redactEvent(out))}\n\n`) : full);
     }
   }
 
@@ -1400,6 +1456,7 @@ export function createShed(opts = {}) {
   let metricsServer = null;
   return {
     server, store, cfg, platformUrl, appUrl, telemetry: tel,
+    rateLimitKeys: () => hits.size,
     // Prometheus metrics on their own port, so they're never public (Fly scrapes it privately).
     listenMetrics: (port, host) => new Promise((r) => {
       metricsServer = http.createServer((req, res) => {
@@ -1414,6 +1471,13 @@ export function createShed(opts = {}) {
 }
 
 // ------------------------------------------------------------------- helpers
+// The first four groups of an IPv6 address (its /64), expanding "::".
+export function ipv6Prefix(ip) {
+  const [head, tail = ''] = ip.toLowerCase().split('%')[0].split('::');
+  const h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+  const full = ip.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  return full.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
 // The cookie a logical name is sent as: __Host-<name> over HTTPS, the bare name over plain http.
 export function cookieNameFor(name, secure) {
   return secure ? `__Host-${name}` : name;
@@ -1458,7 +1522,7 @@ function appFromNext(next) {
 
 export function safeNext(next) {
   const s = String(next || '/');
-  return s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') && !/[\r\n]/.test(s) ? s : '/';
+  return s.startsWith('/') && !/[\x00-\x1f\x7f\\]/.test(s) && !s.startsWith('//') ? s : '/';
 }
 
 // shed.json "rules": { "<collection>": "author" }. The only rule so far: editors add, authors change their own.
@@ -1487,10 +1551,34 @@ export function safeRelPath(p) {
   return parts.join('/');
 }
 
-function readBody(req, limit) {
+// Large bodies (deploys) are parsed in memory, which takes several times their size: on a small machine,
+// a few at once would run it out of memory. Only one large body is read at a time; others wait their turn.
+const BIG_BODY = 2 * 1048576;
+let bigQueue = Promise.resolve();
+async function readBody(req, limit) {
+  const declared = Number(req.headers['content-length']);
+  if (declared > limit) {
+    // Answer, then hang up: reading (even to throw away) megabytes nobody will use costs memory and bandwidth.
+    const sock = req.socket;
+    req.resume();
+    setImmediate(() => sock.destroySoon());
+    throw new HttpError(413, 'Request is too large.');
+  }
+  if (limit <= BIG_BODY || (declared && declared <= BIG_BODY)) return readBodyNow(req, limit);
+  // A slow sender can't hold the line: each large body has two minutes to arrive.
+  const turn = bigQueue.then(() => readBodyNow(req, limit, 120e3));
+  // The next large body waits until this one is read and its caller has parsed it (synchronously, right after).
+  bigQueue = turn.then(() => new Promise((r) => setImmediate(r)), () => {});
+  return turn;
+}
+function readBodyNow(req, limit, timeoutMs = 0) {
   return new Promise((resolve, reject) => {
+    // Someone who gave up while waiting their turn: nothing left to read.
+    if (req.destroyed) return reject(new HttpError(400, 'The request was closed.'));
     const chunks = [];
     let n = 0;
+    const timer = timeoutMs ? setTimeout(() => { reject(new HttpError(408, 'The upload took too long. Try again.')); req.destroy(); }, timeoutMs) : null;
+    req.on('close', () => clearTimeout(timer));
     req.on('data', (c) => {
       n += c.length;
       if (n > limit) { reject(new HttpError(413, 'Request is too large.')); req.destroy(); return; }
@@ -1504,7 +1592,19 @@ function readBody(req, limit) {
 async function readJson(req, limit = 64 * 1024) {
   const buf = await readBody(req, limit);
   if (!buf.length) return {};
-  try { return JSON.parse(buf.toString()); } catch { throw new HttpError(400, 'Body is not valid JSON.'); }
+  let v;
+  try { v = JSON.parse(buf.toString()); } catch { throw new HttpError(400, 'Body is not valid JSON.'); }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'Body must be a JSON object.');
+  return v;
+}
+// Finishing a sign-in only from Shed's own pages: another site can't sign a visitor in as someone else (login CSRF).
+function sameSiteOnly(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin' && site !== 'none') throw new HttpError(403, 'Finish signing in on Shed itself.');
+}
+// A path segment from the URL; a malformed escape is the caller's mistake (400), not a server error.
+function decodeSeg(x) {
+  try { return decodeURIComponent(x); } catch { throw new HttpError(400, 'Bad path.'); }
 }
 
 function send(res, status, body, headers = {}) { res.writeHead(status, headers); res.end(body); }

@@ -167,7 +167,9 @@ export function createTelemetry({ db, cfg }) {
     const message = String(err?.message || err).split('\n')[0].slice(0, 300);
     log('error', message, { route, method, status, stack: err?.stack?.split('\n').slice(0, 8).join('\n') });
     track('error', { user, app, meta: { route, method, status, message } });
-    alert(`5xx:${route}:${message.slice(0, 80)}`, `${status} on ${route}: ${message}`, { route, method, status, ...(app ? { app: typeof app === 'string' ? app : app.slug } : {}) }).catch(() => {});
+    // The alert key groups repeats: ids, temp paths and numbers vary between requests, so they don't count.
+    const shape = message.replace(/'[^']*'|"[^"]*"/g, '…').replace(/[0-9a-f]{8}-[0-9a-f-]{27}|\d+/gi, '#').slice(0, 80);
+    alert(`5xx:${route}:${shape}`, `${status} on ${route}: ${message}`, { route, method, status, ...(app ? { app: typeof app === 'string' ? app : app.slug } : {}) }).catch(() => {});
   }
 
   // ------------------------------------------------------------- disk check

@@ -75,6 +75,7 @@ export function openStore(file) {
   // Before 0.6 the no-limits plan was stored as 'team'; that name now means Cloud Team, which comes from membership.
   db.exec("UPDATE users SET plan = 'unlimited' WHERE plan = 'team'");
   const q = (sql) => db.prepare(sql);
+  const wrongCodes = new Map(); // email -> wrong sign-in codes since the last good one or the last reset
   const now = () => Date.now();
 
   const store = {
@@ -126,9 +127,16 @@ export function openStore(file) {
       q('UPDATE login_tokens SET code_hash = ? WHERE token_hash = ?').run(hash(email + ':' + code), hash(t));
       return code;
     },
+    // Five wrong codes for an address and every code sent to it stops working (its links still do).
     consumeLoginCode(email, code) {
       const row = q('SELECT * FROM login_tokens WHERE email = ? AND code_hash = ? AND device_code IS NULL').get(email, hash(email + ':' + String(code).replace(/\D/g, '')));
-      if (!row) return null;
+      if (!row) {
+        const n = (wrongCodes.get(email) || 0) + 1;
+        if (n >= 5) { q('UPDATE login_tokens SET code_hash = NULL WHERE email = ?').run(email); wrongCodes.delete(email); }
+        else wrongCodes.set(email, n);
+        return null;
+      }
+      wrongCodes.delete(email);
       q('DELETE FROM login_tokens WHERE token_hash = ?').run(row.token_hash);
       return row.expires_at < now() ? null : row;
     },
