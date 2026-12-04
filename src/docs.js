@@ -258,28 +258,57 @@ export function render(md) {
 }
 
 // ---------------------------------------------------------------------- pages
-const pages = new Map();
-const order = [];
+// The docs are written for Shed Cloud, whose addresses they use. Any other server shows its own:
+// every shedcloud.dev / shedcloud.app address becomes its own, except on lines about Shed Cloud
+// itself ("On Shed Cloud, …", "Cloud Free", "Cloud Team") and links to Shed Cloud's pricing.
+export const DOCS_HOST = 'shedcloud.dev';
+const CLOUD_LINE = /\bShed Cloud\b|\bCloud (Free|Team)\b/;
+export function localize(md, site) {
+  if (!site) return md;
+  return md.split('\n').map((line) => {
+    if (CLOUD_LINE.test(line)) return line;
+    const kept = [];
+    return line.replace(/https:\/\/shedcloud\.dev\/pricing\b/g, (m) => `\u0001${kept.push(m) - 1}\u0001`)
+      .replace(/https:\/\/shedcloud\.dev/g, site.origin)
+      .replace(/\bshedcloud\.dev\b/g, site.host)
+      .replace(/\bshedcloud\.app\b/g, site.appsHost)
+      .replace(/\u0001(\d+)\u0001/g, (_, i) => kept[i]);
+  }).join('\n');
+}
+
+const SOURCES = [];
 for (const [section, slugs] of SECTIONS) {
   for (const slug of slugs) {
     const file = path.join(DIR, slug + '.md');
-    if (!fs.existsSync(file)) continue;
-    const md = fs.readFileSync(file, 'utf8');
-    const doc = render(md);
-    pages.set(slug, { slug, section, md, ...doc, url: slug === 'index' ? '/docs' : `/docs/${slug}` });
-    order.push(slug);
+    if (fs.existsSync(file)) SOURCES.push({ section, slug, md: fs.readFileSync(file, 'utf8') });
   }
 }
+const order = SOURCES.map((d) => d.slug);
 
-// One small index for the search box: every page and every heading, with a snippet.
-const SEARCH = JSON.stringify([...pages.values()].flatMap((d) => [
-  { t: d.title, s: d.section, u: d.url, x: (d.description || d.lead).slice(0, 160) },
-  ...d.searchable.map(([h, id, text]) => ({ t: h, p: d.title, s: d.section, u: `${d.url}#${id}`, x: text.trim().slice(0, 160) })),
-])).replace(/</g, '\\u003c');
+// Rendered once per set of addresses (Shed Cloud's, or a self-hosted server's).
+const builds = new Map();
+function build(site) {
+  const key = site ? `${site.origin}|${site.host}|${site.appsHost}` : '';
+  if (builds.has(key)) return builds.get(key);
+  const pages = new Map();
+  for (const { section, slug, md: source } of SOURCES) {
+    const md = localize(source, site);
+    pages.set(slug, { slug, section, md, ...render(md), url: slug === 'index' ? '/docs' : `/docs/${slug}` });
+  }
+  // One small index for the search box: every page and every heading, with a snippet.
+  const search = JSON.stringify([...pages.values()].flatMap((d) => [
+    { t: d.title, s: d.section, u: d.url, x: (d.description || d.lead).slice(0, 160) },
+    ...d.searchable.map(([h, id, text]) => ({ t: h, p: d.title, s: d.section, u: `${d.url}#${id}`, x: text.trim().slice(0, 160) })),
+  ])).replace(/</g, '\\u003c');
+  const b = { pages, search };
+  builds.set(key, b);
+  return b;
+}
+build(null);
 
 const NAV = [['/docs', 'Docs'], ['/', 'Product'], [REPO, 'GitHub']];
 
-function sidebar(current, { showSections }) {
+function sidebar(pages, current, { showSections }) {
   return SECTIONS.map(([section, slugs]) => {
     const items = slugs.filter((s) => pages.has(s)).map((s) => {
       const d = pages.get(s);
@@ -293,7 +322,7 @@ function sidebar(current, { showSections }) {
 
 const searchButton = `<button type="button" class="doc-search-btn" data-search-open><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6"/></svg><span>Search docs</span><kbd>/</kbd></button>`;
 
-function article(d) {
+function article(pages, d) {
   const i = order.indexOf(d.slug);
   const prev = pages.get(order[i - 1]), next = pages.get(order[i + 1]);
   const tocItems = d.toc.filter(([l]) => l <= 3);
@@ -311,29 +340,32 @@ function article(d) {
 }
 
 /** The HTML for /docs or /docs/<slug>, or null when there is no such doc. */
-export function docsPage(slug, user) {
+/** site: this server's addresses ({ origin, host, appsHost }), or null on Shed Cloud. */
+export function docsPage(slug, user, site = null) {
+  const { pages, search } = build(site);
   const d = pages.get(slug || 'index');
   if (!d) return null;
-  const nav = sidebar(d, { showSections: d.layout === 'reference' });
+  const nav = sidebar(pages, d, { showSections: d.layout === 'reference' });
   const body = `${DOC_CSS}<div class="docs${d.layout === 'reference' ? ' has-ref' : ''}">
 <aside class="doc-side" aria-label="Docs">${searchButton}<nav class="doc-nav">${nav}</nav></aside>
 <details class="doc-menu"><summary><span>${esc(d.section)}</span> / ${esc(d.title)}</summary>${searchButton}<nav class="doc-nav">${nav}</nav></details>
-${article(d)}
+${article(pages, d)}
 </div>
 <dialog class="doc-search" aria-label="Search the docs"><form method="dialog" class="doc-search-box"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><button value="close" class="is-quiet is-small">Esc</button></form><ul role="listbox" aria-label="Results"></ul><p class="doc-search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open</p></dialog>
-<script type="application/json" id="doc-index">${SEARCH}</script>
+<script type="application/json" id="doc-index">${search}</script>
 <script>${DOC_JS}</script>`;
   return layout(d.slug === 'index' ? 'Docs' : `${d.title} · Docs`, body, user, { nav: NAV, wide: true, description: d.description || d.lead.slice(0, 160) });
 }
 
 /** The raw markdown for /docs/<slug>.md, for people and agents who want the source. */
-export function docsMarkdown(slug) {
-  const d = pages.get(slug);
+export function docsMarkdown(slug, site = null) {
+  const d = build(site).pages.get(slug);
   return d ? d.md : null;
 }
 
 /** /docs/llms.txt: a map of the docs for language models (https://llmstxt.org). */
-export function llmsTxt(origin) {
+export function llmsTxt(origin, site = null) {
+  const { pages } = build(site);
   return `# Shed\n\n> Shed hosts small web apps for teams: deploy a folder, get an address with sign-in, a shared database and live updates, and share it like a doc.\n\nAgents deploying for a user for the first time: follow ${origin}/start.md (sign-in, deploy, share, step by step). Cloud Free is $0.\n\n` +
     SECTIONS.map(([section, slugs]) => `## ${section}\n\n` + slugs.filter((s) => pages.has(s)).map((s) => {
       const d = pages.get(s);

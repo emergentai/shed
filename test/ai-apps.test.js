@@ -18,7 +18,7 @@ const freePort = () => new Promise((r) => { const s = http.createServer().listen
 before(async () => {
   port = await freePort();
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-ai-'));
-  shed = createShed({ port, dataDir, baseUrl: ORIGIN, sendEmail: () => {}, log: () => {}, requestLog: false, freePlan: { apps: 3, deploy_mb: 5, records: 10000, data_mb: 10, versions: 5 } });
+  shed = createShed({ port, dataDir, baseUrl: ORIGIN, sendEmail: () => {}, log: () => {}, requestLog: false, site: true, freePlan: { apps: 3, deploy_mb: 5, records: 10000, data_mb: 10, versions: 5 } });
   await shed.listen(port, '127.0.0.1');
 });
 after(async () => { await shed.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });

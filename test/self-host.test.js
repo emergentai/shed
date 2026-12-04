@@ -38,8 +38,8 @@ test('a self-hosted Shed opens on its sign-in, with no Cloud homepage, pricing o
   }
 });
 
-test('an open cloud shows its homepage and pricing, and reaches out to the contact it was given', async () => {
-  const get = await start({ freePlan: parseFreePlan('on'), contact: 'mailto:sales@example.com' });
+test('with the public site on, a server shows its homepage and pricing, and reaches out to the contact it was given', async () => {
+  const get = await start({ site: true, freePlan: parseFreePlan('on'), contact: 'mailto:sales@example.com' });
   const home = await get('/');
   assert.equal(home.status, 200);
   assert.match(home.text, /href="\/pricing"/);
@@ -47,4 +47,28 @@ test('an open cloud shows its homepage and pricing, and reaches out to the conta
   assert.equal(price.status, 200);
   assert.match(price.text, /href="mailto:sales@example\.com">Reach out</);
   assert.doesNotMatch(price.text, /emergentaisolutions/);
+});
+
+test('an open cloud run by someone else shows no Shed Cloud names, prices or site', async () => {
+  const get = await start({ freePlan: parseFreePlan('on') });
+  assert.equal((await get('/')).status, 302);
+  assert.equal((await get('/pricing')).status, 404);
+  for (const p of ['/start', '/start.md', '/connect']) {
+    const page = await get(p);
+    assert.equal(page.status, 200, p);
+    assert.doesNotMatch(page.text, /Cloud Free|Cloud Team|\$25|href="\/pricing"/, p);
+  }
+  assert.match((await get('/start')).text, /Free plan · \$0/);
+});
+
+test('the docs on a self-hosted server use its own addresses, except where they talk about Shed Cloud', async () => {
+  const get = await start({ appsUrl: 'http://apps.test' });
+  const md = (await get('/docs/ai-apps.md')).text;
+  assert.match(md, /http:\/\/localhost:\d+\/mcp/);
+  assert.doesNotMatch(md, /https:\/\/shedcloud\.dev\/mcp/);
+  const cli = (await get('/docs/cli.md')).text;
+  assert.match(cli, /Leave it out for Shed Cloud \(`https:\/\/shedcloud\.dev`\)/, 'lines about Shed Cloud stay as written');
+  assert.match(cli, /https:\/\/shedcloud\.dev\/pricing/, 'links to Shed Cloud pricing stay');
+  const quick = (await get('/docs/quickstart')).text;
+  assert.match(quick, /my-app-k7f2\.apps\.test/);
 });
