@@ -43,6 +43,7 @@ Shed asks before an owner opens an app's data to editing by anyone with the link
 ## Sign-in
 
 - **Email magic links that need a click.** Opening a link shows a confirm button, so mail scanners that follow links can't use up the sign-in.
+- **Passkeys.** Once signed in, you can add a passkey at `/account` (Face ID, Touch ID, Windows Hello, a phone or a security key) and sign in with it, with no email. Shed keeps only the public key. Every passkey sign-in needs a fresh single-use challenge, the person's verification (biometric or PIN), Shed's own origin and hostname, and a valid signature; a device whose counter goes backwards is refused as a likely copy. Passkeys work on the platform's address only, never on app subdomains.
 - **Terminal sign-in shows a code.** `shed login` prints a code, and the approval page shows the same one, so you only approve the terminal you started.
 - **Rate limits.** Shed sends at most a few sign-in emails per address, and per visitor, in a short window. Refused attempts store nothing.
 - **HTTPS only.** On an `https` server every response carries `Strict-Transport-Security`, for Shed and every app subdomain.

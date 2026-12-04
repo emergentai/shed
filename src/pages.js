@@ -129,7 +129,7 @@ export function layout(title, body, user, opts = {}) {
 <link rel="preload" href="/_shed/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/_shed/kit.css"><style>${PAGE_CSS}</style></head><body>
 <a class="skip" href="#main">Skip to content</a><header class="sh-top"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><a class="sh-mark" href="${esc(opts.home || '/')}">${MARK}shed</a>
-${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</nav>` : ''}<div class="top-end">${THEME_BTN}${opts.home || opts.signingIn ? '' : user ? `<div class="who"><span class="sh-mono sh-mute">${esc(user.email)}</span><form method="post" action="/logout"><button class="is-quiet is-small">Sign out</button></form></div>`
+${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</nav>` : ''}<div class="top-end">${THEME_BTN}${opts.home || opts.signingIn ? '' : user ? `<div class="who"><a class="sh-mono sh-mute" href="/account" title="Your account and passkeys">${esc(user.email)}</a><form method="post" action="/logout"><button class="is-quiet is-small">Sign out</button></form></div>`
     : '<a class="sh-btn is-quiet is-small" href="/login" style="padding:8px 12px;font-size:14px">Sign in</a>'}</div>
 </div></header>
 <main id="main" class="sh-frame page${opts.wide ? ' is-wide' : ''}">${body}</main>${opts.after || ''}
@@ -174,13 +174,111 @@ export function login(next, { email = '', error = '', appName = '', google = fal
   <p class="lead">${appName ? 'If someone shared it with you, use the email address they sent it to. ' : connecting ? 'New to Shed? This makes your free account. Keep this window open: when you click the link in the email, it carries on here. ' : ''}No password. We email you a link and a code that work once, for fifteen minutes.</p>
   <form method="post" action="/login" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}">
     ${error ? `<p class="form-error" id="login-error" role="alert">${esc(error)}</p>` : ''}
-    <label>Your email<input type="email" name="email" value="${esc(email)}" placeholder="you@example.com" autocomplete="email" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
+    <label>Your email<input type="email" name="email" value="${esc(email)}" placeholder="you@example.com" autocomplete="email webauthn" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
     <div><button>Email me a link</button></div>
   </form>
+  <div class="google-row" id="pk-row" hidden><span class="sh-label">Or</span><button type="button" class="is-quiet" id="pk-btn">${KEY_ICON}Sign in with a passkey</button></div>
+  <p class="form-error" id="pk-error" role="alert" hidden></p>
   ${google ? `<form method="post" action="/login/google" class="google-row"><input type="hidden" name="next" value="${esc(next)}">
     <span class="sh-label">Or</span><button class="is-quiet google">${GOOGLE_G}Continue with Google</button></form>` : ''}
   ${reportLink(appName)}
-</div>`, null, { signingIn: true });
+</div>
+<script>${PASSKEY_JS}
+(() => {
+  if (!window.PublicKeyCredential || !navigator.credentials) return;
+  const NEXT = ${JSON.stringify(next).replace(/</g, '\\u003c')};
+  const row = document.getElementById('pk-row'), btn = document.getElementById('pk-btn'), err = document.getElementById('pk-error');
+  row.hidden = false;
+  let ctl = null;
+  // conditional: the passkey is offered in the email field's autofill, without a button press.
+  async function signIn(conditional) {
+    if (ctl) ctl.abort();
+    const mine = ctl = new AbortController();
+    const o = await post('/login/passkey/options');
+    const cred = await navigator.credentials.get({ signal: mine.signal, ...(conditional ? { mediation: 'conditional' } : {}),
+      publicKey: { challenge: fromB64u(o.challenge), rpId: o.rpId, timeout: o.timeout, userVerification: o.userVerification, allowCredentials: [] } });
+    if (!cred) return;
+    const r = cred.response;
+    const done = await post('/login/passkey', { id: cred.id, clientDataJSON: toB64u(r.clientDataJSON), authenticatorData: toB64u(r.authenticatorData),
+      signature: toB64u(r.signature), userHandle: r.userHandle ? toB64u(r.userHandle) : null, next: NEXT });
+    location.replace(done.next);
+  }
+  const show = (e) => { if (e.name === 'AbortError') return; err.hidden = false; err.textContent = e.name === 'NotAllowedError' ? 'No passkey was used. Try again, or use your email.' : e.message; };
+  const quiet = () => PublicKeyCredential.isConditionalMediationAvailable?.().then((ok) => ok && signIn(true).catch((e) => e.name === 'AbortError' || e.name === 'NotAllowedError' || show(e)));
+  btn.addEventListener('click', () => { err.hidden = true; btn.disabled = true; signIn(false).catch((e) => { show(e); quiet(); }).finally(() => { btn.disabled = false; }); });
+  quiet();
+})();
+</script>`, null, { signingIn: true });
+}
+
+const KEY_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4M18 5l2 2M15 8l2 2"/></svg>`;
+
+// Base64url both ways, and a JSON POST that throws the server's message. Shared by sign-in and the account page.
+const PASSKEY_JS = `
+const fromB64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const toB64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+const post = async (p, body, method) => {
+  const r = await fetch(p, { method: method || 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', 'x-shed-csrf': '1' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Something went wrong. Try again.');
+  return j;
+};`;
+
+// Your account: who you're signed in as, and the passkeys that can sign you in.
+export function account(user, cfg, passkeys) {
+  return layout('Your account', `
+<div class="narrow">
+  <h1 class="h-msg">Your account.</h1>
+  <p class="lead">You sign in to Shed as <b>${esc(user.email)}</b>.</p>
+  <section style="margin-top:36px">
+    <h2>Passkeys</h2>
+    <p class="sh-mute" style="margin-top:8px">Sign in with Face ID, Touch ID, Windows Hello or your phone, instead of waiting for an email. The passkey stays on your device; Shed only keeps a key that can check it.</p>
+    <p class="form-error" id="pk-error" role="alert" hidden></p>
+    <table class="sh-ledger" id="pk-list" style="margin-top:18px"${passkeys.length ? '' : ' hidden'}><thead><tr><th>Passkey</th><th>Added</th><th>Last used</th><th></th></tr></thead><tbody>${passkeys.map((k) => `
+      <tr data-id="${esc(k.id)}"><td>${esc(k.name)}</td><td class="sh-mono">${new Date(k.created_at).toISOString().slice(0, 10)}</td><td class="sh-mono">${k.last_used_at ? new Date(k.last_used_at).toISOString().slice(0, 10) : 'Never'}</td>
+      <td style="text-align:right;white-space:nowrap"><button class="is-quiet is-small" data-rename>Rename</button> <button class="is-quiet is-small" data-remove>Remove</button></td></tr>`).join('')}</tbody></table>
+    <p class="sh-mute" id="pk-none"${passkeys.length ? ' hidden' : ''} style="margin-top:14px">No passkeys yet. You sign in with an email link${cfg.google ? ' or Google' : ''}.</p>
+    <div class="row" style="margin-top:20px"><button id="pk-add">${KEY_ICON}Add a passkey</button></div>
+    <p class="sh-mute" id="pk-unsupported" hidden>This browser can't make passkeys. Try Safari, Chrome, Edge or Firefox on an up-to-date device.</p>
+  </section>
+</div>
+<script>${PASSKEY_JS}
+const err = document.getElementById('pk-error');
+const show = (e) => { if (e.name === 'AbortError') return; err.hidden = false; err.textContent = e.name === 'NotAllowedError' ? 'No passkey was made. Try again when you\\'re ready.' : e.name === 'InvalidStateError' ? 'This device already has a Shed passkey for you.' : e.message; };
+const add = document.getElementById('pk-add');
+if (!window.PublicKeyCredential || !navigator.credentials) { add.hidden = true; document.getElementById('pk-unsupported').hidden = false; }
+add.addEventListener('click', async () => {
+  err.hidden = true; add.disabled = true;
+  try {
+    const o = await post('/api/passkeys/options');
+    const cred = await navigator.credentials.create({ publicKey: { ...o, challenge: fromB64u(o.challenge), user: { ...o.user, id: fromB64u(o.user.id) },
+      excludeCredentials: o.excludeCredentials.map((c) => ({ ...c, id: fromB64u(c.id) })) } });
+    const r = cred.response;
+    if (typeof r.getPublicKey !== 'function' || !r.getPublicKey()) throw new Error('This browser is too old to add a passkey. Update it and try again.');
+    await post('/api/passkeys', { id: cred.id, clientDataJSON: toB64u(r.clientDataJSON), authenticatorData: toB64u(r.getAuthenticatorData()),
+      publicKey: toB64u(r.getPublicKey()), alg: r.getPublicKeyAlgorithm(), transports: r.getTransports ? r.getTransports() : [] });
+    location.reload();
+  } catch (e) { show(e); } finally { add.disabled = false; }
+});
+document.getElementById('pk-list').addEventListener('click', async (e) => {
+  const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+  const path = '/api/passkeys/' + encodeURIComponent(tr.dataset.id);
+  err.hidden = true;
+  try {
+    if (e.target.closest('[data-remove]')) {
+      if (!confirm('Remove the passkey "' + tr.cells[0].textContent + '"? It won\\'t sign you in to Shed any more. Also delete it from the device, in its password settings.')) return;
+      await post(path, null, 'DELETE');
+      tr.remove();
+      if (!document.querySelector('#pk-list tbody tr')) { document.getElementById('pk-list').hidden = true; document.getElementById('pk-none').hidden = false; }
+    } else if (e.target.closest('[data-rename]')) {
+      const name = prompt('Name this passkey', tr.cells[0].textContent);
+      if (!name) return;
+      await post(path, { name }, 'PATCH');
+      tr.cells[0].textContent = name.trim().slice(0, 60);
+    }
+  } catch (x) { show(x); }
+});
+</script>`, user);
 }
 
 const GOOGLE_G = `<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>`;
