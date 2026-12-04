@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createShed } from '../src/server.js';
-import { parseFreePlan, parseTeamPlan, TEAM_DEFAULTS, PLANS } from '../src/plans.js';
+import { parseFreePlan, parseTeamPlan, TEAM_DEFAULTS, plans } from '../src/plans.js';
 import { allowList } from '../src/cli.js';
 
 let shed, port, base, dataDir;
@@ -29,7 +29,7 @@ before(async () => {
     }
     return realFetch(url, init);
   };
-  shed = createShed({
+  shed = createShed({ freeName: 'Cloud Free', teamName: 'Cloud Team', teamPrice: '$25 per team / month, flat',
     port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {},
     adminEmails: allowList('boss@shed.dev'),
     freePlan: parseFreePlan('apps=1'),
@@ -79,15 +79,18 @@ test('team plan spec: defaults are 20 apps, and typos are refused', () => {
   assert.equal(parseTeamPlan('on').apps, 20);
   assert.equal(parseTeamPlan('apps=7').apps, 7);
   assert.throws(() => parseTeamPlan('aps=7'), /SHED_TEAM_PLAN/);
-  const team = PLANS.find((p) => p.id === 'team');
+  const team = plans({ planNames: { free: 'Cloud Free', team: 'Cloud Team' }, teamPrice: '$25 per team / month, flat' }).find((p) => p.id === 'team');
   assert.equal(team.price, '$25');
-  assert.match(team.cta, /EmergentAI/);
+  assert.equal(team.per, 'per team / month, flat');
+  assert.equal(plans({}).find((p) => p.id === 'team').name, 'Team plan', 'no Shed Cloud names by default');
+  assert.equal(team.cta, 'Reach out');
 });
 
-test('only a Shed admin can switch a team on; everyone else is pointed at EmergentAI', async () => {
+test('only a Shed admin can switch a team on; everyone else is pointed at the server\'s contact', async () => {
   const r = await req('POST', base, '/api/teams', { headers: auth(lead), body: { slug: 'acme', name: 'Acme' } });
   assert.equal(r.status, 403);
-  assert.match(r.json().error, /reach out: emergentaisolutions@gmail\.com/);
+  assert.match(r.json().error, /this server's admins/);
+  assert.doesNotMatch(r.json().error, /emergentai/i);
   assert.equal(shed.store.team('acme'), undefined);
 });
 
@@ -246,7 +249,7 @@ test('the team settings page and the admin page', async () => {
   assert.match(dash.text, /"teams":\[\{"slug":"acme"/);
   const bw = shed.store.createSession(shed.store.userByEmail('boss@shed.dev').id, 'web');
   const adm = await req('GET', base, '/admin', { headers: { cookie: `shed_session=${bw}` } });
-  assert.match(adm.text, /Switch on Cloud Team/);
+  assert.match(adm.text, /Switch on the team/);
   assert.match(adm.text, /Acme Inc/);
 });
 

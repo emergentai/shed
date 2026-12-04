@@ -4,6 +4,7 @@
 //   /start.md  the full walkthrough an agent follows the first time
 //   /skill.md  a short skill (Claude Code SKILL.md format) so later sessions know Shed
 import { DEFAULT_SERVER } from './client.js';
+import { planNames } from './plans.js';
 
 const origin = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 const isCloud = (cfg) => origin(cfg) === DEFAULT_SERVER;
@@ -30,7 +31,7 @@ You're a coding agent, and the person you're working with wants what you built (
 
 **What Shed is.** Shed hosts small web apps. A folder with an \`index.html\` gets its own address, sign-in, a shared JSON database, live updates and Google-Docs-style sharing (viewer, editor, owner). There is no backend to write and none to run.${plan ? `
 
-**What it costs.** Nothing. Cloud Free is $0 with no card: ${plan.apps} apps, unlimited viewers and editors, ${plan.deploy_mb} MB per deploy, ${plan.data_mb} MB of data per app. Don't ask the person about pricing unless they hit a limit.` : ''}
+**What it costs.** Nothing. ${planNames(cfg).free} is $0 with no card: ${plan.apps} apps, unlimited viewers and editors, ${plan.deploy_mb} MB per deploy, ${plan.data_mb} MB of data per app. Don't ask the person about pricing unless they hit a limit.` : ''}
 
 **Server:** ${server}
 
@@ -40,7 +41,7 @@ You're a coding agent, and the person you're working with wants what you built (
 ${x('whoami')}
 \`\`\`
 
-If it prints an email address, skip to step 3. If it also lists a \`team:\`, the person is on a Cloud Team: ask whether this app is for that team. If it is, add \`--team <team>\` to the deploy below, so everyone on the team can open it and it doesn't use up the person's own apps.
+If it prints an email address, skip to step 3. If it also lists a \`team:\`, the person is on a team: ask whether this app is for that team. If it is, add \`--team <team>\` to the deploy below, so everyone on the team can open it and it doesn't use up the person's own apps.
 
 ## 2. Sign in (the person clicks one link)
 
@@ -99,7 +100,7 @@ If it fails:
 | "…" is taken | Someone else has that name. Pick another \`--name\`. |
 | No index.html in … | Deploy the folder that has \`index.html\` at its top (the build output). |
 | Deploy is too large | Deploy only the built output, without source maps, videos or data files. |${plan ? `
-| Cloud Free includes ${plan.apps} apps | Tell the person. They can delete an app they don't need (\`${x('rm <app> --yes')}\`, ask first: it deletes its data) or redeploy over an existing one. |` : ''}
+| ${planNames(cfg).free} includes ${plan.apps} apps | Tell the person. They can delete an app they don't need (\`${x('rm <app> --yes')}\`, ask first: it deletes its data) or redeploy over an existing one. |` : ''}
 | Not signed in | Go back to step 2. |
 
 ## 5. Share it

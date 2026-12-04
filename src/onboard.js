@@ -1,7 +1,7 @@
 // The getting-started page (/start) and pricing (/pricing). Most people arrive with a coding
 // agent open, so the first thing /start offers is one sentence to say to it.
 import { esc, layout, cmd, server, REPO } from './pages.js';
-import { PLANS, FREE_DEFAULTS, TEAM_DEFAULTS } from './plans.js';
+import { plans, planNames, FREE_DEFAULTS, TEAM_DEFAULTS } from './plans.js';
 
 /** The one sentence people say to their agent. */
 export const agentPrompt = (cfg) => `Put this on Shed so I can share it. Follow ${server(cfg)}/start.md`;
@@ -44,7 +44,7 @@ export function start(cfg, user) {
   const f = cfg.freePlan || FREE_DEFAULTS;
   const s = server(cfg);
   const body = `<div class="start">
-<span class="sh-label">Get started · Free</span>
+<span class="sh-label">Get started${cfg.freePlan ? ' · Free' : ''}</span>
 <h1 style="margin-top:14px">Ship it in two minutes.</h1>
 <p class="lead">Shed gives the thing you built a link, sign-in, a database and a share button. The free plan needs no card. The only step you do by hand is clicking one email.</p>
 
@@ -84,21 +84,21 @@ export function start(cfg, user) {
   </div>
 </div>
 
-<div class="planstrip">
-  <span class="sh-tape is-signal">Cloud Free · $0</span>
+${cfg.freePlan ? `<div class="planstrip">
+  <span class="sh-tape is-signal">${esc(planNames(cfg).free)} · $0</span>
   <ul><li>${f.apps} apps</li><li>Unlimited viewers and editors</li><li>${f.deploy_mb} MB per deploy</li><li>${f.data_mb} MB data per app</li><li>Last ${f.versions} versions</li></ul>
-  <a href="/pricing">All plans</a>
-</div>
+  ${cfg.site ? '<a href="/pricing">All plans</a>' : ''}
+</div>` : ''}
 <p class="sh-mute" style="margin-top:18px;font-size:14px">${user ? `Signed in as ${esc(user.email)}. <a href="/">Your apps</a>.` : 'Already have an account? Your agent will find it; or <a href="/login">sign in</a> to see your apps.'} Rather run your own? <a href="/docs/self-host">Self-host Shed</a>, free and open source.</p>
 </div>`;
   return layout('Get started', body, user, {
     head: `<style>${CSS}</style>`,
     description: 'Put what you built online in two minutes: say one sentence to your coding agent, click one email, get a link you can share. Free.',
-    nav: nav(),
+    nav: nav(cfg),
   });
 }
 
-const nav = () => [['/start', 'Get started'], ['/connect', 'Claude'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']];
+const nav = (cfg) => [['/start', 'Get started'], ['/connect', 'Claude'], ...(cfg?.site ? [['/pricing', 'Pricing']] : []), ['/docs', 'Docs'], [REPO, 'GitHub']];
 
 const PRICING_CSS = `
 .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1120px; margin-top: 48px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
@@ -121,8 +121,8 @@ export function pricing(cfg, user) {
   const f = cfg.freePlan || FREE_DEFAULTS;
   const t = cfg.teamPlan || TEAM_DEFAULTS;
   // Cloud Team is switched on per organization, so its button is a conversation, not a checkout.
-  const href = { free: '/start', team: cfg.contact };
-  const cards = PLANS.map((p) => `<div class="plan${p.id === 'free' ? ' is-free' : ''}">
+  const href = { free: '/start', team: cfg.contact || '/feedback' };
+  const cards = plans(cfg).map((p) => `<div class="plan${p.id === 'free' ? ' is-free' : ''}">
     <span class="sh-label">${esc(p.name)}</span>
     <div><div class="price">${esc(p.price)}</div><div class="per">${esc(p.per)}</div></div>
     <div class="sh-mute" style="font-size:14px">${esc(p.for)}</div>
@@ -131,22 +131,22 @@ export function pricing(cfg, user) {
   </div>`).join('');
   const oss = `<div class="plan"><span class="sh-label">Open source</span><div><div class="price">Free</div><div class="per">on your own server</div></div>
     <div class="sh-mute" style="font-size:14px">Self-hosters and tinkerers</div>
-    <ul><li>Everything in Cloud Free, on your hardware</li><li>No app or data limits you didn't set</li><li>Invite-only publishing</li><li>AGPL-3.0, MIT-licensed SDK</li><li>One process, one SQLite file</li></ul>
+    <ul><li>Everything in ${esc(planNames(cfg).free)}, on your hardware</li><li>No app or data limits you didn't set</li><li>Invite-only publishing</li><li>AGPL-3.0, MIT-licensed SDK</li><li>One process, one SQLite file</li></ul>
     <a class="sh-btn is-quiet" href="/docs/self-host">Self-host guide</a></div>`;
   const body = `<span class="sh-label">Pricing</span>
 <h1 style="margin-top:14px;max-width:16ch">Viewers are free. Always.</h1>
-<p class="lead" style="margin-top:22px">Cloud Free is open to everyone, with no card. Cloud Team is $25 a month per team, set up with you. Or run the same open-source server yourself.</p>
+<p class="lead" style="margin-top:22px">${esc(planNames(cfg).free)} is open to everyone, with no card. ${esc(planNames(cfg).team)}${cfg.teamPrice ? ` is ${esc(cfg.teamPrice)},` : ' is'} set up with you. Or run the same open-source server yourself.</p>
 <div class="plans">${cards}${oss}</div>
 <div class="faq">
   <div><h3>Who counts against my limits?</h3><p>Only apps you create. People you share with, as viewers or editors, don't count and need no account of their own beyond an email.</p></div>
   <div><h3>What happens at a free limit?</h3><p>Nothing breaks. An app past the limit, or an oversized deploy, is refused with a message saying why; your live apps and their data keep working.</p></div>
-  <div><h3>Do I need a card for Cloud Free?</h3><p>No. Sign in with your email and deploy. There's no trial clock.</p></div>
+  <div><h3>Do I need a card for ${esc(planNames(cfg).free)}?</h3><p>No. Sign in with your email and deploy. There's no trial clock.</p></div>
   <div><h3>Can my agent sign me up?</h3><p>Yes. Say <a href="/start">one sentence</a> to it. It asks for your email; you click one link.</p></div>
   <div><h3>Is my data private?</h3><p>An app opens only for the people you add until you choose otherwise. Each app has its own origin, so no app can read another's data. See <a href="/docs/security">Security</a>.</p></div>
-  <div><h3>How do we get Cloud Team?</h3><p><a href="${esc(cfg.contact)}">Reach out to EmergentAI</a>. We switch it on for your organization and make you its admin; you add your people. It's $25 a month per team, flat, for up to ${t.members} members, billed by invoice. Need more members? Ask.</p></div>
-  <div><h3>Do team apps use up my free apps?</h3><p>No. A team's ${t.apps} apps are its own; your Cloud Free apps stay yours. Move an app between them any time.</p></div>
-  <div><h3>Need more than that?</h3><p><a href="${esc(cfg.contact)}">Talk to us</a>, or self-host: the open-source server has no limits you didn't set.</p></div>
+  <div><h3>How do we get ${esc(planNames(cfg).team)}?</h3><p><a href="${esc(cfg.contact || '/feedback')}">Reach out</a>. We switch it on for your organization and make you its admin; you add your people. ${cfg.teamPrice ? `It's ${esc(cfg.teamPrice)}, for` : 'It covers'} up to ${t.members} members. Need more members? Ask.</p></div>
+  <div><h3>Do team apps use up my free apps?</h3><p>No. A team's ${t.apps} apps are its own; your own free apps stay yours. Move an app between them any time.</p></div>
+  <div><h3>Need more than that?</h3><p><a href="${esc(cfg.contact || '/feedback')}">Talk to us</a>, or self-host: the open-source server has no limits you didn't set.</p></div>
   <div><h3>Can I leave?</h3><p>Any time. Shed is open source: run the same server yourself and deploy the same folders to it.</p></div>
 </div>`;
-  return layout('Pricing', body, user, { head: `<style>${PRICING_CSS}</style>`, nav: nav(), description: 'Shed pricing: Cloud Free and Cloud Team are $0 with unlimited viewers, or self-host the open-source server.' });
+  return layout('Pricing', body, user, { head: `<style>${PRICING_CSS}</style>`, nav: nav(cfg), description: `Shed pricing: ${planNames(cfg).free} and ${planNames(cfg).team}, with unlimited viewers, or self-host the open-source server.` });
 }

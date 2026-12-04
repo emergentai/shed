@@ -187,7 +187,7 @@ $ shed rm my-app --yes
 
 ## Teams
 
-[Cloud Team](teams.md) commands. Your teams are switched on by Shed; [reach out](mailto:emergentaisolutions@gmail.com) for one.
+[Team](teams.md) commands. Teams are switched on by your Shed's admins; on Shed Cloud, [ask for one](https://shedcloud.dev/pricing).
 
 | Command | Does |
 |---|---|

@@ -16,7 +16,7 @@ import { openStore, rank, token, signinAllows, TEAM_ROLES } from './store.js';
 import { TEAM_DEFAULTS } from './plans.js';
 import { createGoogleSignIn, GOOGLE_PATH } from './google.js';
 import * as pages from './pages.js';
-import { docsPage, docsMarkdown, llmsTxt } from './docs.js';
+import { docsPage, docsMarkdown, llmsTxt, DOCS_HOST } from './docs.js';
 import { startMarkdown, skillMarkdown } from './start.js';
 import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage } from './admin.js';
@@ -161,7 +161,14 @@ export function createShed(opts = {}) {
     google: opts.google?.clientId && opts.google?.clientSecret ? opts.google : null,
     admins: opts.adminEmails || null, // optional (email) => boolean: may delete any app, to take down abuse
     // Where "Reach out to EmergentAI" goes: an email by default, so people write to us rather than land on a website.
-    contact: opts.contact || 'mailto:emergentaisolutions@gmail.com',
+    // Who runs this server, for "reach out" links (SHED_CONTACT). None by default: a self-hosted Shed
+    // never points its people at EmergentAI.
+    contact: opts.contact || null,
+    // The public site (the homepage and /pricing), and what plans are called and cost. Off and neutral by
+    // default; Shed Cloud sets them in its own config (SHED_SITE, SHED_FREE_NAME, SHED_TEAM_NAME, SHED_TEAM_PRICE).
+    site: !!opts.site,
+    planNames: { free: opts.freeName || 'Free plan', team: opts.teamName || 'Team plan' },
+    teamPrice: opts.teamPrice || null,
     // Where abuse reports can also go by email (shown on /abuse). The report form works without it.
     abuseEmail: opts.abuseEmail || null,
     // Telemetry: JSON log lines, and where alerts go (admin inboxes and/or a Slack or Discord webhook).
@@ -486,21 +493,21 @@ export function createShed(opts = {}) {
     const plan = planFor(user);
     const l = limitsFor(user);
     return {
-      name: plan, label: { free: 'Cloud Free', unlimited: 'Cloud (no limits)', 'self-hosted': 'Self-hosted' }[plan] || plan,
+      name: plan, label: { free: cfg.planNames.free, unlimited: 'No limits', 'self-hosted': 'Self-hosted' }[plan] || plan,
       limits: { apps: fin(l.apps), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions },
       usage: { apps: store.appsOwnedBy(user.id) },
       teams: store.teamsFor(user.email).map(teamSummary),
-      ...(plan === 'free' ? { upgrade_url: platformUrl('/pricing') } : {}),
+      ...(plan === 'free' && cfg.site ? { upgrade_url: platformUrl('/pricing') } : {}),
     };
   }
   function teamSummary(t) {
     const l = teamLimits();
-    return { slug: t.slug, name: t.name, url: teamUrl(t.slug), role: t.role || null, plan: cfg.freePlan ? 'Cloud Team' : 'Self-hosted',
+    return { slug: t.slug, name: t.name, url: teamUrl(t.slug), role: t.role || null, plan: cfg.freePlan ? cfg.planNames.team : 'Self-hosted', price: cfg.freePlan ? cfg.teamPrice : null,
       usage: { apps: t.apps, members: t.members },
       limits: { apps: fin(l.apps), members: fin(l.members), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions } };
   }
   // The contact as people read it in a message: the address, not the mailto: link.
-  const reachOut = cfg.contact.replace(/^mailto:/i, '');
+  const reachOut = cfg.contact ? `Reach out: ${cfg.contact.replace(/^mailto:/i, '')}` : 'Ask the people who run this Shed.';
   const isAdmin = (user) => !!(user && cfg.admins?.(user.email));
   // Free apps stop growing when the disk is nearly full; everything already there keeps working.
   function freeDiskGuard(lim, user, slug) {
@@ -508,7 +515,7 @@ export function createShed(opts = {}) {
     const d = tel.diskUsage();
     if (d && d.ratio > cfg.freeDiskStop) {
       tel.alert('disk:free-stop', `Free apps can't grow: the disk is ${Math.round(d.ratio * 100)}% full`, { fix: 'Extend the volume: fly volumes extend <id> -s <GB>' }).catch(() => {});
-      throw limitHit('disk', user, slug, 507, `Shed Cloud is short on space for free apps right now, so this change wasn't saved. Your app and its data are fine. Try again later.${freeNote(user)}`);
+      throw limitHit('disk', user, slug, 507, `This Shed is short on space for free apps right now, so this change wasn't saved. Your app and its data are fine. Try again later.${freeNote(user)}`);
     }
   }
   // Every email Shed sends to someone who didn't ask the server for it themselves counts here.
@@ -520,7 +527,7 @@ export function createShed(opts = {}) {
   // that (base64 adds a third, JSON a little), so a free account can't make the server hold the server-wide maximum.
   // Twice the limit, so a deploy that is a little over still gets a message that says by how much.
   const maxBodyFor = (user) => Math.max(limitsFor(user).deployBytes, store.teamsFor(user.email).length ? teamLimits().deployBytes : 0) * 2 * 1.4 + 64 * 1024;
-  const freeNote = (user) => planFor(user) === 'free' ? ` Need more? ${platformUrl('/pricing')}` : '';
+  const freeNote = (user) => planFor(user) === 'free' && cfg.site ? ` Need more? ${platformUrl('/pricing')}` : '';
 
   // Over HTTPS every Shed cookie carries the __Host- prefix: the browser then refuses one set with a
   // Domain, so an app on a sibling subdomain can't plant ("toss") a session on Shed or on another app.
@@ -543,7 +550,9 @@ export function createShed(opts = {}) {
 
     if (p === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       // The dashboard's data goes in the page, so it paints complete instead of a placeholder that fills in.
-      return html(res, 200, webUser ? pages.dashboard(webUser, cfg, { onboarding: onboardingFor(webUser), apps: appsFor(webUser) }) : pages.home(cfg));
+      if (webUser) return html(res, 200, pages.dashboard(webUser, cfg, { onboarding: onboardingFor(webUser), apps: appsFor(webUser) }));
+      // The public homepage only where the operator turns it on (SHED_SITE). A company's own Shed opens on its sign-in.
+      return cfg.site ? html(res, 200, pages.home(cfg)) : redirect(res, '/login');
     }
     // An app's settings page. The page loads the app over the API, which does the access check.
     const appPath = p.match(/^\/apps\/([^/]+)\/?$/);
@@ -773,15 +782,17 @@ export function createShed(opts = {}) {
     if (p === '/start' && req.method === 'GET') return html(res, 200, pages.start(cfg, webUser));
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/skill.md' && req.method === 'GET') return send(res, 200, skillMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
-    if (p === '/pricing' && req.method === 'GET') return html(res, 200, pages.pricing(cfg, webUser));
+    if (p === '/pricing' && req.method === 'GET' && cfg.site) return html(res, 200, pages.pricing(cfg, webUser));
     if ((p === '/docs' || p.startsWith('/docs/')) && req.method === 'GET') {
       const slug = p.slice('/docs'.length).replace(/^\/|\/$/g, '');
-      if (slug === 'llms.txt') return send(res, 200, llmsTxt(platformUrl('').replace(/\/$/, '')), { 'Content-Type': 'text/plain; charset=utf-8' });
+      // The docs are written with Shed Cloud's addresses; any other server shows its own.
+      const site = cfg.baseHost === DOCS_HOST ? null : { origin: platformUrl('').replace(/\/$/, ''), host: cfg.baseHost, appsHost: cfg.appsHost };
+      if (slug === 'llms.txt') return send(res, 200, llmsTxt(platformUrl('').replace(/\/$/, ''), site), { 'Content-Type': 'text/plain; charset=utf-8' });
       if (slug.endsWith('.md')) {
-        const md = docsMarkdown(slug.slice(0, -3));
+        const md = docsMarkdown(slug.slice(0, -3), site);
         if (md) return send(res, 200, md, { 'Content-Type': 'text/markdown; charset=utf-8' });
       }
-      const page = docsPage(slug, webUser);
+      const page = docsPage(slug, webUser, site);
       if (page) return html(res, 200, page);
     }
     return html(res, 404, pages.message('Not found.'));
@@ -1088,7 +1099,7 @@ export function createShed(opts = {}) {
       return json(res, 200, { teams: store.teamsFor(user.email).map(teamSummary), ...(isAdmin(user) ? { all: store.allTeams().map(teamSummary) } : {}) });
     }
     if (!slug && m === 'POST') {
-      if (!isAdmin(user)) throw new HttpError(403, `Cloud Team is switched on by Shed for each organization. To get it, reach out: ${reachOut}`);
+      if (!isAdmin(user)) throw new HttpError(403, `Teams are switched on by this server's admins. ${reachOut}`);
       const body = await readJson(req);
       const tslug = String(body.slug || '').trim().toLowerCase();
       checkTeamSlug(tslug);
@@ -1110,7 +1121,7 @@ export function createShed(opts = {}) {
     }
     if (action === '' && m === 'DELETE') {
       const { team } = teamFor(slug, user);
-      if (!isAdmin(user)) throw new HttpError(403, `Only Shed can switch a team off. Reach out: ${reachOut}`);
+      if (!isAdmin(user)) throw new HttpError(403, `Only this server's admins can switch a team off. ${reachOut}`);
       const n = store.teamAppCount(slug);
       if (n) throw new HttpError(409, `${team.name} still has ${n} app${n === 1 ? '' : 's'}. Delete them, or move them out with: npx shedcloud team move <app> --personal`);
       store.deleteTeam(slug);
@@ -1130,7 +1141,7 @@ export function createShed(opts = {}) {
       store.tx(() => {
         for (const c of changes) store.setTeamMember(slug, c.email, c.role);
         const n = store.teamMembers(slug).length;
-        if (n > lim.members) throw limitHit('team_members', user, null, 402, `${team.name} can have ${lim.members} members on Cloud Team, and this would make ${n}. Need more? ${reachOut}`);
+        if (n > lim.members) throw limitHit('team_members', user, null, 402, `${team.name} can have ${lim.members} members on ${cfg.planNames.team}, and this would make ${n}. Need more? ${reachOut}`);
         if (!store.teamAdmins(slug)) throw new HttpError(400, `${team.name} needs at least one admin. Make someone else an admin first.`);
       });
       tel.track('team_members', { user, meta: { team: slug, added: changes.filter((c) => c.role !== 'none').length, removed: changes.filter((c) => c.role === 'none').length } });
@@ -1174,7 +1185,7 @@ export function createShed(opts = {}) {
       const { team } = teamFor(to, user);
       const lim = teamLimits();
       const have = store.teamAppCount(to);
-      if (have >= lim.apps) throw limitHit('team_apps', user, app.slug, 402, `${team.name} has ${have} of ${lim.apps} apps on Cloud Team. Delete one it no longer needs, or ask for more: ${reachOut}`);
+      if (have >= lim.apps) throw limitHit('team_apps', user, app.slug, 402, `${team.name} has ${have} of ${lim.apps} apps on ${cfg.planNames.team}. Delete one it no longer needs, or ask for more: ${reachOut}`);
       checkFits(app, lim);
     } else {
       const owner = store.userById(app.owner_id);
@@ -1232,13 +1243,13 @@ export function createShed(opts = {}) {
     const lim = app ? limitsForApp(app) : team ? teamLimits() : limitsFor(user);
     if (!app && team) {
       const have = store.teamAppCount(team.slug);
-      if (have >= lim.apps) throw limitHit('team_apps', user, slug, 402, `${team.name} has ${have} of ${lim.apps} apps on Cloud Team. Deploy a new version of one of them, or delete one it no longer needs. Need more? ${reachOut}`);
+      if (have >= lim.apps) throw limitHit('team_apps', user, slug, 402, `${team.name} has ${have} of ${lim.apps} apps on ${cfg.planNames.team}. Deploy a new version of one of them, or delete one it no longer needs. Need more? ${reachOut}`);
     } else if (!app) {
       const have = store.appsOwnedBy(user.id);
       if (have >= lim.apps) {
         const mine = store.personalApps(user.id);
         const teams = store.teamsFor(user.email);
-        throw limitHit('apps', user, slug, 402, `Cloud Free includes ${lim.apps} apps, and you have ${have} (${mine.join(', ')}). Deploy a new version of one of them, or delete one you no longer need with: npx shedcloud rm <app> --yes.${teams.length ? ` Or deploy it into your team: --team ${teams[0].slug}` : ''}${freeNote(user)}`);
+        throw limitHit('apps', user, slug, 402, `${cfg.planNames.free} includes ${lim.apps} apps, and you have ${have} (${mine.join(', ')}). Deploy a new version of one of them, or delete one you no longer need with: npx shedcloud rm <app> --yes.${teams.length ? ` Or deploy it into your team: --team ${teams[0].slug}` : ''}${freeNote(user)}`);
       }
     }
     const files = Array.isArray(body.files) ? body.files : [];

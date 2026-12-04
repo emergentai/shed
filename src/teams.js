@@ -65,11 +65,11 @@ async function load() {
     '<tr><td>Members</td><td>' + U.members + (L.members ? ' of ' + L.members + meter(U.members, L.members) : '') + '</td></tr>' +
     '<tr><td>Per deploy</td><td>' + L.deploy_mb + ' MB</td></tr><tr><td>Data per app</td><td>' + L.data_mb_per_app + ' MB, ' + L.records_per_app.toLocaleString() + ' records</td></tr>' +
     '<tr><td>Versions kept</td><td>Last ' + L.versions + '</td></tr></tbody></table>' +
-    '<p class="sh-mute" style="font-size:14px;margin-top:12px">Team apps don\\'t count against anyone\\'s own apps. Need more? <a href="' + esc(CONTACT) + '">Reach out to EmergentAI</a>.</p>';
+    '<p class="sh-mute" style="font-size:14px;margin-top:12px">Team apps don\\'t count against anyone\\'s own apps. ' + (CONTACT ? 'Need more? <a href="' + esc(CONTACT) + '">Reach out</a>.' : '') + '</p>';
   el.innerHTML = head +
     section('Apps', 'Everyone on the team can open these. Each app\\'s owner chooses whether the team can view or edit it.', apps + deployHint) +
     section('People', admin ? 'Members open and deploy team apps. Admins also manage people and every team app.' : 'Only a team admin can add or remove people.', people) +
-    section('Plan', esc(t.plan) + (t.plan === 'Cloud Team' ? ' is $25 a month per team, flat.' : '.'), limits);
+    section('Plan', esc(t.plan) + (t.price ? ': ' + esc(t.price) + '.' : '.'), limits);
 }
 const change = async (members, invite) => {
   try {

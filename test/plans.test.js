@@ -22,7 +22,8 @@ before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-plans-'));
   configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-cfg-'));
   process.env.SHED_CONFIG = path.join(configDir, 'config.json');
-  shed = createShed({
+  // Configured the way Shed Cloud is.
+  shed = createShed({ contact: 'mailto:sales@shed.test', site: true, freeName: 'Cloud Free', teamName: 'Cloud Team', teamPrice: '$25 per team / month, flat',
     port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {},
     allowedEmails: allowList('@team.com'), adminEmails: allowList('admin@team.com'),
     freePlan: parseFreePlan('apps=2,deploy_mb=1,records=3,data_mb=1,versions=2'),
@@ -113,7 +114,7 @@ test('allow-listed people get the server\'s limits: no app limit', async () => {
   for (const s of ['t1', 't2', 't3']) assert.equal((await deploy(t, s)).status, 200);
   const me = (await req('GET', base, '/api/me', { headers: auth(t) })).json();
   assert.equal(me.plan.name, 'unlimited');
-  assert.equal(me.plan.label, 'Cloud (no limits)');
+  assert.equal(me.plan.label, 'No limits');
   assert.equal(me.plan.limits.apps, null);
   assert.equal(me.plan.upgrade_url, undefined);
 });
@@ -159,9 +160,9 @@ test('getting-started pages: /start, /start.md, /skill.md, /pricing', async () =
   assert.match(skill.text, /^---\nname: shed\ndescription: /);
   const price = await req('GET', base, '/pricing');
   assert.match(price.text, /Viewers are free/);
-  // Cloud Team is $25 a month, and asked for rather than bought: its button reaches out to EmergentAI.
+  // Cloud Team is $25 a month, and asked for rather than bought: its button goes to the server's contact.
   assert.match(price.text, /Cloud Team<\/span>\s*<div><div class="price">\$25<\/div><div class="per">per team \/ month, flat/);
-  assert.match(price.text, /href="mailto:emergentaisolutions@gmail\.com">Reach out to EmergentAI/);
+  assert.match(price.text, /href="mailto:sales@shed\.test">Reach out</);
   assert.doesNotMatch(price.text, /Cloud Business|per publisher|\$15|\$35/);
 });
 

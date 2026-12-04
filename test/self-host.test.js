@@ -1,0 +1,74 @@
+// A company's own Shed is theirs: it never shows Shed Cloud's homepage, prices or contact.
+// Those appear only on a server run as an open cloud (SHED_FREE_PLAN), with the contact it's given.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createShed } from '../src/server.js';
+import { parseFreePlan } from '../src/plans.js';
+
+const servers = [];
+const freePort = () => new Promise((r) => { const s = http.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
+async function start(opts = {}) {
+  const port = await freePort();
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-selfhost-'));
+  const shed = createShed({ port, dataDir, baseUrl: `http://localhost:${port}`, sendEmail: () => {}, log: () => {}, logLine: () => {}, ...opts });
+  await shed.listen(port, '127.0.0.1');
+  servers.push({ shed, dataDir });
+  return (p) => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: p, headers: { host: `localhost:${port}` } }, (res) => {
+      let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, text: b }));
+    }).on('error', reject);
+  });
+}
+after(async () => { for (const { shed, dataDir } of servers) { await shed.close(); fs.rmSync(dataDir, { recursive: true, force: true }); } });
+
+test('a self-hosted Shed opens on its sign-in, with no Cloud homepage, pricing or EmergentAI contact', async () => {
+  const get = await start();
+  const home = await get('/');
+  assert.equal(home.status, 302);
+  assert.equal(home.location, '/login');
+  assert.equal((await get('/pricing')).status, 404);
+  for (const p of ['/login', '/start', '/connect', '/feedback']) {
+    const page = await get(p);
+    assert.equal(page.status, 200, p);
+    assert.doesNotMatch(page.text, /href="\/pricing"|Cloud Free|emergentaisolutions/, p);
+  }
+});
+
+test('with the public site on, a server shows its homepage and pricing, and reaches out to the contact it was given', async () => {
+  const get = await start({ site: true, freePlan: parseFreePlan('on'), contact: 'mailto:sales@example.com' });
+  const home = await get('/');
+  assert.equal(home.status, 200);
+  assert.match(home.text, /href="\/pricing"/);
+  const price = await get('/pricing');
+  assert.equal(price.status, 200);
+  assert.match(price.text, /href="mailto:sales@example\.com">Reach out</);
+  assert.doesNotMatch(price.text, /emergentaisolutions/);
+});
+
+test('an open cloud run by someone else shows no Shed Cloud names, prices or site', async () => {
+  const get = await start({ freePlan: parseFreePlan('on') });
+  assert.equal((await get('/')).status, 302);
+  assert.equal((await get('/pricing')).status, 404);
+  for (const p of ['/start', '/start.md', '/connect']) {
+    const page = await get(p);
+    assert.equal(page.status, 200, p);
+    assert.doesNotMatch(page.text, /Cloud Free|Cloud Team|\$25|href="\/pricing"/, p);
+  }
+  assert.match((await get('/start')).text, /Free plan · \$0/);
+});
+
+test('the docs on a self-hosted server use its own addresses, except where they talk about Shed Cloud', async () => {
+  const get = await start({ appsUrl: 'http://apps.test' });
+  const md = (await get('/docs/ai-apps.md')).text;
+  assert.match(md, /http:\/\/localhost:\d+\/mcp/);
+  assert.doesNotMatch(md, /https:\/\/shedcloud\.dev\/mcp/);
+  const cli = (await get('/docs/cli.md')).text;
+  assert.match(cli, /Leave it out for Shed Cloud \(`https:\/\/shedcloud\.dev`\)/, 'lines about Shed Cloud stay as written');
+  assert.match(cli, /https:\/\/shedcloud\.dev\/pricing/, 'links to Shed Cloud pricing stay');
+  const quick = (await get('/docs/quickstart')).text;
+  assert.match(quick, /my-app-k7f2\.apps\.test/);
+});

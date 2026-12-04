@@ -32,7 +32,7 @@ Using a Shed
   shed rollback <app> <version>         e.g. shed rollback my-app v2 (data is kept)
   shed rm <app> --yes
 
-Cloud Team (switched on for your organization by Shed; email emergentaisolutions@gmail.com)
+Teams (switched on by your Shed's admins; on Shed Cloud, see ${DEFAULT_SERVER}/pricing)
   shed team ls                          your teams, their apps and limits
   shed team info <team>                 members and apps
   shed team add <team> email[:admin] [--invite]   add people (admins only); --invite emails them a sign-in link
@@ -44,7 +44,7 @@ Cloud Team (switched on for your organization by Shed; email emergentaisolutions
   shed mcp                              run as an MCP server for agents
 
 Run any command as "npx shedcloud <command>", or as "shed <command>" after npm i -g shedcloud.
-Start here: npx shedcloud deploy <folder>   (signs you in the first time; Cloud Free is $0)
+Start here: npx shedcloud deploy <folder>   (signs you in the first time; free on Shed Cloud)
 Using a coding agent? Tell it: "Follow ${DEFAULT_SERVER}/start.md to put this on Shed".
 SDK reference (sign-in, roles, data, live updates): https://github.com/emergentai/shed/blob/main/docs/sdk.md
 `;
@@ -52,7 +52,7 @@ SDK reference (sign-in, roles, data, live updates): https://github.com/emergenta
 // The options each command takes. Anything else is an error, so a typo never passes silently.
 const SIGN_IN = ['email', 'server', 'no-wait', 'wait', 'resend'];
 const OPTIONS = {
-  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts', 'apps-url', 'free-suffix', 'abuse-email'],
+  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts', 'apps-url', 'free-suffix', 'abuse-email', 'contact', 'site', 'free-name', 'team-name', 'team-price'],
   login: SIGN_IN, deploy: ['name', 'team', ...SIGN_IN], team: ['name', 'admin', 'invite', 'personal'], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public', 'team'],
   rm: ['yes'], feedback: ['kind'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
 };
@@ -108,6 +108,11 @@ export async function main(argv) {
         orgDomain: args['org-domain'] || process.env.SHED_ORG_DOMAIN,
         freeSuffix: ['1', 'on', 'true'].includes(String(args['free-suffix'] ?? process.env.SHED_FREE_SUFFIX ?? '').toLowerCase()) || args['free-suffix'] === true,
         abuseEmail: args['abuse-email'] || process.env.SHED_ABUSE_EMAIL || undefined,
+        contact: args.contact || process.env.SHED_CONTACT || undefined,
+        site: ['1', 'on', 'true'].includes(String(args.site ?? process.env.SHED_SITE ?? '').toLowerCase()) || args.site === true,
+        freeName: args['free-name'] || process.env.SHED_FREE_NAME || undefined,
+        teamName: args['team-name'] || process.env.SHED_TEAM_NAME || undefined,
+        teamPrice: args['team-price'] || process.env.SHED_TEAM_PRICE || undefined,
         appsUrl: args['apps-url'] || process.env.SHED_APPS_URL || undefined,
         legacyHosts: String(args['legacy-hosts'] || process.env.SHED_LEGACY_HOSTS || '').split(',').filter((h) => h.trim()),
         allowedEmails: allowList(args.allow || process.env.SHED_ALLOWED_EMAILS),
@@ -143,7 +148,7 @@ export async function main(argv) {
       console.log(`Shed is running at ${shed.platformUrl()}  (apps at ${shed.appUrl('<app>')})${shed.cfg.dev ? '  [dev mode]' : ''}`);
       if (metricsPort) console.log(`Metrics (Prometheus) on port ${metricsPort} at /metrics`);
       console.log(`Alerts: ${[...shed.cfg.alertEmails, shed.cfg.alertWebhook ? 'webhook' : null].filter(Boolean).join(', ') || 'off (set SHED_ALERT_EMAILS or SHED_ALERT_WEBHOOK)'}`);
-      if (shed.cfg.freePlan) console.log(`Cloud Free is on: anyone can sign up and publish ${shed.cfg.freePlan.apps} apps. The allow list gets the server's full limits. Teams (created by admins) get ${shed.cfg.teamPlan.apps} apps each.`);
+      if (shed.cfg.freePlan) console.log(`${shed.cfg.planNames.free} is on: anyone can sign up and publish ${shed.cfg.freePlan.apps} apps. The allow list gets the server's full limits. Teams (created by admins) get ${shed.cfg.teamPlan.apps} apps each.`);
       console.log(`Google sign-in: ${shed.cfg.google ? 'on' : 'off (set SHED_GOOGLE_CLIENT_ID and SHED_GOOGLE_CLIENT_SECRET)'}`);
       return;
     }
@@ -306,7 +311,10 @@ async function team([sub, ...rest], args) {
   switch (sub) {
     case 'ls': case undefined: {
       const { teams } = await request('GET', '/api/teams');
-      if (!teams.length) return console.log('You\'re not on a team. Cloud Team ($25/month per team) is switched on per organization: email emergentaisolutions@gmail.com');
+      if (!teams.length) {
+        const server = loadConfig().server || DEFAULT_SERVER;
+        return console.log(`You're not on a team. Teams are switched on by your Shed's admins${server === DEFAULT_SERVER ? `: see ${DEFAULT_SERVER}/pricing` : '.'}`);
+      }
       for (const t of teams) show(t);
       return;
     }

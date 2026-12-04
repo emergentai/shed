@@ -35,13 +35,13 @@ Sent a sign-in link to you@example.com. Open the email "Sign in to Shed" and cli
 Approve the terminal only if the page shows this code:  WQKL-U9UN
 Waiting…
 Deployed my-app v1 (1 file)
-  https://my-app.shedcloud.dev/
+  https://my-app-k7f2.shedcloud.app/
   Access: people you add
 ```
 
 The first deploy signs you in: open the email, check the page shows the same code as your terminal, and choose **Approve terminal**. The sign-in is saved in `~/.shed/config.json`, so later deploys go straight through.
 
-The folder's name becomes the app's name and its subdomain. Open the address. You're the owner, so it lets you straight in. Add a note.
+The folder's name becomes the app's name and its subdomain. On Shed Cloud Free it gets a short suffix, like `my-app-k7f2`; commands still take `my-app`. Open the address. You're the owner, so it lets you straight in. Add a note.
 
 :::note
 **Running your own Shed?** Sign in to it first with `npx shedcloud login --server https://shed.example.com`. Every command after that uses it.
@@ -51,7 +51,7 @@ The folder's name becomes the app's name and its subdomain. Open the address. Yo
 
 ```sh
 $ npx shedcloud share my-app --add sam@example.com --invite
-https://my-app.shedcloud.dev/
+https://my-app-k7f2.shedcloud.app/
   access: only people you add
   sam@example.com (viewer)
 

@@ -22,7 +22,7 @@ Full agent guide: ${DEFAULT_SERVER}/start.md`;
 const TOOLS = [
   { name: 'shed_deploy', description: 'Deploy a local folder containing index.html to Shed. Returns the app URL.',
     inputSchema: { type: 'object', properties: { folder: { type: 'string', description: 'Absolute path to the folder' }, name: { type: 'string', description: 'Optional app name (becomes the subdomain)' },
-      team: { type: 'string', description: "Optional: deploy into one of the user's Cloud Team teams (shed_whoami lists them). Team apps don't use the user's own app allowance, and the whole team can open them." } }, required: ['folder'] } },
+      team: { type: 'string', description: "Optional: deploy into one of the user's teams (shed_whoami lists them). Team apps don't use the user's own app allowance, and the whole team can open them." } }, required: ['folder'] } },
   { name: 'shed_share', description: 'Change who can open an app: add or remove people, or open it to the org or to anyone with the link.',
     inputSchema: { type: 'object', properties: {
       app: { type: 'string' },
@@ -34,7 +34,7 @@ const TOOLS = [
       signin_role: { type: 'string', enum: ['none', 'viewer', 'editor'], description: 'Anyone who signs in with their email and has the link. Use editor for "my team can post" when you lack their emails.' },
       public_role: { type: 'string', enum: ['none', 'viewer', 'editor'], description: 'Anyone with the link, without signing in. Avoid editor: strangers could change the data.' },
     }, required: ['app'] } },
-  { name: 'shed_login', description: 'Sign this computer in to Shed (Cloud Free is $0). Emails the user a link; once they approve it, every other shed_ tool works. Ask the user for their email first; never guess it.',
+  { name: 'shed_login', description: 'Sign this computer in to Shed (free on Shed Cloud). Emails the user a link; once they approve it, every other shed_ tool works. Ask the user for their email first; never guess it.',
     inputSchema: { type: 'object', properties: { email: { type: 'string', description: "The user's email address" }, server: { type: 'string', description: `Only for a self-hosted Shed. Defaults to ${DEFAULT_SERVER}` } }, required: ['email'] } },
   { name: 'shed_whoami', description: 'Who is signed in, on which Shed, their plan and how much of it is used.', inputSchema: { type: 'object', properties: {} } },
   { name: 'shed_list', description: 'List the apps the signed-in user can open.', inputSchema: { type: 'object', properties: {} } },

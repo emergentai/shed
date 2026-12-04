@@ -1,7 +1,7 @@
 // The landing page. Same kit as the rest of Shed; this file adds the page's own sections.
 import { esc, layout, cmd, server, REPO } from './pages.js';
 import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
-import { FREE_DEFAULTS } from './plans.js';
+import { FREE_DEFAULTS, planNames } from './plans.js';
 
 const CSS = `
 .home section { margin-top: 128px; scroll-margin-top: 56px }
@@ -157,9 +157,8 @@ function demo(cfg) {
 </div>`;
 }
 
-// The demo shelf: live apps hosted on Shed Cloud, each one index.html showing off one part of Shed.
-// Every demo is a folder in one app on Shed Cloud: demo.shedcloud.app/<slug>/, with the full catalog at its root.
-const DEMO_HOST = 'demo.shedcloud.app';
+// The demo shelf: live apps on this server, each one index.html showing off one part of Shed.
+// Every demo is a folder in one app called demo: demo.<apps domain>/<slug>/, with the full catalog at its root.
 const DEMOS = [
   { slug: 'pulse', name: 'Pulse', shows: 'Live updates', style: 'Glass & aurora', size: 7,
     pitch: 'A poll the whole team answers from their phones. Results move on every screen as votes land, one vote per person.',
@@ -181,7 +180,7 @@ const DEMOS = [
     alt: 'Style lab: a kudos wall in a soft claymorphism style with a style switcher dock' },
 ];
 
-function shelf() {
+function shelf(DEMO_HOST) {
   const card = (d, i) => `<a class="exhibit is-${d.size}" href="https://${DEMO_HOST}/${d.slug}/" target="_blank" rel="noopener" aria-label="${esc(d.name)}: open the live demo in a new tab">
       <div class="frame">
         <div class="bar" aria-hidden="true"><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="url">${DEMO_HOST}/${d.slug}</span><span class="go">Open ↗</span></div>
@@ -260,7 +259,7 @@ export function home(cfg) {
   </div>
 </section>
 
-${shelf()}
+${shelf(`demo.${cfg.appsHost}`)}
 
 <section>
   <div class="section-head"><h2>What every app gets</h2><span class="sh-label">No backend to write</span></div>
@@ -314,7 +313,7 @@ ${shelf()}
   <div class="run">
     <div><h3>Self-host</h3><p>One Node process and one SQLite file. Runs anywhere Docker does, for a few dollars a month. The <a href="/docs/self-host">self-host guide</a> covers DNS, TLS, email, who can publish, backups and upgrades.</p>
       ${cmd(['git clone https://github.com/emergentai/shed && cd shed', 'docker build -t shed .', 'docker run -p 8080:8080 -v shed:/data \\', '    -e SHED_BASE_URL=https://shed.example.com shed'])}</div>
-    <div><h3>Shed Cloud</h3><p>We host it, update it and keep it backed up, so you only ever deploy. Cloud Free is $0 with no card: ${(cfg.freePlan || FREE_DEFAULTS).apps} apps and unlimited viewers.</p>
+    <div><h3>Hosted</h3><p>We host it, update it and keep it backed up, so you only ever deploy. ${esc(planNames(cfg).free)} is $0 with no card: ${(cfg.freePlan || FREE_DEFAULTS).apps} apps and unlimited viewers.</p>
       <div class="row"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/pricing">Pricing</a></div></div>
   </div>
 </section>

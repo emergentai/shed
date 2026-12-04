@@ -38,6 +38,10 @@ Put any TLS-terminating proxy or load balancer in front that sends both `shed.ex
 | `SHED_APPS_URL` | `--apps-url` | Optional: a separate domain for apps, such as `https://example-apps.com`, so apps live at `<app>.example-apps.com` and the platform keeps `SHED_BASE_URL` to itself. Recommended when strangers can publish (see [Security](security.md#apps-on-a-domain-of-their-own)). Apps' old addresses under `SHED_BASE_URL` redirect to the new ones; team addresses stay under `SHED_BASE_URL`. Needs its own wildcard certificate and DNS. |
 | `SHED_FREE_SUFFIX` | `--free-suffix` | With `SHED_FREE_PLAN`: `on` gives new free apps a short suffix (`standup-k7f2`). Team apps and people with full limits keep plain names. |
 | `SHED_ABUSE_EMAIL` | `--abuse-email` | Optional: an address for abuse reports, shown on `/abuse` beside the report form. |
+| `SHED_CONTACT` | `--contact` | Optional: where "Reach out" links go, such as `mailto:it@example.com`. Without it, people are told to ask the server's admins. |
+| `SHED_SITE` | `--site` | `on` serves a public homepage at `/` and a pricing page at `/pricing`, as on Shed Cloud. Off by default: `/` opens on sign-in. |
+| `SHED_FREE_NAME`, `SHED_TEAM_NAME` | `--free-name`, `--team-name` | With `SHED_FREE_PLAN`: what the free and team plans are called. Default `Free plan` and `Team plan`. |
+| `SHED_TEAM_PRICE` | `--team-price` | With `SHED_FREE_PLAN`: the team plan's price as people read it, such as `$25 per team / month`. Unset, no price is shown. |
 | `SHED_LEGACY_HOSTS` | `--legacy-hosts` | Domains this Shed used to live on, comma-separated. Pages and apps there redirect to the same path on `SHED_BASE_URL`; the API keeps answering, so CLIs signed in to the old address keep working. Keep their DNS and certificates. |
 | `SHED_ORG_DOMAIN` | `--org-domain` | Your company's email domain. Turns on "everyone at example.com" sharing. |
 | `SHED_ALLOWED_EMAILS` | `--allow` | Who may publish apps: emails and `@domains`, comma-separated. Leave empty to let anyone who can sign in publish. People an app is shared with can always sign in to open it. |
