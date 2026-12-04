@@ -265,27 +265,60 @@ test('disconnecting from /connect stops the connector at once', async () => {
   assert.equal(refresh.json.error, 'invalid_grant');
 });
 
-test('paste it in: publish from the browser, then share', async () => {
+test('paste it in is gone: old links go to the connector page, and its API is closed', async () => {
   const cookie = webCookie('pat@gmail.com');
-  assert.equal((await req('GET', '/new')).status, 302);
-  assert.match((await req('GET', '/new', { headers: { cookie } })).text, /Put what the chat made online/);
-  const r = await req('POST', '/api/publish', { body: { title: 'Pat’s Quiz!', html: '<h1>Quiz</h1>' }, headers: { cookie, 'x-shed-csrf': '1' } });
-  assert.equal(r.status, 200, r.text);
-  assert.equal(r.json.slug, 'pat-s-quiz');
-  // No CSRF header, no publish.
-  assert.equal((await req('POST', '/api/publish', { body: { title: 'x', html: '<p>x</p>' }, headers: { cookie } })).status, 401);
-  // Free plan limits apply the same way.
-  for (const n of ['b', 'c']) await req('POST', '/api/publish', { body: { title: n, html: '<p>x</p>' }, headers: { cookie, 'x-shed-csrf': '1' } });
-  const over = await req('POST', '/api/publish', { body: { title: 'd', html: '<p>x</p>' }, headers: { cookie, 'x-shed-csrf': '1' } });
-  assert.equal(over.status, 402);
+  const r = await req('GET', '/new', { headers: { cookie } });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.location, '/connect');
+  assert.equal((await req('POST', '/api/publish', { body: { title: 'x', html: '<p>x</p>' }, headers: { cookie, 'x-shed-csrf': '1' } })).status, 404);
+  for (const page of ['/', '/connect', '/start']) assert.doesNotMatch((await req('GET', page, { headers: { cookie } })).text, /href="\/new/, page);
+});
+
+test('copy_app: anyone who can open an app gets their own copy, with its rules and none of its data', async () => {
+  const { access_token: owner } = await connect('maker@studio.test');
+  const take = '<!DOCTYPE html><html><head><title>Client intake</title></head><body><h1>Intake</h1></body></html>';
+  const pub = await tool(owner, 'publish_app', { title: 'Demo shelf', html: '<h1>All demos</h1>', files: [{ path: 'intake/index.html', content: '<script src="../rail.js"></script><h1>Intake with the demo bar</h1>' }, { path: 'intake/app.html', content: take }, { path: 'notes/index.html', content: '<h1>Notes</h1>' }, { path: 'notes/style.css', content: 'h1{color:red}' }], privacy: { intake: 'private' } });
+  assert.equal(pub.isError, false, pub.text);
+  const slug = pub.text.match(/https?:\/\/([a-z0-9-]+)\./)[1];
+  const { access_token: other } = await connect('kim@elsewhere.test');
+  // Private until shared: a stranger can't copy it.
+  assert.equal((await tool(other, 'copy_app', { link: `http://${slug}.${HOST}/intake/` })).isError, true);
+  await tool(owner, 'share_app', { app: slug, anyone_with_link: 'view' });
+  // A folder with app.html gives exactly that page, named from its title, with the source app's rules.
+  const c = await tool(other, 'copy_app', { link: `${slug}.${HOST}/intake/` });
+  assert.equal(c.isError, false, c.text);
+  assert.match(c.text, /Made "Client intake"/);
+  const mine = c.text.match(/https?:\/\/([a-z0-9-]+)\./)[1];
+  const app = shed.store.app(mine);
+  assert.equal(shed.store.roleFor(app, shed.store.ensureUser('kim@elsewhere.test')), 'owner');
+  assert.deepEqual(JSON.parse(app.rules), { intake: 'private' });
+  assert.equal(shed.store.countRecords(mine), 0);
+  const code = await tool(other, 'get_app_code', { app: mine });
+  assert.match(code.text, /<h1>Intake<\/h1>/);
+  assert.doesNotMatch(code.text, /rail\.js|All demos/);
+  // A folder without app.html: its files, all of them.
+  const n = await tool(other, 'copy_app', { link: `http://${slug}.${HOST}/notes/index.html`, title: 'My notes' });
+  assert.equal(n.isError, false, n.text);
+  const notes = await tool(other, 'get_app_code', { app: n.text.match(/https?:\/\/([a-z0-9-]+)\./)[1] });
+  assert.match(notes.text, /style\.css/);
+  // Not a Shed app, or a path that climbs out: refused.
+  assert.equal((await tool(other, 'copy_app', { link: 'https://example.com/' })).isError, true);
+  assert.equal((await tool(other, 'copy_app', { link: `http://${slug}.${HOST}/nothing-here/` })).isError, true);
+});
+
+test('a chat app with a reserved title gets another address', async () => {
+  const { access_token: t } = await connect('quiz@gmail.com');
+  const pub = await tool(t, 'publish_app', { title: 'Status', html: '<p>ok</p>' });
+  assert.equal(pub.isError, false, pub.text);
+  assert.match(pub.text, /status-app/);
 });
 
 test('onboarding pages point people in chats at the connector', async () => {
   assert.match((await req('GET', '/connect')).text, /http:\/\/shed\.test\/mcp/);
-  assert.match((await req('GET', '/')).text, /Made something in Claude or ChatGPT\?/);
-  assert.match((await req('GET', '/start')).text, /Connect Claude or ChatGPT/);
+  assert.match((await req('GET', '/')).text, /Made something in Claude\?/);
+  assert.match((await req('GET', '/start')).text, /Connect Claude</);
   const dash = await req('GET', '/', { headers: { cookie: webCookie('new@acme.com') } });
-  assert.match(dash.text, /Connect Claude or ChatGPT/);
+  assert.match(dash.text, /Connect Claude</);
   assert.match((await req('GET', '/docs/ai-apps')).text, /Add custom connector/);
   assert.equal((await req('GET', '/_shed/storage.js', { host: 'any.shed.test' })).status, 200);
 });

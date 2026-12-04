@@ -64,10 +64,10 @@ export function start(cfg, user) {
 
   <div>
     <div class="alt">
-      <span class="sh-label">In Claude or ChatGPT · no code</span>
+      <span class="sh-label">In Claude · no code</span>
       <h2 style="margin-top:10px">Say “put this on Shed”.</h2>
-      <p style="margin-top:10px">Connect Shed to your chat once and anything it makes can go online with a link. No chat connector? Paste the code in.</p>
-      <p style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-small" href="/connect">Connect Claude or ChatGPT</a><a class="sh-btn is-quiet is-small" href="/new">Paste it in</a></p>
+      <p style="margin-top:10px">Connect Shed to Claude once and anything it makes can go online with a link. Then keep asking it for changes. Works on every Claude plan, including Free.</p>
+      <p style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-small" href="/connect">Connect Claude</a></p>
     </div>
     <div class="alt">
       <span class="sh-label">In your terminal</span>
@@ -98,7 +98,7 @@ export function start(cfg, user) {
   });
 }
 
-const nav = () => [['/start', 'Get started'], ['/connect', 'Claude & ChatGPT'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']];
+const nav = () => [['/start', 'Get started'], ['/connect', 'Claude'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']];
 
 const PRICING_CSS = `
 .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1120px; margin-top: 48px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }

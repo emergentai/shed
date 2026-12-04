@@ -23,7 +23,7 @@ import { adminPage } from './admin.js';
 import { HttpError } from './errors.js';
 import { createOAuth } from './oauth.js';
 import { createRemoteMcp } from './remote.js';
-import { STORAGE_JS, SHARED_STORAGE_JS, filesFromChat, slugFromTitle } from './wrap.js';
+import { STORAGE_JS, SHARED_STORAGE_JS } from './wrap.js';
 import { clientLabel } from './oauth.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -264,6 +264,38 @@ export function createShed(opts = {}) {
       let react = null;
       if (m) try { react = JSON.parse(m[1]); } catch { /* not ours after all */ }
       return { files, react, skipped };
+    },
+    // "Make it yours": the files behind a Shed link this person can open, to publish as an app of their own.
+    // A folder with an app.html (a demo's take-away copy) gives just that page; otherwise the folder's files.
+    // Anyone who can open the page can already read its code, so viewing is enough. Data is never copied.
+    async copySource(user, link) {
+      let u;
+      try { u = new URL(/^https?:\/\//i.test(String(link).trim()) ? String(link).trim() : 'https://' + String(link).trim()); } catch { throw new HttpError(400, 'That isn\'t a link. Use the address of a Shed app, like ' + appUrl('demo', '/lunch/') + '.'); }
+      const host = u.hostname.toLowerCase();
+      const suffix = [cfg.appsHost, cfg.baseHost].map((h) => '.' + h.split(':')[0]).find((s) => host.endsWith(s));
+      const slug = suffix ? host.slice(0, -suffix.length) : null;
+      const app = slug && store.app(slug);
+      if (!app || rank(store.roleFor(app, user, cfg.orgDomain)) < rank('viewer')) throw new HttpError(404, 'There\'s no Shed app at that link that this person can open.');
+      const parts = decodeURIComponent(u.pathname).split('/').filter(Boolean);
+      if (parts.length && /\.html?$/i.test(parts[parts.length - 1])) parts.pop();
+      if (parts.some((s) => s === '..' || s.startsWith('.'))) throw new HttpError(400, 'That link points outside the app.');
+      const root = path.join(appDir(app.slug), `v${app.current_version}`);
+      const dir = path.join(root, ...parts);
+      const take = path.join(dir, 'app.html');
+      const files = [];
+      if (fs.existsSync(take)) files.push({ path: 'index.html', data: (await fsp.readFile(take)).toString('base64') });
+      else {
+        if (!fs.existsSync(path.join(dir, 'index.html'))) throw new HttpError(404, 'There\'s no page at that link to copy.');
+        const walk = async (d, rel) => {
+          for (const e of await fsp.readdir(d, { withFileTypes: true })) {
+            const r = rel ? `${rel}/${e.name}` : e.name;
+            if (e.isDirectory()) await walk(path.join(d, e.name), r);
+            else files.push({ path: r, data: (await fsp.readFile(path.join(d, e.name))).toString('base64') });
+          }
+        };
+        await walk(dir, '');
+      }
+      return { app, files, rules: app.rules ? JSON.parse(app.rules) : null };
     },
     // What this person could read in the browser: private and anonymous collections follow their rules.
     data(user, app, collection, max) {
@@ -666,12 +698,9 @@ export function createShed(opts = {}) {
     if (p === '/mcp') return mcpEndpoint(req, res);
     if (await oauth(req, res, url, webUser)) return;
     if (p.startsWith('/api/')) return api(req, res, url, webUser);
-    // For people in Claude or ChatGPT: connect Shed, or paste what the chat made.
+    // For people in a chat: connect Shed to Claude. (/new was "paste it in", removed: old links land here.)
     if (p === '/connect' && req.method === 'GET') return html(res, 200, pages.connect(cfg, webUser, webUser ? connectionsFor(webUser) : []));
-    if (p === '/new' && req.method === 'GET') {
-      if (!webUser) return redirect(res, '/login?next=/new');
-      return html(res, 200, pages.newApp(webUser, cfg));
-    }
+    if (p === '/new' && req.method === 'GET') return redirect(res, '/connect');
     // Getting started: a page for people, and the same steps written for coding agents.
     if (p === '/start' && req.method === 'GET') return html(res, 200, pages.start(cfg, webUser));
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
@@ -783,16 +812,6 @@ export function createShed(opts = {}) {
       if (!store.disconnect(user.id, decodeSeg(conn[1]))) throw new HttpError(404, 'No such connection.');
       tel.track('ai_disconnect', { user });
       return json(res, 200, { ok: true });
-    }
-    // Publish from the browser: code pasted from a chat, or files dropped on the page. Always a new app.
-    if (p === '/api/publish' && m === 'POST') {
-      const body = await readJson(req, maxBodyFor(user));
-      const title = String(body.title || '').trim().slice(0, 80) || 'My app';
-      const files = filesFromChat({ html: body.html, react: body.react, files: body.files, title, shareSaved: !!body.share_saved_data });
-      const slug = body.app ? ops.app(user, body.app, { owner: true }).slug : ops.freeSlug(slugFromTitle(title), user);
-      const r = await deployFiles(user, slug, { name: title, files });
-      tel.track('web_publish', { user, app: slug, meta: { kind: body.react != null ? 'react' : 'html' } });
-      return json(res, 200, r);
     }
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return teamsApi(req, res, url, user);
 

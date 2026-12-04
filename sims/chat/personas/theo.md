@@ -17,5 +17,5 @@ Decide whether you could connect Shed to Claude on your own, and publish the clu
 3. Connect (your assistant tool stands in for Claude's connector screen). Sign up as theo@walkers.test, on mobile.
 4. Ask Claude to publish the walk calendar (a simple HTML page listing six Saturday walks) and to email it to two members: ann@walkers.test and bob@walkers.test, who should only be able to look.
 5. As Ann (`--as ann --mobile`), open the app: the invite email isn't delivered here, so go to the app link, sign in as ann@walkers.test, and see whether it is clear and readable.
-6. Look at /connect, the sign-in window, the Allow page, /new and the dashboard on mobile and once on desktop. Post findings with screenshot paths.
+6. Look at /connect, the sign-in window, the Allow page and the dashboard on mobile and once on desktop. Post findings with screenshot paths.
 7. Post `STEPS`, a `SUMMARY` of whether you could have done it alone, and `DONE`.

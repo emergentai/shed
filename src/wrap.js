@@ -1,4 +1,4 @@
-// Turns what an AI chat (Claude, ChatGPT) or a pasted file hands us into files Shed can serve.
+// Turns what an AI chat (Claude, ChatGPT) hands the connector into files Shed can serve.
 // People in a chat don't have folders: they have one HTML page, or one React component
 // (a Claude artifact, a ChatGPT canvas), and maybe a few extra text files.
 import { HttpError } from './errors.js';

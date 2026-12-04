@@ -1,9 +1,9 @@
 ---
-title: Use it from Claude or ChatGPT
-description: Connect Shed to Claude or ChatGPT once, then say "put this on Shed". The page or app the chat made goes online with a link, sign-in, saved data and sharing. No code or terminal.
+title: Use it from Claude
+description: Connect Shed to Claude once, then say "put this on Shed". The page or app the chat made goes online with a link, sign-in, saved data and sharing. No code or terminal.
 ---
 
-Most of what people make with AI never leaves the chat: the sign-up sheet, the team tracker, the quiz, the budget calculator. Shed gives it a home. Connect Shed to the chat app you already use, and anything it makes can go online at its own address, with a list of who can open it.
+Most of what people make with AI never leaves the chat: the sign-up sheet, the team tracker, the quiz, the budget calculator. Shed gives it a home. Connect Shed to Claude, and anything it makes can go online at its own address, with a list of who can open it. Then keep asking Claude for changes, and it updates the same link.
 
 ## Connect Claude
 
@@ -23,9 +23,9 @@ https://shedcloud.dev/mcp
 On a Claude Team or Enterprise plan, an owner adds the connector once under **Organization settings → Connectors**. Everyone else then clicks **Connect** under **Customize → Connectors**.
 :::
 
-## Connect ChatGPT
+## ChatGPT Business, Enterprise or Edu
 
-ChatGPT lets **Business, Enterprise and Edu** workspaces add apps that can publish. On Free, Plus and Pro, use [Paste it in](#no-connector-paste-it-in) instead.
+ChatGPT lets only **Business, Enterprise and Edu** workspaces add apps that can publish. ChatGPT Free, Plus and Pro can't add Shed yet: use Claude instead, which works on every plan, including Free.
 
 1. In ChatGPT on the web, open **Settings → Apps** (called **Plugins** or **Connectors** on some accounts). If there's no way to add one, turn on **Advanced settings → Developer mode**. In a Business or Enterprise workspace, an admin may need to allow custom apps first.
 2. Choose **Create** (or **Add custom MCP server**). Name it **Shed**, use `https://shedcloud.dev/mcp` as the **Server URL**, and choose **OAuth** for authentication.
@@ -35,12 +35,6 @@ ChatGPT lets **Business, Enterprise and Edu** workspaces add apps that can publi
 ## Other AI apps
 
 Anything that can add a remote MCP server works the same way: paste `https://shedcloud.dev/mcp`, sign in, click **Allow**. Coding agents in a terminal have their own setup in [Use it from your agent](agents.md).
-
-## No connector? Paste it in
-
-Open [shedcloud.dev/new](https://shedcloud.dev/new), paste the code the chat wrote (or drop the file it gave you), give it a name, and click **Put it online**. You get the link straight away and choose who can open it.
-
-Where the code is: in **Claude**, open the artifact and use **Copy** or **Download** at the top. In a **ChatGPT** canvas, use **Copy** or **Download** at the top right; in a reply, use **Copy code** on the code block.
 
 ## What to say
 
@@ -55,6 +49,7 @@ Where the code is: in **Claude**, open the artifact and use **Copy** or **Downlo
 | "Mark Sam as paid." | It changes that one entry and keeps the rest. |
 | "Make it green and add a 'no preference' option." | It changes the code and publishes a new version at the same link. The data stays. |
 | "Undo that." | It puts the previous version back. |
+| "Make me a copy of https://demo.shedcloud.app/lunch/." | You get your own copy of that app at your own link, with none of its data. Then change it by asking. Works for any Shed app you can open. |
 
 ## What can be on Shed
 
@@ -75,4 +70,4 @@ See and disconnect your connections on [Connect AI apps](https://shedcloud.dev/c
 
 The connector is a remote [MCP](https://modelcontextprotocol.io) server at `/mcp` (Streamable HTTP). Shed is its own OAuth 2.1 authorization server: protected-resource and authorization-server metadata under `/.well-known/`, dynamic client registration at `/oauth/register`, client ID metadata documents, PKCE (S256), the `iss` response parameter, and rotating refresh tokens. Access tokens last an hour; refresh tokens sixty days. A self-hosted Shed serves the same connector at its own address.
 
-Tools: `publish_app`, `share_app`, `list_apps`, `get_app`, `get_app_code`, `get_app_data`, `add_entries`, `update_entry`, `remove_entries`, `restore_version`, `delete_app`, `my_account`. Each carries `readOnlyHint` / `destructiveHint` annotations, so chat apps confirm the ones that change things.
+Tools: `publish_app`, `copy_app`, `share_app`, `list_apps`, `get_app`, `get_app_code`, `get_app_data`, `add_entries`, `update_entry`, `remove_entries`, `restore_version`, `delete_app`, `my_account`. Each carries `readOnlyHint` / `destructiveHint` annotations, so chat apps confirm the ones that change things.

@@ -1,5 +1,5 @@
 // Experiment: people who make things in Claude or ChatGPT (not developers) getting them online and
-// shared with Shed: the connector (/connect, sign-in window, chat tools) and paste-it-in (/new).
+// shared with Shed: the connector (/connect, sign-in window, chat tools).
 // Run: npx sims run --config sims/chat/sims.config.mjs   (about $2-3 on sonnet)
 //
 // Sims can't drive the real Claude, so assistant.mjs plays the chat app's half of a custom connector
