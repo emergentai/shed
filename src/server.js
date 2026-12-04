@@ -698,7 +698,7 @@ export function createShed(opts = {}) {
     if (p === '/mcp') return mcpEndpoint(req, res);
     if (await oauth(req, res, url, webUser)) return;
     if (p.startsWith('/api/')) return api(req, res, url, webUser);
-    // For people in a chat: connect Shed to Claude. (/new was "paste it in", removed: old links land here.)
+    // For people in a chat: connect Shed to Claude. (/new, the old paste page, is gone: its links land here.)
     if (p === '/connect' && req.method === 'GET') return html(res, 200, pages.connect(cfg, webUser, webUser ? connectionsFor(webUser) : []));
     if (p === '/new' && req.method === 'GET') return redirect(res, '/connect');
     // Getting started: a page for people, and the same steps written for coding agents.

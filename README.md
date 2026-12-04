@@ -30,7 +30,7 @@ npx shedcloud deploy ./standup        # first run signs you in; Cloud Free is $0
 npx shedcloud share standup --add sam@example.com:editor --public viewer
 ```
 
-Using a coding agent? Paste this into it:
+Using a coding agent? Say this to it:
 
 ```text
 Put this on Shed so I can share it. Follow https://shedcloud.dev/start.md
@@ -59,7 +59,7 @@ Every app gets, with no backend code:
 | | |
 |---|---|
 | **Made it in Claude?** | Connect Shed to Claude once and say "put this on Shed". Works on every Claude plan, including Free. [Connect](https://shedcloud.dev/connect). |
-| **Use Shed Cloud, free** | `npx shedcloud deploy ./folder`, or paste one sentence into your agent. [Start](https://shedcloud.dev/start). |
+| **Use Shed Cloud, free** | `npx shedcloud deploy ./folder`, or say one sentence to your agent. [Start](https://shedcloud.dev/start). |
 | **Try it on your laptop** | One command, no accounts, no DNS. [Below](#try-it-locally-60-seconds). |
 | **Run it for your company** | One Node process and one SQLite file, free under AGPL-3.0. [Self-host guide](https://shedcloud.dev/docs/self-host). |
 
@@ -111,7 +111,7 @@ Ask *"build us a retro board and share it with the design team"* and you get a l
 
 ## From Claude
 
-Shed is also a hosted MCP server with OAuth, so it works as a custom connector in Claude (every plan, web, desktop and mobile) and as an app in ChatGPT (Business, Enterprise and Edu). Add `https://shedcloud.dev/mcp`, sign in, click **Allow**, then ask: *"make a sign-up sheet for Saturday and put it on Shed; anyone with the link can add their name"*. The chat publishes HTML or a React component (Claude artifacts work as they are, `window.storage` included), shares it, reads the data people enter, changes it and rolls it back. No connector? [Paste it in](https://shedcloud.dev/new). Details: [Use it from Claude or ChatGPT](https://shedcloud.dev/docs/ai-apps).
+Shed is also a hosted MCP server with OAuth, so it works as a custom connector in Claude (every plan, web, desktop and mobile) and as an app in ChatGPT (Business, Enterprise and Edu). Add `https://shedcloud.dev/mcp`, sign in, click **Allow**, then ask: *"make a sign-up sheet for Saturday and put it on Shed; anyone with the link can add their name"*. The chat publishes HTML or a React component (Claude artifacts work as they are, `window.storage` included), shares it, reads the data people enter, changes it and rolls it back. On ChatGPT Free, Plus or Pro? Use Claude instead: it works on every plan, including Free. Details: [Use it from Claude or ChatGPT](https://shedcloud.dev/docs/ai-apps).
 
 ## How it works
 

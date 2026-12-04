@@ -326,7 +326,7 @@ export function dashboard(user, cfg, initial = null) {
     <li class="is-done" data-step="signin"><b>Sign in</b><span>Done. You're ${esc(user.email)}.</span></li>
     <li data-step="deployed"><b>Put something online</b><span><b>Made it in Claude?</b> Connect Shed to Claude once, then say “put this on Shed”. Works on every Claude plan, including Free.</span>
       <span class="ob-acts"><a class="sh-btn is-small" href="/connect">Connect Claude</a><span class="sh-mute" data-connected hidden>✓ Your chat is connected: ask it to “put this on Shed”.</span></span>
-      <span style="margin-top:14px"><b>Using a coding agent?</b> Paste this into it, in the project you want online:</span>
+      <span style="margin-top:14px"><b>Using a coding agent?</b> Say this to it, in the project you want online:</span>
       ${promptBox(agentPrompt(cfg))}
       <span class="sh-mute">Or in a terminal: <code>npx shedcloud deploy ./folder</code> (any folder with an <code>index.html</code>), or <code>npx shedcloud init my-app</code> for a working starter.</span></li>
     <li data-step="shared"><b>Share it</b><span>Click <b>Manage</b> next to the app below, or tell your agent who should have it. People you add sign in with their email; viewers are free.</span></li>

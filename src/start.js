@@ -1,5 +1,5 @@
 // Getting started, written for coding agents. Most people meet Shed through an agent:
-// they paste one sentence ("follow <server>/start.md") and the agent does the rest,
+// they say one sentence ("follow <server>/start.md") and the agent does the rest,
 // stopping only for the one thing it can't do, clicking the sign-in email.
 //   /start.md  the full walkthrough an agent follows the first time
 //   /skill.md  a short skill (Claude Code SKILL.md format) so later sessions know Shed

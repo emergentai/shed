@@ -254,7 +254,7 @@ export function home(cfg) {
   </div>
   <div class="split is-even" style="margin-top:44px">
     <div><span class="kicker">With an agent</span>${promptBox(agentPrompt(cfg))}
-      <p class="sh-mute" style="margin-top:14px">Paste it into Claude Code, Cursor, Codex or any agent. It asks for your email, you click one link, it hands back a URL.</p></div>
+      <p class="sh-mute" style="margin-top:14px">Say it to Claude Code, Cursor, Codex or any agent. It asks for your email, you click one link, it hands back a URL.</p></div>
     <div><span class="kicker">By hand</span>${cmd(['npx shedcloud deploy ./my-folder     # signs you in the first time', 'npx shedcloud share my-folder --add sam@example.com'])}
       <p class="sh-mute" style="margin-top:14px">Building it yourself? The <a href="/docs/sdk">SDK reference</a> covers sign-in, roles, data and live updates.</p></div>
   </div>

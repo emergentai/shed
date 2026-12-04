@@ -7,7 +7,7 @@ steps: true
 You'll deploy a starter app, open it, and share it with someone. Every command runs with `npx`, so there's nothing to install first. On Shed Cloud it's free: no card, no trial clock.
 
 :::tip
-**Using a coding agent?** Skip this page. Paste this into Claude Code, Cursor, Codex or any agent, in the project you want online:
+**Using a coding agent?** Skip this page. Say this to Claude Code, Cursor, Codex or any agent, in the project you want online:
 
 ```text
 Put this on Shed so I can share it. Follow https://shedcloud.dev/start.md
