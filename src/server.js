@@ -25,6 +25,8 @@ import { createOAuth } from './oauth.js';
 import { createRemoteMcp } from './remote.js';
 import { STORAGE_JS, SHARED_STORAGE_JS } from './wrap.js';
 import { clientLabel } from './oauth.js';
+import { createBuilder, previewPage, previewHeaders, PREVIEW_SLUG } from './builder.js';
+import { builderPage } from './builder-page.js';
 import { verifyRegistration, verifyAssertion, PasskeyError, ALGS, b64u, deviceName } from './passkeys.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -69,7 +71,7 @@ export const RESERVED = new Set([
   'dev', 'staging', 'test', 'beta', 'demo', 'internal', 'security', 'abuse', 'legal', 'terms', 'privacy', 'about', 'contact',
   'team', 'teams', 'signin', 'signup', 'register', 'logout', 'sso', 'id', 'my', 'root',
   'mx', 'smtp', 'imap', 'pop', 'ftp', 'ns1', 'ns2', 'webmail', 'autodiscover',
-  'feedback', 'metrics', 'health', 'healthz', 'emergentai', 'shedcloud',
+  'feedback', 'metrics', 'health', 'healthz', 'emergentai', 'shedcloud', 'build', 'builder', PREVIEW_SLUG,
 ]);
 // Reserved so they pass for Shed, which is why Shed's own admins may use them for Shed's own apps (demo.<apps domain>).
 export const ADMIN_NAMES = new Set(['demo', 'status', 'blog', 'news', 'help', 'about', 'pricing', 'start', 'beta']);
@@ -167,6 +169,8 @@ export function createShed(opts = {}) {
     alertEmails: opts.alertEmails || [],
     alertWebhook: opts.alertWebhook || null,
     requestLog: opts.requestLog ?? true,
+    // The AI builder (/build): { apiKey, modelName?, effort?, turnsPerUser?, turnsPerDay? }, or { model } (a function) in tests. Off when unset.
+    ai: opts.ai?.apiKey || typeof opts.ai?.model === 'function' ? opts.ai : null,
   };
   fs.mkdirSync(path.join(cfg.dataDir, 'apps'), { recursive: true });
   const store = openStore(path.join(cfg.dataDir, 'shed.db'));
@@ -390,6 +394,10 @@ export function createShed(opts = {}) {
     },
   };
   const remote = createRemoteMcp({ ops, origin, tel });
+  const builder = createBuilder({ store, cfg, ops, tel, appDir, readJson, json, platformUrl, appUrl });
+  // The builder's preview runs on its own host on the apps domain, away from Shed's own pages and cookies.
+  const previewHost = `${PREVIEW_SLUG}.${cfg.appsHost}`;
+  const previewOrigin = `${cfg.proto}//${previewHost}`;
   const MCP_CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Expose-Headers': 'www-authenticate' };
   async function mcpEndpoint(req, res) {
     if (req.method === 'OPTIONS') return send(res, 204, '', MCP_CORS);
@@ -709,7 +717,7 @@ export function createShed(opts = {}) {
     if (p === '/admin' && req.method === 'GET') {
       if (!webUser) return redirect(res, '/login?next=/admin');
       if (!cfg.admins?.(webUser.email)) return html(res, 404, pages.message('Not found.'));
-      return html(res, 200, adminPage(tel.usage({ days: 14 }), webUser, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() }));
+      return html(res, 200, adminPage({ ...tel.usage({ days: 14 }), builder: builder.enabled ? builder.usage(14) : null }, webUser, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() }));
     }
     // Feedback: anyone may send it, signed in or not. A plain form, so it works without JavaScript.
     // /abuse: the address to give anyone who needs to report an app (a stable link for abuse desks and lists).
@@ -738,6 +746,22 @@ export function createShed(opts = {}) {
     // For people in a chat: connect Shed to Claude. (/new, the old paste page, is gone: its links land here.)
     if (p === '/connect' && req.method === 'GET') return html(res, 200, pages.connect(cfg, webUser, webUser ? connectionsFor(webUser) : []));
     if (p === '/new' && req.method === 'GET') return redirect(res, '/connect');
+    // The AI builder: describe an app, see it made, publish it. /build starts a new one; /build/<id> is a draft.
+    const buildPath = p.match(/^\/build(?:\/([0-9a-f-]{36}))?\/?$/);
+    if (buildPath && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(p + url.search));
+      const b = buildPath[1] ? store.build(buildPath[1]) : null;
+      if (buildPath[1] && (!b || b.user_id !== webUser.id)) return html(res, 404, pages.message('No such draft. It may have been deleted.', '/build'));
+      const editApp = !b && SLUG_RE.test(url.searchParams.get('app') || '') ? url.searchParams.get('app') : null;
+      const page = builderPage(webUser, cfg, {
+        enabled: builder.enabled, build: b ? builder.out(b) : null, builds: store.buildsFor(webUser.id, 12), editApp,
+        quota: builder.quota(webUser), previewOrigin, idea: (url.searchParams.get('idea') || '').slice(0, 500),
+      });
+      return send(res, 200, page, {
+        'Content-Type': 'text/html; charset=utf-8', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+        'Content-Security-Policy': `default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src ${previewOrigin}; frame-ancestors 'none'`,
+      });
+    }
     // Getting started: a page for people, and the same steps written for coding agents.
     if (p === '/start' && req.method === 'GET') return html(res, 200, pages.start(cfg, webUser));
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
@@ -851,6 +875,7 @@ export function createShed(opts = {}) {
       return json(res, 200, { ok: true });
     }
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return teamsApi(req, res, url, user);
+    if (p === '/api/builds' || p.startsWith('/api/builds/')) return builder.api(req, res, url, user);
     // Passkeys: list, add (options, then the browser's answer), rename, remove.
     if (p === '/api/passkeys' && m === 'GET') return json(res, 200, { passkeys: store.passkeysFor(user.id).map(passkeyOut) });
     if (p === '/api/passkeys/options' && m === 'POST') {
@@ -1520,6 +1545,12 @@ export function createShed(opts = {}) {
         return send(res, 308, '', { Location: `${to.slice(0, -1)}${url.pathname}${url.search}` });
       }
       if (host === cfg.baseHost) return await platform(req, res, url);
+      // The AI builder's preview frame (unless an app took the name before it was reserved).
+      if (host === previewHost && !store.app(PREVIEW_SLUG)) {
+        if (serveAsset(res, url.pathname)) return;
+        if (url.pathname !== '/' || (req.method !== 'GET' && req.method !== 'HEAD')) throw new HttpError(404, 'Not found.');
+        return send(res, 200, req.method === 'HEAD' ? '' : previewPage(origin), previewHeaders(origin));
+      }
       const split = cfg.appsHost !== cfg.baseHost;
       // With apps on their own domain, the bare apps domain is just a way into Shed.
       if (split && host === cfg.appsHost) return send(res, 308, '', { Location: platformUrl() });

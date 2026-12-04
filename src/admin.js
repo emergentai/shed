@@ -3,7 +3,7 @@
 import { esc, layout, FEEDBACK_KINDS } from './pages.js';
 
 const CSS = `
-.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); margin-top: 28px }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); margin-top: 28px }
 .kpis > div { padding: 18px 16px 20px; border-left: 1px solid var(--hair) } .kpis > div:first-child { border-left: 0; padding-left: 0 }
 .kpis .n { font: 800 40px/1 var(--sans); font-stretch: 115%; margin: 10px 0 6px; font-variant-numeric: tabular-nums }
 .kpis .s { font: 400 13px/1.4 var(--mono); color: var(--mute) }
@@ -50,6 +50,7 @@ export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [],
   <div><span class="sh-label">People</span><div class="n">${n(u.totals.users)}</div><div class="s">+${n(u.signups.day)} today · +${n(u.signups.week)} this week</div></div>
   <div><span class="sh-label">Active, 7 days</span><div class="n">${n(u.active_users.week)}</div><div class="s">${n(u.active_users.day)} today · ${n(u.active_users.month)} in 30 days</div></div>
   <div><span class="sh-label">Apps</span><div class="n">${n(u.totals.apps)}</div><div class="s">by ${n(u.totals.publishers)} ${u.totals.publishers === 1 ? 'person' : 'people'} · ${n(u.deploys.week)} deploys this week</div></div>
+${u.builder ? `<div><span class="sh-label">AI builder, 14 days</span><div class="n">${n(u.builder.turns)}</div><div class="s">messages from ${n(u.builder.people)} ${u.builder.people === 1 ? 'person' : 'people'} · ≈ $${((u.builder.input_tokens * 4 + u.builder.output_tokens * 20 + u.builder.cache_read_tokens * 0.2) / 1e6).toFixed(2)} at Opus 5.5 prices</div></div>` : ''}
   <div><span class="sh-label">Errors, 24 h</span><div class="n${u.errors.day ? ' bad' : ''}">${n(u.errors.day)}</div><div class="s">${n(u.errors.week)} this week${u.disk ? ` · disk ${Math.round(u.disk.used_ratio * 100)}% full` : ''}</div></div>
 </div>
 
