@@ -281,6 +281,8 @@ export function createShed(opts = {}) {
         if (!cur) fresh++;
       });
       if (store.countRecords(app.slug) + fresh > lim.recordsPerApp) throw limitHit('records', user, app.slug, 413, `That would take ${app.slug} past its record limit (${lim.recordsPerApp.toLocaleString('en-US')}).`);
+      const bytes = records.reduce((n, r) => n + JSON.stringify(r).length, 0);
+      if (store.dataBytes(app.slug) + bytes > lim.dataBytesPerApp) throw limitHit('data', user, app.slug, 413, `That would take ${app.slug} past its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB).`);
       const added = [], replaced = [];
       for (const r of records) {
         const { id, ...fields } = r;
