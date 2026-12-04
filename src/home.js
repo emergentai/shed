@@ -12,13 +12,13 @@ html { scroll-behavior: smooth } @media (prefers-reduced-motion: reduce) { html 
 .home .body { font-size: 18px; line-height: 1.5; color: var(--ink-2); max-width: 44ch }
 
 /* Hero: the pitch on the left, the animation on the right, both above the fold */
-.hero { padding-top: 40px }
-.hero-grid { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 48px; align-items: center }
-.hero h1 { font-size: clamp(40px, 4.3vw, 62px); line-height: .94; max-width: none }
-.hero .lead { font-size: 19px; line-height: 1.45; color: var(--ink-2); max-width: 34ch; margin: 26px 0 0 }
-.hero .ctas { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-top: 28px }
-.hero .note { margin-top: 22px; font: 400 12.5px/1.6 var(--mono); color: var(--mute) }
-@media (max-width: 920px) { .hero { padding-top: 24px } .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 40px } .hero h1 { font-size: clamp(40px, 9vw, 64px) } .hero .lead { font-size: 18px } }
+.home .hero { max-width: none; padding: 72px 0 24px }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 64px; align-items: center }
+.hero h1 { font-size: clamp(40px, 4.4vw, 64px); line-height: .95; max-width: 9ch }
+.hero .lead { font-size: 19px; line-height: 1.5; color: var(--ink-2); max-width: 32ch; margin: 28px 0 0 }
+.hero .ctas { display: flex; gap: 14px 22px; align-items: center; flex-wrap: wrap; margin-top: 32px }
+@media (max-width: 920px) { .hero { padding-top: 32px } .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 48px } .hero h1 { font-size: clamp(40px, 10vw, 64px) } .hero .lead { font-size: 18px } }
+
 /* Why, and who it's for */
 .why .big { max-width: 20ch }
 .why .body { margin-top: 18px; max-width: 58ch }
@@ -264,7 +264,6 @@ export function home(cfg) {
       <h1>A cloud for small software.</h1>
       <p class="lead">Made something with AI? Shed puts it online behind a link you share like a Google Doc. Sign-in, shared live data and versions included.</p>
       <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/connect">I use Claude</a><a href="#demos">See the demos</a></div>
-      <p class="note">Team tools · Client demos · Things you made in a chat</p>
     </div>
     ${hero(cfg)}
   </div>
