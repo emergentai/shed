@@ -57,7 +57,7 @@ Viewers read, editors write, and owners deploy and share. A viewer's write fails
 
 ## Services Shed calls
 
-Depending on its settings, Shed calls an email provider ([Resend](https://resend.com)) for sign-in and invite emails, Google if "Continue with Google" is on, and Anthropic if the AI builder is on. Nothing goes to analytics or tracking services.
+Depending on its settings, Shed calls an email provider ([Resend](https://resend.com)) for sign-in and invite emails, and Google if "Continue with Google" is on. Nothing goes to analytics or tracking services.
 
 The usage log keeps actions (sign-ins, deploys, shares) with the account and app name, never app content or IP addresses, for about 13 months. See [Operations](operations.md#whats-recorded).
 
@@ -68,7 +68,3 @@ An app's code runs in the visitor's browser like any web page, so it can call ot
 ## Report abuse
 
 Anyone can report an app, signed in or not: **Report it** on an app's sign-in page, or **Report abuse** at the foot of every Shed page. Reports reach the server's admins, who can take an app down.
-
-## Checked by tests
-
-The guarantees on this page have regression tests in [`test/security.test.js`](https://github.com/emergentai/shed/blob/main/test/security.test.js) and [`test/audit.test.js`](https://github.com/emergentai/shed/blob/main/test/audit.test.js).
