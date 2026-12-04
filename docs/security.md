@@ -56,7 +56,7 @@ Treat an app like a shared doc from its author: open the ones you trust, and giv
 
 ## Report abuse
 
-Anyone can report an app that phishes, spreads malware, spams or breaks the law, signed in or not: use **Report it** on the app's sign-in or no-access page, or go to `/feedback?kind=abuse&app=<app name>` on the Shed server. Shed adds nothing to an app's own pages, so the report link lives on Shed's pages about the app. Reports reach the server's admins in the feedback inbox on `/admin` and through the usual alerts, and an admin can take the app down.
+Anyone can report an app that phishes, spreads malware, spams or breaks the law, signed in or not: use **Report it** on the app's sign-in or no-access page, go to `/abuse` on the Shed server (linked as **Report abuse** at the foot of every Shed page), or to `/feedback?kind=abuse&app=<app name>`. If the server sets `SHED_ABUSE_EMAIL`, that page also gives the address to email. Shed adds nothing to an app's own pages, so the report link lives on Shed's pages about the app. Reports reach the server's admins in the feedback inbox on `/admin` and through the usual alerts, and an admin can take the app down.
 
 ## What Shed records about use
 
