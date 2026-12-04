@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createShed } from '../src/server.js';
 
-let shed, port, base, dataDir, ownerApp;
+let shed, port, base, dataDir, ownerApp, ownerWeb;
 const mails = [];
 const freePort = () => new Promise((r) => { const s = http.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
 
@@ -51,6 +51,7 @@ before(async () => {
   await req('POST', base, '/login', { headers: FORM, body: new URLSearchParams({ email: 'owner@acme.com' }).toString() });
   const link = new URL(mails.at(-1).link);
   const web = cookieOf(await req('POST', base, '/login/verify', { headers: FORM, body: new URLSearchParams({ token: link.searchParams.get('token') }).toString() }), 'shed_session');
+  ownerWeb = web;
   const user = shed.store.userByEmail('owner@acme.com');
   shed.store.createApp('board', 'Board', user.id);
   shed.store.setAccess('board', { public_role: 'viewer' });
@@ -134,6 +135,24 @@ test('other sites cannot sign people out of an app', async () => {
   assert.equal((await req('GET', `board.${base}`, '/_shed/logout', { headers: h('cross-site') })).status, 403);
   assert.equal((await req('GET', `board.${base}`, '/_shed/logout', { headers: h('same-site') })).status, 403, 'sibling apps count as other sites');
   assert.equal((await req('GET', `board.${base}`, '/_shed/me', { headers: { cookie: ownerApp } })).json().role, 'owner', 'still signed in');
+});
+
+test('"use another account" leads to the sign-in page, not back in as the same person', async () => {
+  shed.store.createApp('locked', 'Locked', shed.store.ensureUser('someone@acme.com').id);
+  // Signed in to Shed as owner@acme.com, who has no access to "locked".
+  const hop = new URL((await req('GET', base, '/auth/app?app=locked&next=/', { headers: { cookie: ownerWeb } })).headers.location);
+  const app = cookieOf(await req('GET', hop.host, hop.pathname + hop.search), 'shed_app');
+  const page = await req('GET', `locked.${base}`, '/', { headers: { cookie: app } });
+  assert.equal(page.status, 403);
+  assert.match(page.text, /href="\/_shed\/logout\?switch=1">Use another account/);
+  const out = await req('GET', `locked.${base}`, '/_shed/logout?switch=1', { headers: { cookie: app, 'sec-fetch-site': 'same-origin' } });
+  assert.equal(out.status, 302);
+  const to = new URL(out.headers.location);
+  assert.equal(to.host, base);
+  assert.equal(to.pathname, '/login');
+  assert.equal(to.searchParams.get('next'), '/auth/app?app=locked&next=/');
+  assert.equal((await req('GET', base, to.pathname + to.search)).status, 200, 'the sign-in page shows, even while signed in to Shed');
+  assert.equal((await req('GET', `locked.${base}`, '/', { headers: { cookie: app } })).status, 302, 'the old app session is gone: back to sign-in');
 });
 
 test('app data has a size cap', async () => {

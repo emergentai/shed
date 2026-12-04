@@ -261,7 +261,7 @@ export function noAccess(email, app, ownerEmail, home) {
     <tr><td>Owner</td><td class="sh-mono">${esc(ownerEmail || 'unknown')}</td></tr>
     ${when ? `<tr><td>Updated</td><td class="sh-mono">${when} · v${app.current_version}</td></tr>` : ''}
   </tbody></table>
-  <div class="row" style="margin-top:28px">${mail ? `<a class="sh-btn" href="${mail}">Ask for access</a>` : ''}<a class="sh-btn is-quiet" href="/_shed/logout">Use another account</a></div>
+  <div class="row" style="margin-top:28px">${mail ? `<a class="sh-btn" href="${mail}">Ask for access</a>` : ''}<a class="sh-btn is-quiet" href="/_shed/logout?switch=1">Use another account</a></div>
   ${reportLink(app.slug, home)}
 </div>`, null, { home });
 }

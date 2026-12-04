@@ -1213,6 +1213,9 @@ export function createShed(opts = {}) {
       if (site && site !== 'same-origin' && site !== 'none') throw new HttpError(403, 'Sign out from the app itself.');
       store.deleteSession(c.shed_app);
       res.setHeader('Set-Cookie', cookie('shed_app', '', 0));
+      // "Use another account": straight to Shed's sign-in page. Going back to the app would sign the
+      // same person in again, silently, from their Shed session.
+      if (url.searchParams.get('switch') === '1') return redirect(res, platformUrl(`/login?next=${encodeURIComponent(`/auth/app?app=${slug}&next=/`)}`));
       return redirect(res, '/');
     }
 
