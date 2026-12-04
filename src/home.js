@@ -238,7 +238,7 @@ function features(cfg) {
   const host = (cfg.appsHost || cfg.baseHost).replace(/:\d+$/, '');
   const org = cfg.orgDomain || 'example.com';
   const slides = [
-    { name: 'Address', title: 'Its own link, ready to send.', text: 'Every app gets its own address and its own origin, so no app can read another\'s sign-ins or data. Every deploy is HTTPS.', code: 'npx shedcloud deploy ./standup',
+    { name: 'Address', title: 'Its own link, ready to send.', text: 'Every app gets its own address. Send it to anyone you\'ve shared the app with, and it opens in their browser. Nothing to install.', code: 'npx shedcloud deploy ./standup',
       mock: `<div class="mock"><div class="top"><span>●●●</span><span class="url">https://standup.${esc(host)}</span></div><div class="big-url"><span class="lock">■</span>standup.${esc(host)}</div></div>` },
     { name: 'Sign-in', title: 'People sign in with their email.', text: 'A link in their inbox, or a passkey. No passwords, no accounts to make. The app is told who is using it.', code: "const me = await shed.me()",
       mock: `<div class="mock"><div class="top"><span>Inbox</span><span class="url">Sign in to standup</span></div><div class="in"><div class="row"><span>From</span><span>Shed</span></div><div class="row"><span>To</span><span>sam@${esc(org)}</span></div><div class="row"><b>Sign in →</b><span>works once</span></div></div></div>` },
@@ -250,8 +250,6 @@ function features(cfg) {
       mock: `<div class="mock"><div class="top"><span>Two windows</span><span class="url">standup</span></div><div class="in pair"><div><div class="h">Ana</div>Ship it ✓<br><span class="new">Demo at 3pm</span></div><div><div class="h">Sam</div>Ship it ✓<br><span class="new">Demo at 3pm</span></div></div></div>` },
     { name: 'Versions', title: 'Every deploy is kept. Undo takes a second.', text: 'Roll back to any kept version from the dashboard or the terminal. The data stays as it is.', code: 'npx shedcloud rollback standup v3',
       mock: `<div class="mock"><div class="top"><span>standup</span><span class="url">Versions</span></div><div class="in"><div class="ver is-live"><b>v4</b><span>today, 3:12 pm</span><span>live</span></div><div class="ver"><span>v3</span><span>today, 11:40 am</span><span>Restore</span></div><div class="ver"><span>v2</span><span>yesterday</span><span>Restore</span></div></div></div>` },
-    { name: 'Agents', title: 'The agent that built it can ship it.', text: 'Claude Code, Cursor or any MCP client can deploy and share for you, and Claude can do it from a chat. Ask for a tool, get back a link.', code: 'claude mcp add shed -- npx -y shedcloud@latest mcp',
-      mock: `<div class="mock"><div class="top"><span>Agent</span><span class="url">retro</span></div><div class="in"><div class="tool say">Build a retro board and share it with the design team.</div><div class="tool">wrote <b>retro/index.html</b></div><div class="tool"><b>shed_deploy</b> → retro v1</div><div class="tool"><b>shed_share</b> → 5 editors</div><div class="tool">retro.${esc(host)} is live</div></div></div>` },
   ];
   const tabs = slides.map((f, i) => `<button class="feat-tab" role="tab" id="ft${i}" aria-controls="fp${i}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}"><span class="no">${String(i + 1).padStart(2, '0')}</span><span>${f.name}</span><span class="prog" aria-hidden="true"><i></i></span></button>`).join('');
   const panes = slides.map((f, i) => `<div class="feat" role="tabpanel" id="fp${i}" aria-labelledby="ft${i}"${i ? ' hidden' : ''}>
