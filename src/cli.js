@@ -121,14 +121,6 @@ export async function main(argv) {
         freePlan: parseFreePlan(args['free-plan'] ?? process.env.SHED_FREE_PLAN),
         teamPlan: parseTeamPlan(args['team-plan'] ?? process.env.SHED_TEAM_PLAN ?? 'on'),
         google: { clientId: process.env.SHED_GOOGLE_CLIENT_ID, clientSecret: process.env.SHED_GOOGLE_CLIENT_SECRET },
-        // The AI builder (/build): on when there's an Anthropic API key.
-        ai: (process.env.SHED_AI_KEY || process.env.ANTHROPIC_API_KEY) ? {
-          apiKey: process.env.SHED_AI_KEY || process.env.ANTHROPIC_API_KEY,
-          effort: process.env.SHED_AI_EFFORT || undefined,
-          // Who may use it: emails and @domains, or * for everyone. Unset: the server's admins only.
-          allow: String(process.env.SHED_AI_EMAILS || '').trim() === '*' ? () => true : allowList(process.env.SHED_AI_EMAILS) || undefined,
-          turnsPerUser: Number(process.env.SHED_AI_TURNS_PER_USER) || undefined, turnsPerDay: Number(process.env.SHED_AI_TURNS_PER_DAY) || undefined,
-        } : null,
         adminEmails: allowList(args.admins || process.env.SHED_ADMIN_EMAILS),
         // Alerts go to SHED_ALERT_EMAILS, or else to the admins listed by address (not by @domain).
         alertEmails: emailsOnly(args['alert-emails'] || process.env.SHED_ALERT_EMAILS || args.admins || process.env.SHED_ADMIN_EMAILS),

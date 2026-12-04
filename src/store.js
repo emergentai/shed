@@ -56,19 +56,6 @@ CREATE TABLE IF NOT EXISTS passkeys (
 CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys(user_id);
 CREATE TABLE IF NOT EXISTS passkey_challenges (
   challenge_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT, expires_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS builds (
-  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, app_slug TEXT, base_version INTEGER,
-  title TEXT NOT NULL, html TEXT NOT NULL DEFAULT '', rules TEXT, messages TEXT NOT NULL DEFAULT '[]',
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS builds_user ON builds(user_id, updated_at);
-CREATE TABLE IF NOT EXISTS build_checkpoints (
-  build_id TEXT NOT NULL REFERENCES builds(id) ON DELETE CASCADE, n INTEGER NOT NULL, html TEXT NOT NULL, rules TEXT, created_at INTEGER NOT NULL,
-  PRIMARY KEY (build_id, n));
-CREATE TABLE IF NOT EXISTS build_turns (
-  id INTEGER PRIMARY KEY, build_id TEXT, user_id TEXT NOT NULL, at INTEGER NOT NULL, model TEXT,
-  input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_write_tokens INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 1);
-CREATE INDEX IF NOT EXISTS build_turns_at ON build_turns(at);
-CREATE INDEX IF NOT EXISTS build_turns_user ON build_turns(user_id, at);
 `;
 
 export const TEAM_ROLES = ['member', 'admin'];
@@ -384,52 +371,6 @@ export function openStore(file) {
     dataBytes(slug) { return q('SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM records WHERE app_slug = ?').get(slug).n; },
     collections(slug) { return q('SELECT collection AS name, COUNT(*) AS count FROM records WHERE app_slug = ? GROUP BY collection ORDER BY collection').all(slug); },
     countRecords(slug) { return q('SELECT COUNT(*) AS n FROM records WHERE app_slug = ?').get(slug).n; },
-
-    // ---- builds: apps being made in the AI builder (/build), with their chat and undo points
-    createBuild(userId, { appSlug = null, baseVersion = null, title = 'Untitled app', html = '', rules = null } = {}) {
-      const id = randomUUID(), t = now();
-      q('INSERT INTO builds (id, user_id, app_slug, base_version, title, html, rules, messages, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(id, userId, appSlug, baseVersion, title, html, rules ? JSON.stringify(rules) : null, '[]', t, t);
-      return store.build(id);
-    },
-    build(id) {
-      const b = q('SELECT * FROM builds WHERE id = ?').get(String(id || ''));
-      return b && { ...b, rules: b.rules ? JSON.parse(b.rules) : null, messages: JSON.parse(b.messages), undo: store.checkpointCount(b.id) };
-    },
-    buildsFor(userId, limit = 30) {
-      return q('SELECT id, app_slug, title, created_at, updated_at, LENGTH(html) AS bytes FROM builds WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?').all(userId, limit);
-    },
-    updateBuild(id, fields) {
-      const cols = { title: (v) => String(v).slice(0, 80), html: String, rules: (v) => v ? JSON.stringify(v) : null, messages: (v) => JSON.stringify(v), app_slug: (v) => v, base_version: (v) => v };
-      const keys = Object.keys(fields).filter((k) => cols[k]);
-      if (!keys.length) return;
-      q(`UPDATE builds SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => cols[k](fields[k])), now(), id);
-    },
-    deleteBuild(id) { return q('DELETE FROM builds WHERE id = ?').run(id).changes === 1; },
-    // Undo points: the app before each change, newest last, at most keep of them.
-    pushCheckpoint(buildId, html, rules, keep = 25) {
-      const n = (q('SELECT MAX(n) AS n FROM build_checkpoints WHERE build_id = ?').get(buildId).n || 0) + 1;
-      q('INSERT INTO build_checkpoints VALUES (?, ?, ?, ?, ?)').run(buildId, n, html, rules ? JSON.stringify(rules) : null, now());
-      q('DELETE FROM build_checkpoints WHERE build_id = ? AND n <= ?').run(buildId, n - keep);
-    },
-    popCheckpoint(buildId) {
-      const c = q('SELECT * FROM build_checkpoints WHERE build_id = ? ORDER BY n DESC LIMIT 1').get(buildId);
-      if (!c) return null;
-      q('DELETE FROM build_checkpoints WHERE build_id = ? AND n = ?').run(buildId, c.n);
-      return { html: c.html, rules: c.rules ? JSON.parse(c.rules) : null };
-    },
-    checkpointCount(buildId) { return q('SELECT COUNT(*) AS n FROM build_checkpoints WHERE build_id = ?').get(buildId).n; },
-    addBuildTurn({ buildId, userId, model, usage = {}, ok = true }) {
-      q('INSERT INTO build_turns (build_id, user_id, at, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(buildId, userId, now(), model || null, usage.input_tokens || 0, usage.output_tokens || 0, usage.cache_read_input_tokens || 0, usage.cache_creation_input_tokens || 0, ok ? 1 : 0);
-    },
-    buildTurnsSince(since, userId = null) {
-      return userId ? q('SELECT COUNT(*) AS n FROM build_turns WHERE at >= ? AND user_id = ?').get(since, userId).n
-        : q('SELECT COUNT(*) AS n FROM build_turns WHERE at >= ?').get(since).n;
-    },
-    buildUsageSince(since) {
-      return q('SELECT COUNT(*) AS turns, COUNT(DISTINCT user_id) AS people, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens, COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens FROM build_turns WHERE at >= ?').get(since);
-    },
 
     // ---- feedback: feature requests, problems and notes people send from /feedback or `shed feedback`
     addFeedback({ kind, message, email = null, page = null, via = 'web' }) {
