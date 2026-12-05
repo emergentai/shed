@@ -145,7 +145,7 @@ ${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${
 </div></header>
 <main id="main" class="sh-frame page${opts.wide ? ' is-wide' : ''}">${body}</main>${opts.after || ''}
 <footer class="sh-foot"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
-<span class="sh-label"><a href="${esc((opts.home || '').replace(/\/$/, ''))}/feedback" data-feedback>Send feedback</a> · <a href="${esc((opts.home || '').replace(/\/$/, ''))}/abuse">Report abuse</a> · Shed 0.7 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
+<span class="sh-label"><a href="${esc((opts.home || '').replace(/\/$/, ''))}/feedback" data-feedback>Send feedback</a> · <a href="${esc((opts.home || '').replace(/\/$/, ''))}/abuse">Report abuse</a> · Shed 0.9 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
 <script>
 ${THEME_JS}
 // Feedback links say which page they came from, so a report about "this" has context.
