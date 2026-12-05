@@ -79,6 +79,14 @@ textarea { width: 100%; min-height: 180px; resize: vertical; line-height: 1.45 }
 
 
 /* Dashboard */
+#apps { margin-top: 36px }
+.group + .group { margin-top: 64px }
+.group-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 16px }
+.group-head h2 { font-size: 26px; overflow-wrap: anywhere }
+.group-head h2 .sh-label { display: block; margin-bottom: 10px }
+.group-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font: 400 13px/1.5 var(--mono); color: var(--mute) }
+.group-meta a { color: var(--ink) }
+.group-empty { padding: 20px 18px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); color: var(--ink-2) }
 .apps { table-layout: fixed }
 .apps td { vertical-align: middle }
 .apps col.c-app { width: 32% } .apps col.c-access { width: 34% } .apps col.c-ver { width: 14% } .apps col.c-you { width: 10% } .apps col.c-act { width: 10% }
@@ -413,10 +421,11 @@ const ago = (t) => {
   return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d > 300 ? 'numeric' : undefined });
 };
 const host = (url) => url.replace(/^https?:\\/\\//, '').replace(/\\/$/, '');
-function access(a) {
+// inTeam: the list is already under the team's heading, so the team goes without its name.
+function access(a, inTeam) {
   const can = (r) => (r === 'editor' ? 'edit' : 'view');
   const wide = [];
-  if (a.team && a.team_role && a.team_role !== 'none') wide.push('team ' + a.team + ' can ' + can(a.team_role));
+  if (a.team && a.team_role && a.team_role !== 'none') wide.push((inTeam ? 'the team' : 'team ' + a.team) + ' can ' + can(a.team_role));
   if (a.org_role !== 'none') wide.push('everyone at ' + ORG + ' can ' + can(a.org_role));
   if (a.signin_role && a.signin_role !== 'none') wide.push((a.signin_domain ? 'anyone at ' + a.signin_domain + ' with the link' : 'anyone signed in with the link') + ' can ' + can(a.signin_role));
   if (a.public_role !== 'none') wide.push('anyone with the link can ' + can(a.public_role));
@@ -445,7 +454,6 @@ export function dashboard(user, cfg, initial = null) {
 </div>
 <div class="sh-note pk-nudge" id="pk-nudge" hidden><span>${KEY_ICON}<b>Skip the email next time.</b> Add a passkey and sign in with Face ID, Touch ID, Windows Hello or your phone.</span>
   <span class="pk-acts"><button class="is-small" id="pk-nudge-add">Add a passkey</button><button class="is-quiet is-small" id="pk-nudge-no" aria-label="Don't show this again">Not now</button></span></div>
-<div id="teams"></div>
 <div id="apps"><p class="sh-mute">Loading…</p></div>
 
 <section class="section split">
@@ -487,30 +495,45 @@ function onboarding(o) {
   const n = Object.values(done).filter(Boolean).length;
   document.getElementById('ob-count').textContent = n + ' of 3 done';
 }
-function teams(o) {
-  const t = (o.plan && o.plan.teams) || [];
-  const el = document.getElementById('teams');
-  if (!t.length) { el.innerHTML = ''; return; }
-  el.innerHTML = '<h2 style="font-size:21px;margin-bottom:12px">Your teams</h2><table class="sh-ledger apps" style="margin-bottom:44px"><thead><tr><th>Team</th><th>Apps</th><th>People</th><th>You</th></tr></thead><tbody>' +
-    t.map((x) => '<tr class="is-link" data-href="/teams/' + encodeURIComponent(x.slug) + '"><td><a class="name" href="/teams/' + encodeURIComponent(x.slug) + '">' + esc(x.name) + '</a><a class="addr" href="' + esc(x.url) + '">' + esc(host(x.url)) + '</a></td>' +
-      '<td class="sh-mono">' + x.usage.apps + (x.limits.apps ? ' of ' + x.limits.apps : '') + '</td><td class="sh-mono">' + x.usage.members + '</td><td><span class="sh-tape' + (x.role === 'admin' ? '' : ' is-ghost') + '">' + esc(x.role) + '</span></td></tr>').join('') + '</tbody></table>';
-}
-function render(apps) {
-  const lim = plan && plan.name === 'free' ? ' · ' + plan.label + ': ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : '';
-  document.getElementById('count').textContent = apps.length + (apps.length === 1 ? ' app' : ' apps') + ' on ' + location.host + lim;
-  const el = document.getElementById('apps');
-  if (!apps.length) { el.innerHTML = ''; return; }
+function table(list, inTeam) {
   // Owners manage an app on its own page; the row only says who can open it.
-  el.innerHTML = '<table class="sh-ledger apps"><colgroup><col class="c-app"><col class="c-access"><col class="c-ver"><col class="c-you"><col class="c-act"></colgroup><thead><tr><th>App</th><th>Who can open it</th><th>Version</th><th>You</th><th></th></tr></thead><tbody>' +
-    apps.map((a) => {
+  return '<table class="sh-ledger apps"><colgroup><col class="c-app"><col class="c-access"><col class="c-ver"><col class="c-you"><col class="c-act"></colgroup><thead><tr><th>App</th><th>Who can open it</th><th>Version</th><th>You</th><th></th></tr></thead><tbody>' +
+    list.map((a) => {
       const manage = '/apps/' + encodeURIComponent(a.slug);
       const owner = a.role === 'owner';
+      const who = esc(access(a, inTeam));
       return '<tr' + (owner ? ' class="is-link" data-href="' + manage + '"' : '') + '><td>' + (owner ? '<a class="name" href="' + manage + '">' + esc(a.name) + '</a>' : '<span class="name">' + esc(a.name) + '</span>') +
-        '<a class="addr" href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span class="access-m">' + esc(access(a)) + '</span></td>' +
-        '<td class="access">' + esc(access(a)) + '</td>' +
+        '<a class="addr" href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span class="access-m">' + who + '</span></td>' +
+        '<td class="access">' + who + '</td>' +
         '<td class="ver">v' + a.version + '<br><span>' + ago(a.updated_at) + '</span></td><td><span class="sh-tape' + (owner ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></td>' +
         '<td style="text-align:right">' + (owner ? '<a class="sh-btn is-quiet is-small" href="' + manage + '">Manage</a>' : '<a class="sh-btn is-quiet is-small" href="' + esc(a.url) + '">Open</a>') + '</td></tr>';
     }).join('') + '</tbody></table>';
+}
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const group = (title, meta, action, body) => '<section class="group"><div class="group-head"><div><h2>' + title + '</h2><p class="group-meta">' + meta + '</p></div>' + action + '</div>' + body + '</section>';
+function teamGroup(t, list) {
+  const page = '/teams/' + encodeURIComponent(t.slug);
+  const meta = '<a href="' + esc(t.url) + '">' + esc(host(t.url)) + '</a><span>' + (t.limits.apps ? t.usage.apps + ' of ' + t.limits.apps + ' apps' : plural(t.usage.apps, 'app')) +
+    '</span><span>' + (t.usage.members === 1 ? '1 person' : t.usage.members + ' people') + '</span><span>You\\'re ' + (t.role === 'admin' ? 'an admin' : 'a member') + '</span>';
+  return group('<span class="sh-label">Team</span>' + esc(t.name), meta,
+    '<a class="sh-btn is-quiet is-small" href="' + page + '">' + (t.role === 'admin' ? 'Manage team' : 'Team details') + '</a>',
+    list.length ? table(list, true) : '<p class="group-empty">No apps in this team for you yet.</p>');
+}
+// Every app is listed once, under whose it is: each team's, then your own, then what others shared with you.
+function render(apps) {
+  const lim = plan && plan.name === 'free' ? ' · ' + plan.label + ': ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : '';
+  document.getElementById('count').textContent = apps.length + (apps.length === 1 ? ' app' : ' apps') + ' on ' + location.host + lim;
+  const teams = (plan && plan.teams) || [];
+  const inMine = new Set(teams.map((t) => t.slug));
+  const rest = apps.filter((a) => !inMine.has(a.team));
+  const own = rest.filter((a) => a.role === 'owner');
+  const shared = rest.filter((a) => a.role !== 'owner');
+  let html = teams.map((t) => teamGroup(t, apps.filter((a) => a.team === t.slug))).join('');
+  // With no teams and nothing shared, the page title already says whose these are.
+  const alone = !teams.length && !shared.length;
+  if (own.length) html += alone ? table(own) : group('Personal', '<span>' + plural(own.length, 'app') + ' you own, outside any team</span>', '', table(own));
+  if (shared.length) html += group('Shared with you', '<span>' + plural(shared.length, 'app') + ' owned by other people</span>', '', table(shared));
+  document.getElementById('apps').innerHTML = html;
 }
 // The whole row opens an app's settings, except clicks on its own links.
 document.addEventListener('click', (e) => {
@@ -520,8 +543,8 @@ document.addEventListener('click', (e) => {
 });
 const INITIAL = ${JSON.stringify(initial).replace(/</g, '\\u003c')};
 const fail = (e) => { document.getElementById('apps').innerHTML = '<div class="sh-note is-bad">' + esc(e.message) + '</div>'; };
-if (INITIAL) { onboarding(INITIAL.onboarding); teams(INITIAL.onboarding); render(INITIAL.apps); passkeyNudge(INITIAL.onboarding, INITIAL.apps); }
-else api('/api/onboarding').then((o) => { onboarding(o); teams(o); return o; }, () => null)
+if (INITIAL) { onboarding(INITIAL.onboarding); render(INITIAL.apps); passkeyNudge(INITIAL.onboarding, INITIAL.apps); }
+else api('/api/onboarding').then((o) => { onboarding(o); return o; }, () => null)
   .then((o) => api('/api/apps').then((r) => { render(r.apps); if (o) passkeyNudge(o, r.apps); })).catch(fail);
 </script>`, user);
 }
