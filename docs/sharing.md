@@ -35,7 +35,7 @@ $ npx shedcloud share standup --add ana@example.com:owner
 $ npx shedcloud share standup --remove sam@example.com
 ```
 
-Or open your dashboard, click the app, and add people there. New people start as viewers unless you pick another role.
+Or open your dashboard, choose **Manage** next to the app, and add people there. New people start as viewers unless you pick another role.
 
 **`--invite` emails each person a link** from Shed, naming you and the app. The link signs them in as that address and opens the app after one click; it works once, for 7 days. The dashboard sends one by default (untick **Email them an invite** to skip it). You can send up to 50 invites a day.
 

@@ -11,7 +11,7 @@ const MARK = `<svg viewBox="0 0 28 26" aria-hidden="true" fill="none" stroke="cu
 const PAGE_CSS = `
 body { min-height: 100vh; display: flex; flex-direction: column }
 main { flex: 1 0 auto; width: 100% }
-.page { padding-top: 34px }
+.page { padding-top: 56px }
 @media (max-width: 720px) { .page { padding-top: 32px } }
 .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start }
 .split.is-even { grid-template-columns: 1fr 1fr }
@@ -22,8 +22,8 @@ main { flex: 1 0 auto; width: 100% }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center }
 .stack > * + * { margin-top: 14px }
 .lead { font-size: 19px; line-height: 1.45; color: var(--ink-2); max-width: 46ch }
-.h-msg { font-size: clamp(26px, 3vw, 32px); line-height: 1.05 }
-.section { margin-top: 56px }
+.h-msg { font-size: clamp(34px, 4.6vw, 56px) }
+.section { margin-top: 88px }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 18px }
 .who { display: flex; align-items: center; gap: 14px }
 .who form { margin: 0 }
@@ -42,19 +42,9 @@ main { flex: 1 0 auto; width: 100% }
 @media (max-width: 560px) { .who .sh-mono { display: none } }
 .top-end { display: flex; align-items: center; gap: 14px }
 .top-nav + .top-end { margin-left: 0 } .sh-mark + .top-end { margin-left: auto }
-.theme-btn span { display: none }
-.theme-btn { padding: 7px 10px; font: 500 11.5px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; background: transparent; color: var(--ink); border-color: transparent }
+.theme-btn { padding: 7px 10px; font: 500 11.5px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; background: transparent; color: var(--ink); border-color: var(--hair) }
 .theme-btn svg { width: 15px; height: 15px; flex: none }
-
-/* Platform pages run one size smaller than the kit, which apps also use. */
-.sh-frame { max-width: 1040px }
-:where(main) h1 { font-size: clamp(30px, 3.6vw, 46px); line-height: 1 }
-.sh-top .sh-frame { height: 54px } .sh-top .sh-mark { font-size: 18px; gap: 8px } .sh-top .sh-mark svg { width: 22px; height: 21px }
-.sh-top button, .sh-top .sh-btn.is-small { font-size: 13px; padding: 6px 10px } .who .sh-mono { font-size: 12.5px }
-:where(main) button, :where(main) .sh-btn { font-size: 13.5px; padding: 9px 13px }
-:where(main) button.is-small, :where(main) .sh-btn.is-small { font-size: 13px; padding: 7px 11px }
-:where(main) input, :where(main) select { font-size: 14px; padding-top: 8px; padding-bottom: 8px }
-.sh-foot { margin-top: 56px } .sh-foot .sh-frame { padding-top: 14px; padding-bottom: 24px }
+@media (max-width: 560px) { .theme-btn span { display: none } }
 
 /* Feedback */
 .kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0 }
@@ -88,33 +78,26 @@ textarea { width: 100%; min-height: 180px; resize: vertical; line-height: 1.45 }
 }
 
 
-/* The passkey offer is one quiet line. */
-.sh-note.pk-nudge { background: none; border: 0; padding: 0; margin: 12px 0 0; font-size: 13.5px; color: var(--mute); justify-content: flex-start; gap: 4px 14px }
-.pk-nudge svg { display: none } .pk-nudge b { font-weight: 400 }
-.pk-nudge .pk-acts button { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; margin-right: 12px; color: var(--ink) }
-.pk-nudge .pk-acts button:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px }
-
 /* Dashboard */
-#apps { margin-top: 30px }
-.group + .group { margin-top: 36px }
-.group-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 10px }
-.group-head h2 { font-size: 18px; overflow-wrap: anywhere }
-.group-head h2 .sh-label { display: block; margin-bottom: 6px }
-.group-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; font: 400 12px/1.5 var(--mono); color: var(--mute) }
+#apps { margin-top: 36px }
+.group + .group { margin-top: 64px }
+.group-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 16px }
+.group-head h2 { font-size: 26px; overflow-wrap: anywhere }
+.group-head h2 .sh-label { display: block; margin-bottom: 10px }
+.group-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font: 400 13px/1.5 var(--mono); color: var(--mute) }
 .group-meta a { color: var(--ink) }
 .group-empty { padding: 20px 18px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); color: var(--ink-2) }
 .apps { table-layout: fixed }
 .apps td { vertical-align: middle }
-.apps col.c-app { width: 44% } .apps col.c-access { width: 40% } .apps col.c-when { width: 16% }
-.apps.sh-ledger td { padding-top: 10px; padding-bottom: 10px }
-.apps .when { font: 400 12.5px/1.3 var(--mono); color: var(--mute) }
+.apps col.c-app { width: 32% } .apps col.c-access { width: 34% } .apps col.c-ver { width: 14% } .apps col.c-you { width: 10% } .apps col.c-act { width: 10% }
+.apps .ver { font: 400 14px/1.3 var(--mono) } .apps .ver span { color: var(--mute) }
 .apps .name, .apps .addr { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.apps .name { font-weight: 700; font-stretch: 110%; font-size: 15px }
-.apps .addr { font-family: var(--mono); font-size: 12px; color: var(--mute); text-decoration: none }
+.apps .name { font-weight: 700; font-stretch: 110%; font-size: 17px }
+.apps .addr { font-family: var(--mono); font-size: 13px; color: var(--mute); text-decoration: none }
 .apps .addr:hover { color: #15140f }
-.apps .access { font-size: 13px; color: var(--ink-2) }
+.apps .access { font-size: 14px; color: var(--ink-2) }
 .apps .access-m { display: none }
-.inv { display: flex; gap: 8px; align-items: center; font: 400 13px/1.4 var(--sans); color: var(--ink-2); margin-top: 10px; text-transform: none; letter-spacing: 0 }
+.inv { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink-2); margin-top: 10px; text-transform: none; letter-spacing: 0; font-weight: 400 }
 .inv input { width: auto; margin: 0 }
 button.is-danger.is-quiet { color: var(--stop); border-color: var(--stop) }
 button.is-danger.is-quiet:hover { background: var(--stop); color: #fff }
@@ -127,7 +110,7 @@ button.is-danger.is-quiet:hover { background: var(--stop); color: #fff }
 .people .sh-mono { overflow: hidden; text-overflow: ellipsis }
 .people select { padding: 6px 28px 6px 8px; font-size: 14px }
 .add { display: grid; grid-template-columns: 1fr auto auto; gap: 8px }
-@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps .name, .apps .addr { white-space: normal; overflow-wrap: anywhere } .apps col.c-access, .apps col.c-when, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 100% } .apps th:first-child, .apps td:first-child { padding-right: 18px } }
+@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps .name, .apps .addr { white-space: normal; overflow-wrap: anywhere } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 50% } .apps col.c-you { width: 24% } .apps col.c-act { width: 26% } .apps th:first-child, .apps td:first-child { padding-left: 12px } .apps th:last-child, .apps td:last-child { padding-right: 12px } }
 .entries + .entries { margin-top: 26px }
 .empty { padding: 34px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
 `;
@@ -456,7 +439,7 @@ function access(a, inTeam) {
 // initial: { onboarding, apps } from the server, so the first paint is the finished page.
 export function dashboard(user, cfg, initial = null) {
   return layout('Your apps', `<style>${PROMPT_CSS}${OB_CSS}</style>
-<div class="section-head" style="align-items:center;margin:0"><div><h1 class="h-msg">Your apps</h1><div class="sh-label" id="count" style="margin-top:8px" hidden></div></div><div class="head-acts" style="display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-small" href="/connect">Connect Claude</a></div></div>
+<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div><div class="head-acts" style="display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-small" href="/connect">Connect Claude</a></div></div>
 <div id="onboard" hidden>
   <div class="ob-head"><h2>Get your first app live</h2><span class="sh-label" id="ob-count"></span></div>
   <ol class="ob">
@@ -466,13 +449,17 @@ export function dashboard(user, cfg, initial = null) {
       <span style="margin-top:14px"><b>Using a coding agent?</b> Say this to it, in the project you want online:</span>
       ${promptBox(agentPrompt(cfg))}
       <span class="sh-mute">Or in a terminal: <code>npx shedcloud deploy ./folder</code> (any folder with an <code>index.html</code>), or <code>npx shedcloud init my-app</code> for a working starter.</span></li>
-    <li data-step="shared"><b>Share it</b><span>Click the app below, or tell your agent who should have it. People you add sign in with their email; viewers are free.</span></li>
+    <li data-step="shared"><b>Share it</b><span>Click <b>Manage</b> next to the app below, or tell your agent who should have it. People you add sign in with their email; viewers are free.</span></li>
   </ol>
 </div>
 <div class="sh-note pk-nudge" id="pk-nudge" hidden><span>${KEY_ICON}<b>Skip the email next time.</b> Add a passkey and sign in with Face ID, Touch ID, Windows Hello or your phone.</span>
   <span class="pk-acts"><button class="is-small" id="pk-nudge-add">Add a passkey</button><button class="is-quiet is-small" id="pk-nudge-no" aria-label="Don't show this again">Not now</button></span></div>
 <div id="apps"><p class="sh-mute">Loading…</p></div>
 
+<section class="section split">
+  <div><h2>From Claude</h2><p class="sh-mute" style="margin-top:10px">Connect Shed to Claude once, then say “put this on Shed”. It can share, change and read your apps for you, too. On ChatGPT Business, Enterprise or Edu? It works there as well.</p></div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><a class="sh-btn" href="/connect">Connect Claude</a></div>
+</section>
 <details class="section dev-box"${initial?.onboarding?.terminal ? ' open' : ''}><summary class="sh-label" style="cursor:pointer">For developers: deploy from a terminal</summary>
 <section class="split" style="margin-top:18px">
   <div><h2>Deploy a folder</h2><p class="sh-mute" style="margin-top:10px">Any folder with an <code>index.html</code>. Run it again to publish a new version.</p></div>
@@ -509,14 +496,17 @@ function onboarding(o) {
   document.getElementById('ob-count').textContent = n + ' of 3 done';
 }
 function table(list, inTeam) {
-  // The whole row is the way in: owners to the app's settings, everyone else to the app itself.
-  return '<table class="sh-ledger apps"><colgroup><col class="c-app"><col class="c-access"><col class="c-when"></colgroup><thead><tr><th>App</th><th>Who can open it</th><th>Updated</th></tr></thead><tbody>' +
+  // Owners manage an app on its own page; the row only says who can open it.
+  return '<table class="sh-ledger apps"><colgroup><col class="c-app"><col class="c-access"><col class="c-ver"><col class="c-you"><col class="c-act"></colgroup><thead><tr><th>App</th><th>Who can open it</th><th>Version</th><th>You</th><th></th></tr></thead><tbody>' +
     list.map((a) => {
-      const to = a.role === 'owner' ? '/apps/' + encodeURIComponent(a.slug) : a.url;
+      const manage = '/apps/' + encodeURIComponent(a.slug);
+      const owner = a.role === 'owner';
       const who = esc(access(a, inTeam));
-      return '<tr class="is-link" data-href="' + esc(to) + '"><td><a class="name" href="' + esc(to) + '">' + esc(a.name) + '</a>' +
+      return '<tr' + (owner ? ' class="is-link" data-href="' + manage + '"' : '') + '><td>' + (owner ? '<a class="name" href="' + manage + '">' + esc(a.name) + '</a>' : '<span class="name">' + esc(a.name) + '</span>') +
         '<a class="addr" href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span class="access-m">' + who + '</span></td>' +
-        '<td class="access">' + who + '</td><td class="when">' + ago(a.updated_at) + '</td></tr>';
+        '<td class="access">' + who + '</td>' +
+        '<td class="ver">v' + a.version + '<br><span>' + ago(a.updated_at) + '</span></td><td><span class="sh-tape' + (owner ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></td>' +
+        '<td style="text-align:right">' + (owner ? '<a class="sh-btn is-quiet is-small" href="' + manage + '">Manage</a>' : '<a class="sh-btn is-quiet is-small" href="' + esc(a.url) + '">Open</a>') + '</td></tr>';
     }).join('') + '</tbody></table>';
 }
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
@@ -532,7 +522,7 @@ function teamGroup(t, list) {
 // Every app is listed once, under whose it is: each team's, then your own, then what others shared with you.
 function render(apps) {
   const lim = plan && plan.name === 'free' ? ' · ' + plan.label + ': ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : '';
-  const count = document.getElementById('count'); count.textContent = lim.replace(' · ', ''); count.hidden = !lim;
+  document.getElementById('count').textContent = apps.length + (apps.length === 1 ? ' app' : ' apps') + ' on ' + location.host + lim;
   const teams = (plan && plan.teams) || [];
   const inMine = new Set(teams.map((t) => t.slug));
   const rest = apps.filter((a) => !inMine.has(a.team));
@@ -562,30 +552,28 @@ else api('/api/onboarding').then((o) => { onboarding(o); return o; }, () => null
 const APP_CSS = `
 .back { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--mute); text-decoration: none }
 .back:hover { color: var(--ink); background: none; text-decoration: underline }
-.app-head { padding: 16px 0 22px; border-bottom: 2px solid var(--ink) }
-.app-head h1 { margin-top: 0; overflow-wrap: anywhere }
-.app-meta { font: 400 12.5px/1.7 var(--mono); color: var(--mute); margin-top: 8px; display: flex; flex-wrap: wrap; gap: 0 18px }
+.app-head { padding: 26px 0 34px; border-bottom: 2px solid var(--ink) }
+.app-head h1 { margin-top: 12px; overflow-wrap: anywhere }
+.app-meta { font: 400 14px/1.7 var(--mono); color: var(--mute); margin-top: 14px; display: flex; flex-wrap: wrap; gap: 0 18px }
 .app-meta a { color: var(--ink) }
-.app-head .row { margin-top: 14px }
-.app-head .sh-tape { margin-bottom: 10px }
-.set { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 32px; padding: 22px 0; border-bottom: 1px solid var(--hair) }
+.app-head .row { margin-top: 24px }
+.set { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 56px; padding: 40px 0; border-bottom: 1px solid var(--hair) }
 .set:last-child { border-bottom: 0 }
-.set-h h2 { font-size: 16px }
-.set-b p { font-size: 13.5px } .set .people > div { padding: 6px 0 } .set .people .sh-mono { font-size: 12.5px }
-.set-h p { margin-top: 6px; color: var(--ink-2); font-size: 13px; line-height: 1.5; max-width: 36ch }
+.set-h h2 { font-size: 21px }
+.set-h p { margin-top: 10px; color: var(--ink-2); font-size: 15px; line-height: 1.5; max-width: 36ch }
 .set-h p b { color: var(--ink) }
 .set.is-danger h2 { color: var(--stop) }
 .grants { border-top: 1px solid var(--hair) }
-.grant { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 9px 0; border-bottom: 1px solid var(--hair);
-  font: 400 14px/1.35 var(--sans); text-transform: none; letter-spacing: 0; color: var(--ink) }
-.grant small { display: block; color: var(--mute); font-size: 12px; margin-top: 2px }
-.grant select { width: 130px; flex: none; padding: 6px 28px 6px 10px; font-size: 14px }
-.grant input { width: 220px; flex: none; padding: 6px 10px; font-size: 14px }
+.grant { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 14px 0; border-bottom: 1px solid var(--hair);
+  font: 400 15.5px/1.35 var(--sans); text-transform: none; letter-spacing: 0; color: var(--ink) }
+.grant small { display: block; color: var(--mute); font-size: 13.5px; margin-top: 3px }
+.grant select { width: 140px; flex: none; padding: 8px 28px 8px 10px; font-size: 15px }
+.grant input { width: 240px; flex: none; padding: 8px 10px; font-size: 15px }
 .grant.is-sub { padding-left: 22px; position: relative }
 .grant.is-sub::before { content: ""; position: absolute; left: 6px; top: 0; height: 50%; width: 10px; border-left: 1.5px solid var(--hair); border-bottom: 1.5px solid var(--hair) }
 .grant.is-sub[hidden] { display: none }
 .versions .sh-mono { min-width: 0 }
-@media (max-width: 860px) { .set { grid-template-columns: 1fr; gap: 12px } .set-h p { max-width: 60ch } }
+@media (max-width: 860px) { .set { grid-template-columns: 1fr; gap: 20px; padding: 30px 0 } .set-h p { max-width: 60ch } }
 @media (max-width: 560px) { .grant { flex-wrap: wrap } .grant select, .grant input { width: 100% } }
 `;
 
@@ -602,7 +590,7 @@ const roles = [['viewer', 'Can view'], ['editor', 'Can edit'], ['owner', 'Owner'
 const grants = [['none', 'No access'], ['viewer', 'Can view'], ['editor', 'Can edit']];
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 function section(title, blurb, body, cls) {
-  return '<section class="set' + (cls ? ' ' + cls : '') + '"><div class="set-h"><h2>' + title + '</h2>' + (blurb ? '<p>' + blurb + '</p>' : '') + '</div><div class="set-b">' + body + '</div></section>';
+  return '<section class="set' + (cls ? ' ' + cls : '') + '"><div class="set-h"><h2>' + title + '</h2><p>' + blurb + '</p></div><div class="set-b">' + body + '</div></section>';
 }
 async function load() {
   const el = document.getElementById('app');
@@ -615,7 +603,7 @@ async function load() {
   document.title = a.name + ' — Shed';
   const owner = a.role === 'owner';
   const note = flash; flash = '';
-  const head = '<header class="app-head">' + (owner ? '' : '<span class="sh-tape is-ghost">' + esc(a.role) + '</span>') +
+  const head = '<header class="app-head"><div class="row"><span class="sh-label">App</span><span class="sh-tape' + (owner ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></div>' +
     '<h1 class="h-msg">' + esc(a.name) + '</h1>' +
     '<div class="app-meta"><a href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span>v' + a.version + ', ' + ago(a.updated_at) + '</span><span>' + plural(a.records, 'entry').replace('entrys', 'entries') + ' saved</span></div>' +
     '<div class="row"><a class="sh-btn" href="' + esc(a.url) + '">Open app</a><button class="is-quiet" data-copy-link="' + esc(a.url) + '">Copy link</button></div></header>';
@@ -640,10 +628,11 @@ async function load() {
       (v.version === a.version ? '<span class="sh-tape is-signal">Live</span>' : '<button class="is-quiet is-small" data-restore="' + v.version + '">Restore</button>') + '</div>').join('') + '</div>' +
     (a.versions.length > 6 ? '<p class="sh-mute" style="font-size:14px;margin-top:10px">' + (a.versions.length - 6) + ' older versions: <code>npx shedcloud info ' + esc(SLUG) + '</code></p>' : '');
   el.innerHTML = head +
-    section('People', '', people) +
-    section('General access', 'Right now: <b>' + esc(access(a)) + '</b>.', general) +
-    section('Entries', '', '<div id="entries"><p class="sh-mute">Loading…</p></div>') +
-    section('Versions', 'Restoring keeps the data.', versions) +
+    section('People', 'They sign in with the email you add here. Viewers are free.', people) +
+    section('General access', 'On top of the people above. Right now: <b>' + esc(access(a)) + '</b>.', general) +
+    section('Entries', 'What people have entered in the app. Remove a duplicate or a mistake here, or download it all.', '<div id="entries"><p class="sh-mute">Loading…</p></div>') +
+    section('Versions', 'Every publish is a new version. Restoring changes the code people see; data stays as it is.', versions +
+      '<p class="sh-mute" style="margin-top:14px;font-size:14px">To change it, ask Claude in a chat (<a href="/connect">connect Claude</a> first), or deploy again from a terminal.</p>') +
     (a.owner === ME ? section('Delete app', 'Removes the app, its ' + plural(a.versions.length, 'version') + ' and ' + plural(a.records, 'entry').replace('entrys', 'entries') + ' for good, and frees its name. There is no undo.',
       '<button class="is-quiet is-danger" data-delete>Delete ' + esc(a.name) + '…</button>', 'is-danger') : '');
   loadEntries();

@@ -179,7 +179,7 @@ Undo with: npx shedcloud rollback my-app 2
 
 ### `shed rm <app> --yes`
 
-Deletes an app, every version and all of its data, and frees its name. Only the app's creator (or, for a team app, a team admin) can, and there's no undo, so `--yes` is required. You can also delete from the dashboard: click the app, choose **Delete…** at the bottom and type its name.
+Deletes an app, every version and all of its data, and frees its name. Only the app's creator (or, for a team app, a team admin) can, and there's no undo, so `--yes` is required. You can also delete from the dashboard: open **Manage** next to the app, choose **Delete…** at the bottom and type its name.
 
 ```sh
 $ shed rm my-app --yes
