@@ -1,5 +1,5 @@
 // For people who make things in a chat, not in a code editor.
-//   /connect  add Shed to Claude once (or ChatGPT Business, Enterprise or Edu); then "put this on Shed" works in any chat
+//   /connect  add Shed to Claude, ChatGPT (Business, Enterprise, Edu) or any MCP app once; then "put this on Shed" works in any chat
 import { esc, layout, clientBase } from './pages.js';
 import { PROMPT_CSS } from './onboard.js';
 import { FREE_DEFAULTS, planNames } from './plans.js';
@@ -10,12 +10,10 @@ const mcpAddress = (cfg) => `${cfg.proto}//${cfg.baseHost}/mcp`;
 export const addressBox = (cfg, label = 'Connector address') => `<div class="prompt addr-box" data-text="${esc(mcpAddress(cfg))}"><span class="sh-label">${esc(label)}</span><p>${esc(mcpAddress(cfg))}</p><button class="sh-copy" data-copy>Copy</button></div>`;
 
 const SAYINGS = [
-  ['Publish', 'Put this on Shed.'],
-  ['Make + share', 'Make a sign-up sheet for Saturday’s beach clean-up and put it on Shed. Anyone with the link can add their name.'],
-  ['Share', 'Share my lunch poll with sam@acme.com and priya@acme.com. They can vote.'],
-  ['Ask', 'Who has signed up so far? Summarise it by day.'],
-  ['Change', 'Make the lunch poll green and add a “no preference” option.'],
-  ['Undo', 'Put the lunch poll back the way it was yesterday.'],
+  'Put this on Shed.',
+  'Share it with sam@acme.com. They can edit.',
+  'Who has signed up so far?',
+  'Undo the last change.',
 ];
 
 const CSS = `${PROMPT_CSS}
@@ -37,9 +35,8 @@ const CSS = `${PROMPT_CSS}
 .plan-note { margin-top: 18px; font-size: 15px; color: var(--ink-2) }
 .addr-box { box-shadow: 4px 4px 0 var(--signal); padding-top: 14px; padding-bottom: 14px }
 .addr-box p { font-size: 17px }
-.say { list-style: none; padding: 0; margin: 14px 0 0; border-top: 2px solid var(--ink) }
-.say li { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hair); align-items: baseline }
-.say li span:last-child { font: 500 15px/1.45 var(--mono) }
+.say { list-style: none; padding: 0; margin: 14px 0 0 }
+.say li { padding: 10px 0 10px 16px; border-left: 3px solid var(--signal); margin-bottom: 10px; font: 500 15px/1.45 var(--mono); background: var(--paper-2) }
 .side > * + * { margin-top: 44px }
 .conns { list-style: none; padding: 0; margin: 12px 0 0; border-top: 2px solid var(--ink) }
 .conns li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hair) }
@@ -77,13 +74,13 @@ export function connect(cfg, user, connections = []) {
   const conns = user ? `<div><span class="sh-label">Connected to your Shed</span>
     ${connections.length ? `<ul class="conns" id="conns">${connections.map((c) => `<li><span><b>${esc(c.name)}</b></span><button class="sh-btn is-quiet is-small" data-disconnect="${esc(c.id)}">Disconnect</button></li>`).join('')}</ul>
       <p class="sh-mute" style="font-size:14px;margin-top:10px">Disconnecting stops it at once. Apps it published stay online.</p>`
-      : '<p class="sh-mute" style="margin-top:10px">Nothing connected. When you click <b>Allow</b> in Claude, it shows up here.</p>'}
+      : '<p class="sh-mute" style="margin-top:10px">Nothing connected. When you click <b>Allow</b> in your AI app, it shows up here.</p>'}
   </div>` : '';
 
   const body = `<div class="cx">
-<span class="sh-label">For Claude · Free</span>
+<span class="sh-label">For Claude, ChatGPT and other AI apps · Free</span>
 <h1>Made something in a chat? Give it a link.</h1>
-<p class="lead">Connect Shed to Claude once (a “connector” is the switch that lets your chat send things to Shed). After that, say <b>“put this on Shed”</b> and the page, calculator, poll or tracker you just made is online at its own address, with sign-in, saved data and a share button. No code, no terminal, nothing to install.</p>
+<p class="lead">Connect Shed to your AI app once. Then say <b>“put this on Shed”</b>, and the page, poll or tracker you just made is online at its own address, with sign-in, saved data and a share button. No code, no terminal.</p>
 
 <div class="cx-grid">
   <div>
@@ -100,7 +97,8 @@ export function connect(cfg, user, connections = []) {
     ${conns}
     <div>
       <span class="sh-label">Then just ask</span>
-      <ul class="say">${SAYINGS.map(([k, v]) => `<li><span class="sh-tape is-ghost">${esc(k)}</span><span>“${esc(v)}”</span></li>`).join('')}</ul>
+      <ul class="say">${SAYINGS.map((v) => `<li>“${esc(v)}”</li>`).join('')}</ul>
+      <p class="sh-mute" style="font-size:14px;margin-top:12px">Or just describe what you want made, and add “put it on Shed”.</p>
     </div>
   </div>
 </div>
@@ -108,9 +106,9 @@ export function connect(cfg, user, connections = []) {
 <div class="faq">
   <div><h3>What can I make?</h3><p>Anything that fits in a web page: a sign-up sheet, a poll, a team tracker, a calculator, a quiz, a menu, an event page. If people enter things into it, Shed saves them and everyone sees them live.</p></div>
   <div><h3>Who can see it?</h3><p>Only you, until you say otherwise. Then add people by email (they get an invite), your whole company, or anyone with the link. You can change it any time.</p></div>
-  <div><h3>What can Claude do with my Shed?</h3><p>Publish and update your apps, share them when you ask, and read what people entered so it can answer questions. When you ask, it can also add, change and remove entries (“add these 20 names”), and delete apps. It sees who entered what, unless an app collects answers anonymously. It can’t see your email or password. Disconnect it here any time.</p></div>
-  <div><h3>Can people see each other’s answers?</h3><p>You choose. For a team list, everyone sees everything. For a form, each person sees only their own. For a survey, answers can be anonymous: only you see them, with no names. Tell Claude which when you ask, or it will ask you.</p></div>
-${cfg.freePlan ? `  <div><h3>What does it cost?</h3><p>Nothing. ${esc(planNames(cfg).free)} includes ${free} apps and unlimited people opening them, with no card. Your Claude plan stays the same.</p></div>` : ''}
+  <div><h3>What can my AI app do with my Shed?</h3><p>Publish and update your apps, share them when you ask, and read what people entered so it can answer questions. When you ask, it can also add, change and remove entries (“add these 20 names”), and delete apps. It sees who entered what, unless an app collects answers anonymously. It can’t see your email or password. Disconnect it here any time.</p></div>
+  <div><h3>Can people see each other’s answers?</h3><p>You choose. For a team list, everyone sees everything. For a form, each person sees only their own. For a survey, answers can be anonymous: only you see them, with no names. Say which when you ask, or it will ask you.</p></div>
+${cfg.freePlan ? `  <div><h3>What does it cost?</h3><p>Nothing. ${esc(planNames(cfg).free)} includes ${free} apps and unlimited people opening them, with no card. Your AI plan stays the same.</p></div>` : ''}
 </div>
 </div>
 <script>
@@ -128,9 +126,9 @@ document.querySelectorAll('[data-disconnect]').forEach((b) => b.addEventListener
   if (r.ok) { const ul = b.closest('ul'); b.closest('li').remove(); if (!ul.children.length) ul.outerHTML = '<p class="sh-mute" style="margin-top:10px">Disconnected. Nothing is connected to your Shed now.</p>'; } else { b.disabled = false; b.textContent = 'Try again'; }
 }));
 </script>`;
-  return layout('Use Shed from Claude', body, user, {
+  return layout('Use Shed from your AI chat', body, user, {
     head: `<style>${CSS}</style>`,
-    description: 'Made something in Claude? Connect Shed once and say “put this on Shed”: it gets a link, sign-in, saved data and a share button. Free.',
-    nav: [['/connect', 'Claude'], ['/start', 'Get started'], ...(cfg.site ? [['/pricing', 'Pricing']] : []), ['/docs', 'Docs']],
+    description: 'Made something in Claude, ChatGPT or another AI app? Connect Shed once and say “put this on Shed”: it gets a link, sign-in, saved data and a share button. Free.',
+    nav: [['/connect', 'AI chats'], ['/start', 'Get started'], ...(cfg.site ? [['/pricing', 'Pricing']] : []), ['/docs', 'Docs']],
   });
 }
