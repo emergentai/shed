@@ -82,7 +82,7 @@ standup now serves v2 (was v3). Data is unchanged.
 Undo with: npx shedcloud rollback standup 3
 ```
 
-Owners can do the same from the dashboard: open **Manage** and choose **Restore** next to a version.
+Owners can do the same from the dashboard: click the app and choose **Restore** next to a version.
 
 **Rollback changes code, never data.** Records written by v3 stay when v2 is live, so keep new versions able to read old records, and old versions tolerant of fields they don't know.
 

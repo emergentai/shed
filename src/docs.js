@@ -398,8 +398,8 @@ kbd { font: 500 11px/1 var(--mono); padding: 3px 5px; border: 1px solid var(--ha
 .doc { min-width: 0; max-width: 760px }
 .doc.is-reference { max-width: 1080px }
 .doc-crumb { font: 500 11.5px/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--mute); margin-bottom: 14px }
-.doc-head h1 { font-size: clamp(36px, 4.6vw, 56px); line-height: .98; letter-spacing: -.025em; font-stretch: 118% }
-.doc-lead { font-size: 20px; line-height: 1.5; color: var(--ink-2); max-width: 58ch; margin: 18px 0 0 }
+.doc-head h1 { font-size: clamp(30px, 3.2vw, 40px); line-height: 1; letter-spacing: -.025em; font-stretch: 118% }
+.doc-lead { font-size: 17px; line-height: 1.5; color: var(--ink-2); max-width: 58ch; margin: 18px 0 0 }
 .doc-tools { display: flex; gap: 14px; margin-top: 18px; flex-wrap: wrap }
 .doc-tool { all: unset; cursor: pointer; font: 500 12px/1 var(--mono); color: var(--mute); text-decoration: underline; text-decoration-color: var(--hair); text-underline-offset: 4px }
 .doc-tool:hover { color: var(--ink); text-decoration-color: currentColor }
@@ -516,7 +516,7 @@ kbd { font: 500 11px/1 var(--mono); padding: 3px 5px; border: 1px solid var(--ha
 .doc-search .empty { padding: 18px 12px; color: var(--mute) }
 
 /* Home */
-.doc.is-home .doc-head h1 { font-size: clamp(40px, 5.4vw, 68px) }
+.doc.is-home .doc-head h1 { font-size: clamp(32px, 3.6vw, 46px) }
 .doc.is-home .doc-tools { display: none }
 
 @media (max-width: 1240px) { .docs { grid-template-columns: 220px minmax(0, 1fr); gap: 44px } .doc-toc { display: none } }
