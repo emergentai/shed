@@ -325,6 +325,6 @@ ${shelf(`demo.${cfg.appsHost}`)}
     after: band,
     description: 'Made something with AI? Shed puts it online behind a link you share like a Google Doc, with sign-in, shared live data and versions. For team tools, client demos and things you made in a chat.',
     head: `<style>${CSS}${HERO_CSS}${PROMPT_CSS}</style>`,
-    nav: [['#start', 'How it works'], ['#demos', 'Demos'], ['/connect', 'Claude'], ['/docs/security', 'Security'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']],
+    nav: [['#start', 'How it works'], ['#demos', 'Demos'], ['/connect', 'AI chats'], ['/docs/security', 'Security'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']],
   });
 }

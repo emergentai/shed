@@ -98,7 +98,7 @@ ${cfg.freePlan ? `<div class="planstrip">
   });
 }
 
-const nav = (cfg) => [['/start', 'Get started'], ['/connect', 'Claude'], ...(cfg?.site ? [['/pricing', 'Pricing']] : []), ['/docs', 'Docs'], [REPO, 'GitHub']];
+const nav = (cfg) => [['/start', 'Get started'], ['/connect', 'AI chats'], ...(cfg?.site ? [['/pricing', 'Pricing']] : []), ['/docs', 'Docs'], [REPO, 'GitHub']];
 
 const PRICING_CSS = `
 .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1120px; margin-top: 48px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
