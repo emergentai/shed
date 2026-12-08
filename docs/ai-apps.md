@@ -14,7 +14,7 @@ Works on every Claude plan, Free included, on the web, desktop and phone apps. O
 Shed Cloud is in Claude's directory, so adding it takes one click.
 
 1. Open [Shed Cloud in Claude's directory](https://claude.ai/plugins/id/plugin_01Hyfv3NtspGLq3R1UtMN8qf) and click **Add**.
-2. Sign in to Shed Cloud with your email or Google in the window that opens, and click **Allow**. If no window opens, go to **Customize → Plugins**, open Shed Cloud and connect it under **Connectors**.
+2. Sign in to Shed Cloud with your email or Google in the window that opens, and click **Allow**.
 3. In any chat, say **"Put this on Shed."**
 
 :::note

@@ -61,7 +61,7 @@ export function connect(cfg, user, connections = []) {
   const claude = plugin ? `${phone}
   <ol class="howto">
     <li><span>Open <a href="${plugin}" target="_blank" rel="noopener">Shed in Claude’s directory</a> and click <b class="ui">Add</b>.</span></li>
-    <li><span>Sign in to Shed with your email${google ? ' or Google' : ''} in the window that opens, and click <b class="ui">Allow</b>. If no window opens, go to <b class="ui">Customize</b> → <b class="ui">Plugins</b>, open the plugin and connect it under <b class="ui">Connectors</b>.</span></li>
+    <li><span>Sign in to Shed with your email${google ? ' or Google' : ''} in the window that opens, and click <b class="ui">Allow</b>.</span></li>
     <li><span>That’s it. In any chat, say <b>“Put this on Shed.”</b> If Claude doesn’t reach for it, switch Shed on under <b class="ui">+</b> → <b class="ui">Connectors</b>.</span></li>
   </ol>
   <p style="margin-top:14px"><a class="sh-btn" href="${plugin}" target="_blank" rel="noopener">Add Shed to Claude</a></p>
