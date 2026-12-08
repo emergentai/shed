@@ -168,6 +168,10 @@ test('every tool has a title and read/write hints, and read-only tools say so', 
   for (const n of ['delete_app', 'remove_entries', 'update_app', 'share_app', 'restore_version', 'update_entry']) assert.ok(TOOLS.find((t) => t.name === n).annotations.destructiveHint, n);
   for (const n of ['publish_app', 'add_entries', 'copy_app']) assert.equal(TOOLS.find((t) => t.name === n).annotations.destructiveHint, false, n);
   assert.ok(!TOOLS.find((t) => t.name === 'publish_app').inputSchema.properties.app, 'publish_app never takes an existing app');
+  // Anything that changes what other people see in a shared app reaches beyond the user's own account,
+  // so it's open-world (OpenAI's scan flags it otherwise). Reads and private copies aren't.
+  for (const n of ['publish_app', 'update_app', 'share_app', 'add_entries', 'update_entry', 'remove_entries', 'restore_version', 'delete_app']) assert.equal(TOOLS.find((t) => t.name === n).annotations.openWorldHint, true, n);
+  for (const n of ['copy_app', 'list_apps', 'get_app', 'get_app_code', 'get_app_data', 'my_account']) assert.equal(TOOLS.find((t) => t.name === n).annotations.openWorldHint, false, n);
   for (const n of ['list_apps', 'get_app', 'get_app_code', 'get_app_data', 'my_account']) assert.ok(TOOLS.find((t) => t.name === n).annotations.readOnlyHint, n);
 });
 
