@@ -7,7 +7,23 @@ Most of what people make with AI never leaves the chat: the sign-up sheet, the t
 
 ## Connect Claude
 
-Works on every Claude plan, Free included (Free allows one custom connector), on the web, desktop and phone apps.
+Works on every Claude plan, Free included, on the web, desktop and phone apps. On a phone, do this once at claude.ai in the browser; then Shed works in the Claude app too.
+
+### With the Shed Cloud plugin
+
+Shed Cloud is in Claude's directory, so adding it takes one click.
+
+1. Open [Shed Cloud in Claude's directory](https://claude.ai/plugins/id/plugin_01Hyfv3NtspGLq3R1UtMN8qf) and click **Add**.
+2. Sign in to Shed Cloud with your email or Google in the window that opens, and click **Allow**. If no window opens, go to **Customize → Plugins**, open Shed Cloud and connect it under **Connectors**.
+3. In any chat, say **"Put this on Shed."**
+
+:::note
+On a Claude Team or Enterprise plan, an owner makes the Shed Cloud plugin available under **Organization settings → Plugins** and adds its connector under **Organization settings → Connectors**. Everyone then connects with their own account.
+:::
+
+### With the connector address
+
+Use this for your own Shed, which isn't in Claude's directory, or if you can't add the plugin.
 
 1. Open [Claude's connector settings](https://claude.ai/customize/connectors): **Customize → Connectors**.
 2. Click **+ Add**, then **Add custom connector**. Name it **Shed** and add this address:
@@ -19,9 +35,7 @@ https://shedcloud.dev/mcp
 3. Click **Add**, then **Connect**. Sign in to Shed with your email or Google, and click **Allow**.
 4. In any chat, say **"Put this on Shed."**
 
-:::note
-On a Claude Team or Enterprise plan, an owner adds the connector once under **Organization settings → Connectors**. Everyone else then clicks **Connect** under **Customize → Connectors**.
-:::
+Claude Free allows one custom connector. On a Team or Enterprise plan, an owner adds it once under **Organization settings → Connectors**, and everyone else clicks **Connect** under **Customize → Connectors**.
 
 ## ChatGPT Business, Enterprise or Edu
 

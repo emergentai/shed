@@ -5,7 +5,8 @@
   </picture>
 </p>
 
-<p align="center"><b>A cloud for small software.</b><br>Deploy a folder, get a link, share it like a Google Doc.</p>
+<p align="center"><b>Put the apps you make with AI online, behind a link you share like a Google Doc.</b><br>
+Sign-in, a shared live database and versions are built in. No backend to write.</p>
 
 <p align="center">
   <a href="https://github.com/emergentai/shed/actions/workflows/ci.yml"><img src="https://github.com/emergentai/shed/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -17,24 +18,16 @@
 <p align="center">
   <a href="https://shedcloud.dev">Website</a> ·
   <a href="https://shedcloud.dev/docs">Docs</a> ·
+  <a href="https://shedcloud.dev/docs/ai-apps">Use it from Claude</a> ·
   <a href="https://shedcloud.dev/docs/self-host">Self-host</a> ·
   <a href="#shed-cloud">Shed Cloud</a>
 </p>
 
 ---
 
-AI now writes useful apps in minutes: the sprint tracker for your team, the prototype a client needs to see, the sign-up sheet you made in a chat. Getting it in front of people still means picking a cloud, wiring up auth and standing up a database. Shed removes all of it: deploy a folder, get a link, share it like a Google Doc.
+AI now makes useful software in minutes: the sign-up sheet from a chat, the tracker your team needs, the prototype a client wants to click through. Getting it in front of people still means choosing a host, adding sign-in and setting up a database, so most of it never leaves the chat.
 
-```sh
-npx shedcloud deploy ./standup        # first run signs you in; Cloud Free is $0
-npx shedcloud share standup --add sam@example.com:editor --public viewer
-```
-
-Using a coding agent? Say this to it:
-
-```text
-Put this on Shed so I can share it. Follow https://shedcloud.dev/start.md
-```
+Shed is the missing last step. Publish a page or a folder, get a link, and choose who can open it: named people, everyone at your company, or anyone with the link. They sign in with their email, and what they enter is saved and shows up live for everyone else.
 
 <p align="center">
   <picture>
@@ -43,42 +36,46 @@ Put this on Shed so I can share it. Follow https://shedcloud.dev/start.md
   </picture>
 </p>
 
-Every app gets, with no backend code:
+## Start in one step
 
-- **Its own URL**, on its own origin: `standup.shedcloud.app`, or under your own domain if you [self-host](https://shedcloud.dev/docs/self-host).
-- **Sign-in** with email magic links. Apps learn who is using them from `shed.me()`.
-- **Google-Doc sharing**: people as viewer, editor or owner, everyone at your company, or anyone with the link.
-- **A shared database**: `shed.db('updates').add({...})`. Editors write, viewers read.
-- **Live updates**: every open tab re-renders when anyone changes something.
-- **Versions**: every deploy is kept, and any one can be restored. Data is kept.
-- **Agent-native deploys**: Claude Code, Cursor or any MCP client can deploy and share what it just built.
-- **A connector for Claude** (and ChatGPT Business, Enterprise and Edu): add `https://shedcloud.dev/mcp` once, then say "put this on Shed". No code or terminal.
+Pick whichever way you already work. All three use [Shed Cloud](#shed-cloud), which is free to start, or [your own server](#self-host).
 
-## Get started
+**In Claude.** Add the [Shed Cloud plugin](https://claude.ai/plugins/id/plugin_01Hyfv3NtspGLq3R1UtMN8qf) from Claude's directory, sign in and click **Allow**. Then, in any chat:
 
-| | |
-|---|---|
-| **Made it in Claude?** | Connect Shed to Claude once and say "put this on Shed". Works on every Claude plan, including Free. [Connect](https://shedcloud.dev/connect). |
-| **Use Shed Cloud, free** | `npx shedcloud deploy ./folder`, or say one sentence to your agent. [Start](https://shedcloud.dev/start). |
-| **Try it on your laptop** | One command, no accounts, no DNS. [Below](#try-it-locally-60-seconds). |
-| **Run it for your company** | One Node process and one SQLite file, free under AGPL-3.0. [Self-host guide](https://shedcloud.dev/docs/self-host). |
+> Make a sign-up sheet for Saturday and put it on Shed. Anyone with the link can add their name.
 
-## Try it locally (60 seconds)
+It works on every Claude plan, Free included, on the web, desktop and phone. ChatGPT Business, Enterprise and Edu, and any other app that takes a remote MCP server, connect to `https://shedcloud.dev/mcp`. [Step-by-step setup](https://shedcloud.dev/docs/ai-apps).
 
-Needs Node 22.13 or newer, and nothing else.
+**With a coding agent** (Claude Code, Cursor, Codex or any other). Say:
 
-```sh
-git clone https://github.com/emergentai/shed && cd shed
-npm run dev                                  # Shed on http://localhost:8080; dev mode prints sign-in links
-npx . login --server http://localhost:8080 --email you@example.com   # open the printed link, click Approve
-npx . deploy examples/standup                # → http://standup.localhost:8080
+```text
+Put this on Shed so I can share it. Follow https://shedcloud.dev/start.md
 ```
 
-`*.localhost` resolves to your machine in every major browser, so subdomains work with no DNS setup. Then deploy [`examples/tour`](examples/tour) and open it in two windows for an eight-step tour of every feature.
+**From a terminal**, with Node 22.13 or newer:
+
+```sh
+npx shedcloud deploy ./standup        # the first run signs you in by email
+npx shedcloud share standup --add sam@example.com:editor --invite
+```
+
+You get back `https://standup.shedcloud.app/`, private to you until you share it.
+
+## What every app gets
+
+- **Its own address**, on its own origin: `standup.shedcloud.app`, or a subdomain of your own domain when you self-host.
+- **Sign-in** with an email link, Google or a passkey. No passwords, and no accounts for anyone to create.
+- **Sharing like a doc.** Add people as viewers, editors or owners, or open the app to everyone at your company or anyone with the link.
+- **A shared database** with no backend code: `shed.db('signups').add({...})`. Editors write, viewers read.
+- **Privacy per collection.** Entries can be seen by everyone with access, kept *private* (each person sees only their own; owners see all) or made *anonymous* (only owners see them, and no names are kept). The server enforces it, whatever the page's code does.
+- **Live updates.** Every open tab re-renders when anyone changes something.
+- **Versions.** Every publish is kept, and any one can be put back. People's data is kept either way.
+- **Changes by asking.** From a chat: "make it green", "who has signed up?", "add these 20 names", "undo that". Each change lands at the same link.
+- **Copies.** "Make me a copy of this app" gives you your own, at your own link, with none of the original's data.
 
 ## Write an app
 
-An app is a folder with an `index.html`. This is [`examples/standup`](examples/standup), a whole team standup tool in one file:
+An app is a folder with an `index.html`, or a single React component like a Claude artifact. This is [`examples/standup`](examples/standup), a whole team standup tool in one file:
 
 <p align="center">
   <picture>
@@ -92,26 +89,40 @@ It loads the SDK from its own origin, with no build step and no keys:
 ```html
 <script src="/_shed/sdk.js"></script>
 <script type="module">
-  const { user, role } = await shed.me();          // who is here, and are they a viewer, editor or owner?
+  const { user, role } = await shed.me();          // who is here: a viewer, an editor or an owner?
   const updates = shed.db('updates');
   await updates.add({ today: 'Ship it' });
   updates.subscribe((records) => render(records)); // now, and on every change, in everyone's tabs
 </script>
 ```
 
-The [SDK reference](https://shedcloud.dev/docs/sdk) covers every call, roles, errors and limits.
+Claude artifacts that save with `window.storage` work as they are. The [SDK reference](https://shedcloud.dev/docs/sdk) covers every call, roles, rules, errors and limits, and [Build an app](https://shedcloud.dev/docs/build-an-app) walks through one from scratch.
 
-## Let your agent ship it
+## Try it on your laptop
+
+No accounts and no DNS. Needs Node 22.13 or newer and nothing else.
 
 ```sh
-claude mcp add shed -- npx shedcloud mcp
+git clone https://github.com/emergentai/shed && cd shed
+npm run dev        # Shed on http://localhost:8080; prints sign-in links instead of emailing them
 ```
 
-Ask *"build us a retro board and share it with the design team"* and you get a link back. The [CLI reference](https://shedcloud.dev/docs/cli) covers every command, for people and agents.
+In a second terminal:
 
-## From Claude
+```sh
+npx . login --server http://localhost:8080 --email you@example.com   # open the printed link, click Approve
+npx . deploy examples/standup                                         # → http://standup.localhost:8080
+```
 
-Shed is also a hosted MCP server with OAuth, so it works as a custom connector in Claude (every plan, web, desktop and mobile) and as an app in ChatGPT (Business, Enterprise and Edu). Add `https://shedcloud.dev/mcp`, sign in, click **Allow**, then ask: *"make a sign-up sheet for Saturday and put it on Shed; anyone with the link can add their name"*. The chat publishes HTML or a React component (Claude artifacts work as they are, `window.storage` included), shares it, reads the data people enter, changes it and rolls it back. On ChatGPT Free, Plus or Pro? Use Claude instead: it works on every plan, including Free. Details: [Use it from Claude or ChatGPT](https://shedcloud.dev/docs/ai-apps).
+Browsers send `*.localhost` to your own machine, so every app gets its own subdomain with no setup. Then deploy [`examples/tour`](examples/tour) and open it in two windows for an eight-step tour of everything above.
+
+## For agents
+
+Everything a person can do in Shed, an agent can do too, over [MCP](https://modelcontextprotocol.io) or the CLI.
+
+- **Coding agents** run the MCP server locally: `claude mcp add shed -- npx shedcloud mcp`. Ask *"build us a retro board and share it with the design team"* and you get a link back. See [Use it from your agent](https://shedcloud.dev/docs/agents).
+- **Chat apps** use the hosted connector at `/mcp`, which signs people in with OAuth 2.1. Its tools publish, update, copy and share apps, read and edit their data, and restore versions. Every tool is marked as read-only, destructive or affecting other people, so the chat app can ask before it acts. See [Use it from Claude](https://shedcloud.dev/docs/ai-apps).
+- **Scripts and CI** use the same CLI, with a token in `SHED_TOKEN`. See the [CLI reference](https://shedcloud.dev/docs/cli).
 
 ## How it works
 
@@ -122,28 +133,74 @@ Shed is also a hosted MCP server with OAuth, so it works as a custom connector i
   </picture>
 </p>
 
-Each app runs on its own subdomain, so no app can read another's cookies, sessions or data, and nothing a user uploads runs on the server. [Security](https://shedcloud.dev/docs/security) explains the model, and what it doesn't protect against, for whoever reviews Shed before your team adopts it.
+Shed is one Node process and one SQLite file. Every app runs on its own subdomain, so no app can read another's cookies, sessions or data. Sign-in is handed to an app with a code that works once, and nothing anyone uploads runs on the server: apps are static files plus Shed's data API, which checks each person's role on every call.
+
+[Security](https://shedcloud.dev/docs/security) sets out the model, and what it doesn't protect against, for whoever reviews Shed before a team adopts it.
+
+## Self-host
+
+Run Shed for your company on anything with a disk and wildcard DNS, free under AGPL-3.0.
+
+```sh
+docker build -t shed .
+docker run -d -p 8080:8080 -v shed-data:/data \
+  -e SHED_BASE_URL=https://shed.example.com \
+  -e SHED_ORG_DOMAIN=example.com \
+  -e SHED_ALLOWED_EMAILS=@example.com \
+  shed
+```
+
+Without Docker: `npx shedcloud serve --base-url https://shed.example.com`. Point the CLI at it with `--server https://shed.example.com`, and chat apps at `https://shed.example.com/mcp`. The [self-host guide](https://shedcloud.dev/docs/self-host) covers TLS, email, Google sign-in, backups and upgrades.
 
 ## Shed Cloud
 
-Don't want to run it? **Shed Cloud** is the hosted distribution at [shedcloud.dev](https://shedcloud.dev). Same code, same CLI, and the CLI uses it by default.
+Don't want to run it? **Shed Cloud** at [shedcloud.dev](https://shedcloud.dev) is Shed hosted by EmergentAI. Same code, and the CLI uses it by default.
 
-- **Cloud Free**, $0 and open to everyone: 3 apps, unlimited viewers and editors, 5 MB deploys, 10 MB of data per app. [Get started](https://shedcloud.dev/start).
-- **Cloud Team**, $25 a month per team (flat, up to 10 members) and switched on per organization: 20 apps per team, a team address (`your-team.shedcloud.dev`) listing every team app, everyone on the team can open them, sign in with Google. [Reach out to EmergentAI](mailto:emergentaisolutions@gmail.com) to get one. See [Teams](docs/teams.md).
-- Need more than that? [Talk to EmergentAI](mailto:emergentaisolutions@gmail.com), or self-host.
+| | Cloud Free | Cloud Team |
+|---|---|---|
+| Price | $0, no card | $25 a month per team, flat |
+| Apps | 3 | 20 per team, plus each member's own |
+| People | Unlimited viewers and editors | Up to 10 members, plus anyone you share an app with |
+| Data per app | 10 MB | 100 MB |
+| Team address | | `your-team.shedcloud.dev`, listing every team app |
+| | [Get started](https://shedcloud.dev/start) | [Ask for a team](https://shedcloud.dev/pricing) |
 
-## What's next
+Every limit is in [Limits and errors](https://shedcloud.dev/docs/limits), and teams are explained in [Teams](docs/teams.md).
 
-Shed hosts static front-ends plus the built-in database, with no custom backend code yet. That is deliberate: it's the part that is hard to make safe when non-engineers share arbitrary code. Next, in order: **functions** in a per-app sandbox with admin-set secrets and network policy, **connectors** to company data an app can use without seeing the credentials, **org policy** for publishing and retention, and more SSO providers (Google sign-in is in).
+## Status
 
-Shed is 0.x, so the SDK and CLI may still change.
+Shed is 0.x: the SDK and CLI may still change before 1.0.
+
+Apps are static pages plus the built-in database, with no custom server code. That's deliberate: server code is the hard part to make safe when people who aren't engineers share what they made. Next, roughly in order: **functions** in a per-app sandbox with admin-set secrets and network rules, **connectors** that let an app use company data without seeing the credentials, **org policy** for publishing and retention, and more single sign-on providers.
+
+## Documentation
+
+| | |
+|---|---|
+| [Quickstart](https://shedcloud.dev/docs/quickstart) | Publish and share your first app in two minutes. |
+| [Use it from Claude](https://shedcloud.dev/docs/ai-apps) | Connect a chat app once, then say "put this on Shed". |
+| [Build an app](https://shedcloud.dev/docs/build-an-app) | Sign-in, roles and live data, step by step. |
+| [Sharing and roles](https://shedcloud.dev/docs/sharing) | People, your company or anyone with the link. |
+| [SDK](https://shedcloud.dev/docs/sdk) · [CLI](https://shedcloud.dev/docs/cli) | Every call and every command. |
+| [Security](https://shedcloud.dev/docs/security) · [Self-host](https://shedcloud.dev/docs/self-host) | For whoever reviews or runs Shed. |
+| [Troubleshooting](https://shedcloud.dev/docs/troubleshooting) | The problems people hit, and the fix for each. |
+
+The same pages are in [`docs/`](docs), and every Shed serves them at `/docs`.
 
 ## Contributing
 
-`npm run dev` starts a local Shed and `npm test` runs the suite; CI runs it on Node 22 and 24. Issues and pull requests are welcome.
+Issues and pull requests are welcome. To work on Shed:
+
+```sh
+npm install      # Better Auth (for Google sign-in) and the dev tools
+npm run dev      # a local Shed on http://localhost:8080
+npm test         # the whole suite; CI runs it on Node 22 and 24
+```
+
+It's plain JavaScript modules with no build step: the server is in [`src/`](src), the CLI in [`bin/`](bin), and the browser SDK and style kit in [`sdk/`](sdk).
 
 ## License
 
-The server is [AGPL-3.0](LICENSE): free to use, change and self-host for your company. If you offer a modified Shed as a service to others, share your changes. A commercial license is available for companies that can't use AGPL.
+The server is [AGPL-3.0](LICENSE): free to use, change and self-host for your company. If you offer a modified Shed as a service to others, share your changes. A commercial license is available for companies that can't use the AGPL.
 
-The browser SDK and style kit in `sdk/` are [MIT](sdk/LICENSE), and the bundled fonts are SIL OFL 1.1, so the apps you build on Shed are yours under any license you like.
+The browser SDK and style kit in [`sdk/`](sdk) are [MIT](sdk/LICENSE), and the bundled fonts are SIL OFL 1.1, so the apps you build on Shed are yours, under any license you like.
