@@ -10,13 +10,13 @@ import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID, createHash, createHmac, randomBytes } from 'node:crypto';
+import { randomUUID, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openStore, rank, token, signinAllows, TEAM_ROLES } from './store.js';
 import { TEAM_DEFAULTS } from './plans.js';
 import { createGoogleSignIn, GOOGLE_PATH } from './google.js';
 import * as pages from './pages.js';
-import { docsPage, docsMarkdown, llmsTxt, DOCS_HOST } from './docs.js';
+import { docsPage, docsMarkdown, llmsTxt, DOCS_HOST, render as renderMarkdown } from './docs.js';
 import { startMarkdown, skillMarkdown } from './start.js';
 import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage } from './admin.js';
@@ -169,6 +169,16 @@ export function createShed(opts = {}) {
     teamPrice: opts.teamPrice || null,
     // Where abuse reports can also go by email (shown on /abuse). The report form works without it.
     abuseEmail: opts.abuseEmail || null,
+    // The operator's own privacy policy and terms (SHED_LEGAL_DIR: privacy.md and terms.md), served at
+    // /privacy and /terms and linked in the footer. None by default: they're the operator's, not the software's.
+    legal: loadLegal(opts.legalDir),
+    // A password sign-in for one account, for app-directory reviewers who can't receive a sign-in email
+    // (SHED_REVIEW_EMAIL and SHED_REVIEW_PASSWORD). Off unless both are set. Typing that email on the
+    // sign-in page asks for the password instead of sending a link; no other account can use a password.
+    reviewLogin: opts.reviewLogin?.email && opts.reviewLogin?.password && String(opts.reviewLogin.password).length >= 16
+      ? { email: String(opts.reviewLogin.email).trim().toLowerCase(), password: String(opts.reviewLogin.password) } : null,
+    // OpenAI's domain check for a ChatGPT app listing, served at /.well-known/openai-apps-challenge.
+    openaiChallenge: opts.openaiChallenge ? String(opts.openaiChallenge).trim() : null,
     // Telemetry: JSON log lines, and where alerts go (admin inboxes and/or a Slack or Discord webhook).
     logLine: opts.logLine || opts.log || ((line) => console.log(line)),
     alertEmails: opts.alertEmails || [],
@@ -177,6 +187,9 @@ export function createShed(opts = {}) {
   };
   fs.mkdirSync(path.join(cfg.dataDir, 'apps'), { recursive: true });
   const store = openStore(path.join(cfg.dataDir, 'shed.db'));
+  // Shed's own pages get the operator's privacy and terms links in their footer, when it has them.
+  const legalLinks = Object.entries(cfg.legal).map(([slug, d]) => `<a href="/${slug}">${d.label}</a> · `).join('');
+  const html = (res, status, body) => sendHtml(res, status, body.replace('<!--sh-legal-->', legalLinks));
   // Started once, on first use; a failure is logged and the button answers with an error, not a crash.
   let googleSignIn = null;
   const google = () => (googleSignIn ??= createGoogleSignIn({ ...cfg.google, baseUrl: `${base.protocol}//${base.host}`, dataDir: cfg.dataDir, secure: cfg.secure, quiet: !!opts.log }));
@@ -324,7 +337,7 @@ export function createShed(opts = {}) {
     // Agents and the CLI add entries for the person: fill an app from a list, or record what they're told.
     // The same checks as the app's own page, plus one: nobody adds answers to an anonymous collection
     // except the people answering, so an owner can't fill their own survey.
-    addEntries(user, app, collection, records, via) {
+    addEntries(user, app, collection, records, via, { noReplace = false } = {}) {
       if (!NAME_RE.test(collection || '')) throw new HttpError(400, `A collection name is 1 to 64 letters, digits, _ or -, like "responses".`);
       if (!Array.isArray(records) || !records.length) throw new HttpError(400, 'records is a list of one or more JSON objects.');
       if (records.length > MAX_ENTRIES_PER_CALL) throw new HttpError(400, `That's ${records.length} entries. Send at most ${MAX_ENTRIES_PER_CALL} at a time.`);
@@ -340,6 +353,7 @@ export function createShed(opts = {}) {
         if (JSON.stringify(r).length > cfg.maxRecordBytes) throw new HttpError(413, `Entry ${i + 1} is over ${Math.round(cfg.maxRecordBytes / 1024)} KB.`);
         if (r.id !== undefined && !ID_RE.test(String(r.id))) throw new HttpError(400, `Entry ${i + 1}'s id "${r.id}" isn't valid: use 1 to 128 letters, digits, _ or -.`);
         const cur = r.id !== undefined ? store.getRecord(app.slug, collection, String(r.id)) : null;
+        if (cur && noReplace) throw new HttpError(409, `Entry ${i + 1}'s id "${r.id}" is already in "${collection}". To change that entry, use update_entry; to add a new one, leave out id.`);
         needAuthor(cur);
         if (!cur) fresh++;
       });
@@ -598,6 +612,7 @@ export function createShed(opts = {}) {
       const form = new URLSearchParams((await readBody(req, 4096)).toString());
       const email = normEmail(form.get('email'));
       const next = safeNext(form.get('next'));
+      if (cfg.reviewLogin && email === cfg.reviewLogin.email) return html(res, 200, pages.reviewLogin(email, next));
       try {
         const { link, code } = await startLogin(email, clientIp(req), { next });
         return html(res, 200, pages.sent(email, cfg.dev ? link : null, appFor(next), next, { devCode: cfg.dev ? code : null }));
@@ -606,6 +621,25 @@ export function createShed(opts = {}) {
         // Keep the person on the form, with what they typed and what to do next.
         return html(res, e.status, pages.login(next, { appName: appFor(next), email: form.get('email') || '', error: (e.status === 429 && e.message.includes('network') ? e.message : LOGIN_HELP[e.status]) || e.message }));
       }
+    }
+    // The reviewers' account (cfg.reviewLogin): its password, typed on the page above.
+    if (p === '/login/password' && req.method === 'POST') {
+      if (!cfg.reviewLogin) throw new HttpError(404, 'Not found.');
+      sameSiteOnly(req);
+      const form = new URLSearchParams((await readBody(req, 4096)).toString());
+      const next = safeNext(form.get('next'));
+      limit('review-ip:' + clientIp(req), 10, 15 * 60e3, 'Too many tries. Wait a few minutes and try again.');
+      limit('review-all', 50, 60 * 60e3, 'Too many tries. Wait a while and try again.');
+      const digest = (v) => createHash('sha256').update(String(v || '')).digest();
+      if (normEmail(form.get('email')) !== cfg.reviewLogin.email || !timingSafeEqual(digest(form.get('password')), digest(cfg.reviewLogin.password))) {
+        return html(res, 400, pages.reviewLogin(cfg.reviewLogin.email, next, 'That password didn\'t work.'));
+      }
+      const isNew = !store.userByEmail(cfg.reviewLogin.email);
+      const user = store.ensureUser(cfg.reviewLogin.email);
+      if (isNew) tel.track('signup', { user, meta: { via: 'review' } });
+      tel.track('login', { user, meta: { via: 'review' } });
+      res.setHeader('Set-Cookie', cookie('shed_session', store.createSession(user.id, 'web'), 30 * 86400));
+      return redirect(res, next);
     }
     // Passkeys: the sign-in page asks for a challenge, the browser signs it, and the answer comes back here.
     // Any passkey the browser holds for Shed may answer (no email first), so the request names no one.
@@ -754,6 +788,11 @@ export function createShed(opts = {}) {
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/skill.md' && req.method === 'GET') return send(res, 200, skillMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/pricing' && req.method === 'GET' && cfg.site) return html(res, 200, pages.pricing(cfg, webUser));
+    if ((p === '/privacy' || p === '/terms') && req.method === 'GET' && cfg.legal[p.slice(1)]) {
+      const d = cfg.legal[p.slice(1)];
+      return html(res, 200, pages.layout(d.title, `${LEGAL_CSS}<article class="narrow legal"><h1 class="h-msg">${pages.esc(d.title)}</h1>${d.html}</article>`, webUser));
+    }
+    if (p === '/.well-known/openai-apps-challenge' && req.method === 'GET' && cfg.openaiChallenge) return send(res, 200, cfg.openaiChallenge, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     if ((p === '/docs' || p.startsWith('/docs/')) && req.method === 'GET') {
       const slug = p.slice('/docs'.length).replace(/^\/|\/$/g, '');
       // The docs are written with Shed Cloud's addresses; any other server shows its own.
@@ -1721,7 +1760,23 @@ function decodeSeg(x) {
 
 function send(res, status, body, headers = {}) { res.writeHead(status, headers); res.end(body); }
 function json(res, status, obj) { send(res, status, JSON.stringify(obj), { 'Content-Type': 'application/json' }); }
-function html(res, status, body) {
+const html = (res, status, body) => sendHtml(res, status, body.replace('<!--sh-legal-->', ''));
+
+// SHED_LEGAL_DIR's privacy.md and terms.md, read once at start. Missing files are simply not served.
+const LEGAL = { privacy: 'Privacy', terms: 'Terms' };
+const LEGAL_CSS = `<style>.legal { max-width: 68ch } .legal h2 { margin-top: 2em } .legal .anchor { display: none } .legal table { border-collapse: collapse; width: 100%; margin: 1em 0 } .legal th, .legal td { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--hair) } .legal li + li { margin-top: .3em }</style>`;
+function loadLegal(dir) {
+  const out = {};
+  if (!dir) return out;
+  for (const [slug, label] of Object.entries(LEGAL)) {
+    let md;
+    try { md = fs.readFileSync(path.join(dir, slug + '.md'), 'utf8'); } catch { continue; }
+    const d = renderMarkdown(md.replace(/<!--[\s\S]*?-->/g, '').trim() + '\n');
+    out[slug] = { label, title: d.title || label, html: d.html };
+  }
+  return out;
+}
+function sendHtml(res, status, body) {
   send(res, status, body, {
     'Content-Type': 'text/html; charset=utf-8', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",

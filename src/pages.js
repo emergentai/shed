@@ -145,7 +145,7 @@ ${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${
 </div></header>
 <main id="main" class="sh-frame page${opts.wide ? ' is-wide' : ''}">${body}</main>${opts.after || ''}
 <footer class="sh-foot"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
-<span class="sh-label"><a href="${esc((opts.home || '').replace(/\/$/, ''))}/feedback" data-feedback>Send feedback</a> · <a href="${esc((opts.home || '').replace(/\/$/, ''))}/abuse">Report abuse</a> · Shed 0.9 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
+<span class="sh-label"><!--sh-legal--><a href="${esc((opts.home || '').replace(/\/$/, ''))}/feedback" data-feedback>Send feedback</a> · <a href="${esc((opts.home || '').replace(/\/$/, ''))}/abuse">Report abuse</a> · Shed 0.9 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
 <script>
 ${THEME_JS}
 // Feedback links say which page they came from, so a report about "this" has context.
@@ -176,6 +176,20 @@ import { DEFAULT_SERVER } from './client.js';
 // A quiet way to report an app for abuse, on Shed's own pages about that app (Shed adds nothing to apps' pages).
 export const reportHref = (slug, home = '') => `${String(home).replace(/\/$/, '')}/feedback?kind=abuse&app=${encodeURIComponent(slug)}`;
 const reportLink = (slug, home = '') => slug ? `<p class="sh-mute" style="font-size:13px;margin-top:28px">Something wrong with this app? <a href="${esc(reportHref(slug, home))}" rel="nofollow">Report it</a>.</p>` : '';
+
+// The one account that signs in with a password (cfg.reviewLogin), for app-directory reviewers.
+export function reviewLogin(email, next, error = '') {
+  return layout('Sign in', `
+<div class="narrow">
+  <h1 class="h-msg">Sign in.</h1>
+  <p class="lead">This is the review account. Type its password.</p>
+  <form method="post" action="/login/password" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}"><input type="hidden" name="email" value="${esc(email)}">
+    ${error ? `<p class="form-error" role="alert">${esc(error)}</p>` : ''}
+    <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+    <div><button>Sign in</button></div>
+  </form>
+</div>`, null, { signingIn: true });
+}
 
 export function login(next, { email = '', error = '', appName = '', google = false } = {}) {
   const connecting = String(next).startsWith('/oauth/authorize');

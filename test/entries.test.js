@@ -171,6 +171,13 @@ test('the connector adds and changes entries, and says so in plain words', async
   assert.match(upd.text, /Session booked/);
   const rec = (await api('GET', '/api/apps/tracker/entries/people', 'owner@acme.com')).json.collections[0].records.find((x) => x.id === id);
   assert.equal(rec._meta.via, 'ai');
+  // From an AI app, add_entries only adds: an id that's already there is refused, not overwritten.
+  const again = await tool(t, 'add_entries', { app: 'tracker', collection: 'people', records: [{ id: 'fixed-1', name: 'First' }] });
+  assert.ok(!again.isError, again.text);
+  const clash = await tool(t, 'add_entries', { app: 'tracker', collection: 'people', records: [{ id: 'fixed-1', name: 'Overwrite' }] });
+  assert.ok(clash.isError);
+  assert.match(clash.text, /use update_entry/);
+  assert.equal(shed.store.getRecord('tracker', 'people', 'fixed-1').name, 'First');
   const anon = await tool(t, 'add_entries', { app: 'tracker', collection: 'survey', records: [{ score: 5 }] });
   assert.equal(anon.isError, true);
   const viewer = await tool(mcp('vi@acme.com'), 'add_entries', { app: 'tracker', collection: 'people', records: [{ name: 'x' }] });

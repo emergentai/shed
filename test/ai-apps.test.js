@@ -162,7 +162,12 @@ test('every tool has a title and read/write hints, and read-only tools say so', 
     assert.equal(typeof t.annotations.readOnlyHint, 'boolean', t.name);
     assert.equal(typeof t.annotations.destructiveHint, 'boolean', t.name);
   }
-  assert.ok(TOOLS.find((t) => t.name === 'delete_app').annotations.destructiveHint);
+  // App directories (Claude's, ChatGPT's) want every hint explicit, and destructive for anything that
+  // deletes, overwrites or takes access away, even when it can be undone.
+  for (const t of TOOLS) assert.equal(typeof t.annotations.openWorldHint, 'boolean', t.name);
+  for (const n of ['delete_app', 'remove_entries', 'update_app', 'share_app', 'restore_version', 'update_entry']) assert.ok(TOOLS.find((t) => t.name === n).annotations.destructiveHint, n);
+  for (const n of ['publish_app', 'add_entries', 'copy_app']) assert.equal(TOOLS.find((t) => t.name === n).annotations.destructiveHint, false, n);
+  assert.ok(!TOOLS.find((t) => t.name === 'publish_app').inputSchema.properties.app, 'publish_app never takes an existing app');
   for (const n of ['list_apps', 'get_app', 'get_app_code', 'get_app_data', 'my_account']) assert.ok(TOOLS.find((t) => t.name === n).annotations.readOnlyHint, n);
 });
 
@@ -200,7 +205,14 @@ test('from a chat: publish a page, share it, read its data, change it, undo, del
 
   const code = await tool(t, 'get_app_code', { app: 'beach-clean-up-sign-up' });
   assert.match(code.text, /--- index\.html ---[\s\S]*<h1>Sign up<\/h1>/);
-  const upd = await tool(t, 'publish_app', { app: 'beach-clean-up-sign-up', title: 'Beach clean-up sign-up', html: '<h1>Sign up v2</h1>' });
+  // publish_app only ever makes a new app; changing one is update_app, which the AI app treats as destructive.
+  const wrongTool = await tool(t, 'publish_app', { app: 'beach-clean-up-sign-up', title: 'Beach clean-up sign-up', html: '<h1>Sign up v2</h1>' });
+  assert.ok(wrongTool.isError);
+  assert.match(wrongTool.text, /use update_app/);
+  assert.equal(shed.store.app('beach-clean-up-sign-up').current_version, 1);
+  const noName = await tool(t, 'update_app', { title: 'Beach clean-up sign-up', html: '<h1>Sign up v2</h1>' });
+  assert.ok(noName.isError);
+  const upd = await tool(t, 'update_app', { app: 'beach-clean-up-sign-up', title: 'Beach clean-up sign-up', html: '<h1>Sign up v2</h1>' });
   assert.match(upd.text, /Updated [\s\S]* version 2/);
   const back = await tool(t, 'restore_version', { app: 'beach-clean-up-sign-up', version: 1 });
   assert.match(back.text, /back to version 1/);
@@ -241,11 +253,11 @@ test('a connector can only reach apps its person can, and owners-only actions st
   const peek = await tool(other, 'get_app_code', { app: 'olga-budget' });
   assert.ok(peek.isError);
   assert.match(peek.text, /no app called "olga-budget"/);
-  const take = await tool(other, 'publish_app', { app: 'olga-budget', title: 'mine', html: '<p>x</p>' });
+  const take = await tool(other, 'update_app', { app: 'olga-budget', title: 'mine', html: '<p>x</p>' });
   assert.ok(take.isError);
   await tool(owner, 'share_app', { app: 'olga-budget', add: [{ email: 'ivan@acme.com', can: 'view' }], invite: false });
   assert.ok(!(await tool(other, 'get_app', { app: 'olga-budget' })).isError);
-  const edit = await tool(other, 'publish_app', { app: 'olga-budget', title: 'x', html: '<p>x</p>' });
+  const edit = await tool(other, 'update_app', { app: 'olga-budget', title: 'x', html: '<p>x</p>' });
   assert.match(edit.text, /Only an owner/);
 });
 
