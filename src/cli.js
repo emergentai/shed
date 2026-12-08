@@ -52,7 +52,7 @@ SDK reference (sign-in, roles, data, live updates): https://github.com/emergenta
 // The options each command takes. Anything else is an error, so a typo never passes silently.
 const SIGN_IN = ['email', 'server', 'no-wait', 'wait', 'resend'];
 const OPTIONS = {
-  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts', 'apps-url', 'free-suffix', 'abuse-email', 'contact', 'site', 'free-name', 'team-name', 'team-price', 'legal-dir'],
+  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts', 'apps-url', 'free-suffix', 'abuse-email', 'contact', 'site', 'free-name', 'team-name', 'team-price', 'legal-dir', 'claude-plugin-url'],
   login: SIGN_IN, deploy: ['name', 'team', ...SIGN_IN], team: ['name', 'admin', 'invite', 'personal'], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public', 'team'],
   rm: ['yes'], feedback: ['kind'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
 };
@@ -110,6 +110,7 @@ export async function main(argv) {
         abuseEmail: args['abuse-email'] || process.env.SHED_ABUSE_EMAIL || undefined,
         contact: args.contact || process.env.SHED_CONTACT || undefined,
         legalDir: args['legal-dir'] || process.env.SHED_LEGAL_DIR || undefined,
+        claudePluginUrl: args['claude-plugin-url'] || process.env.SHED_CLAUDE_PLUGIN_URL || undefined,
         reviewLogin: { email: process.env.SHED_REVIEW_EMAIL, password: process.env.SHED_REVIEW_PASSWORD },
         openaiChallenge: process.env.SHED_OPENAI_APPS_CHALLENGE || undefined,
         site: ['1', 'on', 'true'].includes(String(args.site ?? process.env.SHED_SITE ?? '').toLowerCase()) || args.site === true,

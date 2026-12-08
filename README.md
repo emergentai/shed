@@ -40,11 +40,11 @@ Shed is the missing last step. Publish a page or a folder, get a link, and choos
 
 Pick whichever way you already work. All three use [Shed Cloud](#shed-cloud), which is free to start, or [your own server](#self-host).
 
-**In Claude, or another AI chat app.** Add `https://shedcloud.dev/mcp` as a custom connector, sign in and click **Allow**. Then, in any chat:
+**In Claude.** Add the [Shed Cloud plugin](https://claude.ai/plugins/id/plugin_01Hyfv3NtspGLq3R1UtMN8qf) from Claude's directory, sign in and click **Allow**. Then, in any chat:
 
 > Make a sign-up sheet for Saturday and put it on Shed. Anyone with the link can add their name.
 
-It works on every Claude plan, Free included, on the web, desktop and phone. ChatGPT Business, Enterprise and Edu work too. [Step-by-step setup](https://shedcloud.dev/docs/ai-apps).
+It works on every Claude plan, Free included, on the web, desktop and phone. ChatGPT Business, Enterprise and Edu, and any other app that takes a remote MCP server, connect to `https://shedcloud.dev/mcp`. [Step-by-step setup](https://shedcloud.dev/docs/ai-apps).
 
 **With a coding agent** (Claude Code, Cursor, Codex or any other). Say:
 

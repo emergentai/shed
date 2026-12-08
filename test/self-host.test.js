@@ -72,3 +72,17 @@ test('the docs on a self-hosted server use its own addresses, except where they 
   const quick = (await get('/docs/quickstart')).text;
   assert.match(quick, /my-app-k7f2\.apps\.test/);
 });
+
+test('/connect offers the Claude plugin only when the server has one, and keeps the connector address as a fallback', async () => {
+  const plain = (await (await start())('/connect')).text;
+  assert.doesNotMatch(plain, /claude\.ai\/plugins/);
+  assert.match(plain, /Add custom connector/);
+
+  const listed = (await (await start({ claudePluginUrl: 'https://claude.ai/plugins/id/plugin_123?via=directory' }))('/connect')).text;
+  assert.match(listed, /href="https:\/\/claude\.ai\/plugins\/id\/plugin_123"/, 'the link, without tracking parameters');
+  assert.match(listed, /Add Shed to Claude/);
+  assert.match(listed, /Add custom connector/, 'the custom-connector steps stay, as a fallback');
+
+  const other = (await (await start({ claudePluginUrl: 'https://evil.example/plugin' }))('/connect')).text;
+  assert.doesNotMatch(other, /evil\.example/, 'only claude.ai links');
+});

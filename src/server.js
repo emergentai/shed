@@ -177,6 +177,10 @@ export function createShed(opts = {}) {
     // sign-in page asks for the password instead of sending a link; no other account can use a password.
     reviewLogin: opts.reviewLogin?.email && opts.reviewLogin?.password && String(opts.reviewLogin.password).length >= 16
       ? { email: String(opts.reviewLogin.email).trim().toLowerCase(), password: String(opts.reviewLogin.password) } : null,
+    // This server's plugin in Claude's directory (SHED_CLAUDE_PLUGIN_URL), for /connect: one click instead of
+    // pasting the connector address. Only an https link on claude.ai counts. None by default: a listing
+    // belongs to whoever published it, so a self-hosted Shed shows the custom-connector steps.
+    claudePluginUrl: claudePlugin(opts.claudePluginUrl),
     // OpenAI's domain check for a ChatGPT app listing, served at /.well-known/openai-apps-challenge.
     openaiChallenge: opts.openaiChallenge ? String(opts.openaiChallenge).trim() : null,
     // Telemetry: JSON log lines, and where alerts go (admin inboxes and/or a Slack or Discord webhook).
@@ -1801,3 +1805,14 @@ async function defaultSendEmail({ to, subject, text, link, cfg, kind }) {
 }
 
 export { token };
+
+// SHED_CLAUDE_PLUGIN_URL, kept only if it's an https link on claude.ai, without tracking parameters.
+function claudePlugin(raw) {
+  if (!raw) return null;
+  try {
+    const u = new URL(String(raw).trim());
+    if (u.protocol !== 'https:' || u.hostname !== 'claude.ai') return null;
+    u.search = ''; u.hash = '';
+    return u.href;
+  } catch { return null; }
+}

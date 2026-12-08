@@ -48,13 +48,27 @@ const CSS = `${PROMPT_CSS}
 export function connect(cfg, user, connections = []) {
   const free = (cfg.freePlan || FREE_DEFAULTS).apps;
   const google = !!cfg.google;
-  const claude = `<p class="plan-note" style="margin:18px 0 4px"><b>On a phone?</b> Do this part once on a computer, or at claude.ai in your phone’s browser. After that, Shed works in the Claude phone app too.</p>
-  <ol class="howto">
+  const phone = `<p class="plan-note" style="margin:18px 0 4px"><b>On a phone?</b> Do this part once on a computer, or at claude.ai in your phone’s browser. After that, Shed works in the Claude phone app too.</p>`;
+  const customSteps = `<ol class="howto">
     <li><span>Open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Claude’s connector settings</a>: <b class="ui">Customize</b> → <b class="ui">Connectors</b>.</span></li>
     <li><span>Click <b class="ui">+ Add</b>, then <b class="ui">Add custom connector</b>. Name it <b>Shed</b> and add this address:</span>${addressBox(cfg)}</li>
     <li><span>Click <b class="ui">Add</b>, then <b class="ui">Connect</b>. A Shed window opens: sign in with your email${google ? ' or Google' : ''}, and click <b class="ui">Allow</b>.</span></li>
     <li><span>That’s it. In any chat, say <b>“Put this on Shed.”</b> If Claude doesn’t reach for it, switch Shed on under <b class="ui">+</b> → <b class="ui">Connectors</b>.</span></li>
+  </ol>`;
+  // With a plugin in Claude's directory (SHED_CLAUDE_PLUGIN_URL), adding Shed is one click. The custom
+  // connector stays as the fallback, for an organization that hasn't made the plugin available yet.
+  const plugin = cfg.claudePluginUrl && esc(cfg.claudePluginUrl);
+  const claude = plugin ? `${phone}
+  <ol class="howto">
+    <li><span>Open <a href="${plugin}" target="_blank" rel="noopener">Shed in Claude’s directory</a> and click <b class="ui">Add</b>.</span></li>
+    <li><span>Sign in to Shed with your email${google ? ' or Google' : ''} in the window that opens, and click <b class="ui">Allow</b>. If no window opens, go to <b class="ui">Customize</b> → <b class="ui">Plugins</b>, open the plugin and connect it under <b class="ui">Connectors</b>.</span></li>
+    <li><span>That’s it. In any chat, say <b>“Put this on Shed.”</b> If Claude doesn’t reach for it, switch Shed on under <b class="ui">+</b> → <b class="ui">Connectors</b>.</span></li>
   </ol>
+  <p style="margin-top:14px"><a class="sh-btn" href="${plugin}" target="_blank" rel="noopener">Add Shed to Claude</a></p>
+  <p class="plan-note">Works on every Claude plan, including Free, on the web, desktop and phone apps. On a Team or Enterprise plan, an owner makes the plugin available under <b>Organization settings → Plugins</b> and adds its connector under <b>Organization settings → Connectors</b>. Then everyone connects with their own account.</p>
+  <details class="plan-note"><summary>Can’t add the plugin? Add Shed by its address instead.</summary>${customSteps}</details>`
+    : `${phone}
+  ${customSteps}
   <p class="plan-note">Works on every Claude plan, including Free (which allows one custom connector), on the web, desktop and phone apps. On a Team or Enterprise plan, an owner adds it once under <b>Organization settings → Connectors</b>, then everyone clicks <b>Connect</b>.</p>`;
   const chatgpt = `<div class="sh-note" style="margin:18px 0 8px"><b>ChatGPT Free, Plus or Pro?</b> These plans can’t add Shed yet. Use Claude instead: Shed works on every Claude plan, including Free.<div style="margin-top:12px"><a class="sh-btn is-small" href="#claude" data-goto="claude">Connect Claude</a></div></div>
   <p class="plan-note" style="margin:14px 0 4px"><b>ChatGPT Business, Enterprise or Edu:</b></p>
