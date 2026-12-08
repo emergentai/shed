@@ -32,7 +32,7 @@ Shed is the missing last step. Publish a page or a folder, get a link, and choos
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
-    <img src="docs/images/dashboard-light.png" alt="The Shed dashboard with the share panel open: people, company-wide access, link access and versions" width="860">
+    <img src="docs/images/dashboard-light.png" alt="The Shed Cloud dashboard: a team's apps at their own addresses, who can open each one, its version, and a Connect Claude button" width="860">
   </picture>
 </p>
 
@@ -72,6 +72,13 @@ You get back `https://standup.shedcloud.app/`, private to you until you share it
 - **Versions.** Every publish is kept, and any one can be put back. People's data is kept either way.
 - **Changes by asking.** From a chat: "make it green", "who has signed up?", "add these 20 names", "undo that". Each change lands at the same link.
 - **Copies.** "Make me a copy of this app" gives you your own, at your own link, with none of the original's data.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/sharing-dark.png">
+    <img src="docs/images/sharing-light.png" alt="An app's settings page on Shed Cloud: its address and version, the people it's shared with and their roles, and access for anyone signed in or anyone with the link" width="860">
+  </picture>
+</p>
 
 ## Write an app
 
