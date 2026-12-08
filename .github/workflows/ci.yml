@@ -14,3 +14,21 @@ jobs:
       # Runtime dependencies (Better Auth, for Google sign-in); the sims dev tool isn't needed for tests.
       - run: npm ci --omit=dev --ignore-scripts
       - run: npm test
+
+  # Shed Cloud only: after the tests pass on main, start the deploy in EmergentAI's private operations repo,
+  # which holds Shed Cloud's config. Skipped on forks, and wherever the SHED_CLOUD_DEPLOY_TOKEN secret isn't set
+  # (a fine-grained token that can only run that repo's Actions).
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'emergentai/shed'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the Shed Cloud deploy
+        env:
+          TOKEN: ${{ secrets.SHED_CLOUD_DEPLOY_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "SHED_CLOUD_DEPLOY_TOKEN isn't set: not deploying."; exit 0; fi
+          curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/emergentai/shed-operations/actions/workflows/deploy.yml/dispatches \
+            -d "{\"ref\":\"main\",\"inputs\":{\"ref\":\"$GITHUB_SHA\"}}"
+          echo "Deploy of $GITHUB_SHA started."
