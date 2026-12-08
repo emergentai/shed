@@ -1,6 +1,6 @@
 {
   "name": "shedcloud",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "A cloud for small software: deploy a folder, get a link, share it like a Google Doc.",
   "type": "module",
   "bin": {
