@@ -117,6 +117,13 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: {} }, annotations: { title: 'My Shed account', ...READ } },
 ];
 
+// Only for this server's admins (SHED_ADMIN_EMAILS): never listed to anyone else, and refused if called.
+export const ADMIN_TOOLS = [
+  { name: 'recent_signups', title: 'Recent sign-ups (admins)', description: 'For this Shed server\'s admins: the people who signed up, newest first, with when, how they signed in, and the apps each has made. Use since to see only sign-ups after a time.',
+    inputSchema: { type: 'object', properties: { since: str('Only sign-ups after this time, ISO 8601, e.g. 2026-12-11T08:00:00Z. Leave out for the most recent.'), limit: { type: 'integer', description: 'Most sign-ups to return (default 50, max 200).' } } },
+    annotations: { title: 'Recent sign-ups (admins)', ...READ } },
+];
+
 const ROLE = { off: 'none', view: 'viewer', edit: 'editor' };
 // publish_app's privacy -> shed.json-style rules. Undefined: leave the app's rules as they are (only on a new app).
 function privacyRules(p) {
@@ -147,8 +154,9 @@ export function accessSentence(a) {
 /**
  * ops (from server.js): me, apps, app(user, slug, { owner }), deploy, share, info, code, data, rollback, remove, freeSlug
  */
-export function createRemoteMcp({ ops, origin, tel }) {
+export function createRemoteMcp({ ops, origin, tel, isAdmin = () => false }) {
   async function call(user, name, a) {
+    if (ADMIN_TOOLS.some((t) => t.name === name) && !isAdmin(user)) throw new HttpError(400, `Unknown tool ${name}.`);
     switch (name) {
       case 'publish_app':
       case 'update_app': {
@@ -266,6 +274,12 @@ export function createRemoteMcp({ ops, origin, tel }) {
         const teams = (p.teams || []).map((t) => `\nTeam ${t.name}: ${t.usage.apps}${t.limits.apps ? ' of ' + t.limits.apps : ''} apps.`).join('');
         return `Signed in to Shed (${origin}) as ${user.email}.\nPlan: ${p.label}. Apps: ${p.usage.apps}${lim}.${p.name === 'free' ? ` Each app holds up to ${p.limits.records_per_app.toLocaleString('en-US')} records; the last ${p.limits.versions} versions are kept.` : ''}${teams}\nManage apps in the browser: ${origin}`;
       }
+      case 'recent_signups': {
+        let since = 0;
+        if (a.since) { since = Date.parse(a.since); if (Number.isNaN(since)) throw new HttpError(400, `since must be a time like 2026-12-11T08:00:00Z, not "${a.since}".`); }
+        const rows = tel.signups({ since, limit: a.limit || 50 });
+        return JSON.stringify({ signups: rows, checked_at: new Date().toISOString() }, null, 1);
+      }
       default: throw new HttpError(400, `Unknown tool ${name}.`);
     }
   }
@@ -280,7 +294,7 @@ export function createRemoteMcp({ ops, origin, tel }) {
         return ok({ protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'shed', title: 'Shed', version: '0.10.0', websiteUrl: origin }, instructions: instructions(origin) });
       }
       case 'ping': return ok({});
-      case 'tools/list': return ok({ tools: TOOLS });
+      case 'tools/list': return ok({ tools: isAdmin(user) ? [...TOOLS, ...ADMIN_TOOLS] : TOOLS });
       case 'resources/list': return ok({ resources: [] });
       case 'prompts/list': return ok({ prompts: [] });
       case 'tools/call': {

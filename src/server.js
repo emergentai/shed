@@ -414,7 +414,7 @@ export function createShed(opts = {}) {
       return out;
     },
   };
-  const remote = createRemoteMcp({ ops, origin, tel });
+  const remote = createRemoteMcp({ ops, origin, tel, isAdmin: (user) => !!(user && cfg.admins?.(user.email)) });
   const MCP_CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Expose-Headers': 'www-authenticate' };
   async function mcpEndpoint(req, res) {
     if (req.method === 'OPTIONS') return send(res, 204, '', MCP_CORS);

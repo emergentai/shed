@@ -7,7 +7,8 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { createShed } from '../src/server.js';
 import { filesFromChat, withSdk, slugFromTitle, reactPage } from '../src/wrap.js';
-import { TOOLS } from '../src/remote.js';
+import { TOOLS, ADMIN_TOOLS } from '../src/remote.js';
+import { allowList } from '../src/cli.js';
 
 // Shed as a connector in Claude and ChatGPT: OAuth, the hosted MCP endpoint, and paste-to-publish.
 let shed, port, dataDir;
@@ -18,7 +19,7 @@ const freePort = () => new Promise((r) => { const s = http.createServer().listen
 before(async () => {
   port = await freePort();
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-ai-'));
-  shed = createShed({ port, dataDir, baseUrl: ORIGIN, sendEmail: () => {}, log: () => {}, requestLog: false, site: true, freePlan: { apps: 3, deploy_mb: 5, records: 10000, data_mb: 10, versions: 5 } });
+  shed = createShed({ port, dataDir, baseUrl: ORIGIN, sendEmail: () => {}, log: () => {}, requestLog: false, site: true, adminEmails: allowList('ops@shed.test'), freePlan: { apps: 3, deploy_mb: 5, records: 10000, data_mb: 10, versions: 5 } });
   await shed.listen(port, '127.0.0.1');
 });
 after(async () => { await shed.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
@@ -452,4 +453,25 @@ test('the sign-in email has a code to type into the waiting window', async () =>
 test('a page that saves in the browser can share what it saves', () => {
   const [f] = filesFromChat({ html: '<html><head></head><body><script>localStorage.setItem("a","b")</script></body></html>', shareSaved: true });
   assert.match(Buffer.from(f.data, 'base64').toString(), /<head><script src="\/_shed\/sdk.js"><\/script><script src="\/_shed\/shared-storage.js"><\/script>/);
+});
+
+test('admins can read recent sign-ups from a chat; nobody else sees or can call that tool', async () => {
+  const before = new Date(Date.now() - 1000).toISOString();
+  const { access_token: newbie } = await connect('newbie@example.org');
+  shed.telemetry.track('signup', { user: shed.store.ensureUser('newbie@example.org'), meta: { via: 'code' } });
+  await tool(newbie, 'publish_app', { title: 'Client intake', html: '<p>hi</p>' });
+  assert.ok(!(await rpc(newbie, 'tools/list')).tools.some((t) => t.name === 'recent_signups'));
+  const denied = await tool(newbie, 'recent_signups', {});
+  assert.ok(denied.isError);
+
+  const { access_token: ops } = await connect('ops@shed.test');
+  assert.equal((await rpc(ops, 'tools/list')).tools.length, TOOLS.length + ADMIN_TOOLS.length);
+  const r = await tool(ops, 'recent_signups', { since: before });
+  assert.ok(!r.isError, r.text);
+  const { signups } = JSON.parse(r.text);
+  const n = signups.find((s) => s.email === 'newbie@example.org');
+  assert.ok(n, r.text);
+  assert.deepEqual(n.apps.map((a) => a.title), ['Client intake']);
+  assert.equal(JSON.parse((await tool(ops, 'recent_signups', { since: new Date(Date.now() + 60000).toISOString() })).text).signups.length, 0);
+  assert.ok((await tool(ops, 'recent_signups', { since: 'yesterday-ish' })).isError);
 });

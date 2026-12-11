@@ -248,7 +248,15 @@ export function createTelemetry({ db, cfg }) {
     };
   }
 
+  // Who signed up since a time, newest first, with the apps each has made: for following up with new people.
+  function signups({ since = 0, limit = 50 } = {}) {
+    const rows = db.prepare(`SELECT e.at, u.email, json_extract(e.meta, '$.via') AS via, u.id AS uid FROM events e JOIN users u ON u.id = e.user_id
+      WHERE e.kind = 'signup' AND e.at > ? ORDER BY e.at DESC LIMIT ?`).all(since, Math.min(Math.max(1, limit | 0), 200));
+    const apps = db.prepare('SELECT slug, name FROM apps WHERE owner_id = ? ORDER BY created_at');
+    return rows.map((r) => ({ at: new Date(r.at).toISOString(), email: r.email, via: r.via || null, apps: apps.all(r.uid).map((a) => ({ app: a.slug, title: a.name })) }));
+  }
+
   function purge(keepDays = 400) { db.prepare('DELETE FROM events WHERE at < ?').run(now() - keepDays * DAY); }
 
-  return { log, track, appOpen, observe, prometheus, alert, notify, serverError, checkDisk, diskUsage, usage, purge, counters };
+  return { log, track, appOpen, observe, prometheus, alert, notify, serverError, checkDisk, diskUsage, usage, signups, purge, counters };
 }
