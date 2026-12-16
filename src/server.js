@@ -181,6 +181,9 @@ export function createShed(opts = {}) {
     // pasting the connector address. Only an https link on claude.ai counts. None by default: a listing
     // belongs to whoever published it, so a self-hosted Shed shows the custom-connector steps.
     claudePluginUrl: claudePlugin(opts.claudePluginUrl),
+    // The same for ChatGPT (SHED_CHATGPT_APP_URL): this server's app in ChatGPT's directory, which any ChatGPT
+    // plan can add. Only an https link on chatgpt.com counts. Without it, /connect says Free, Plus and Pro can't add Shed.
+    chatgptAppUrl: listingUrl(opts.chatgptAppUrl, 'chatgpt.com'),
     // OpenAI's domain check for a ChatGPT app listing, served at /.well-known/openai-apps-challenge.
     openaiChallenge: opts.openaiChallenge ? String(opts.openaiChallenge).trim() : null,
     // Telemetry: JSON log lines, and where alerts go (admin inboxes and/or a Slack or Discord webhook).
@@ -1807,11 +1810,14 @@ async function defaultSendEmail({ to, subject, text, link, cfg, kind }) {
 export { token };
 
 // SHED_CLAUDE_PLUGIN_URL, kept only if it's an https link on claude.ai, without tracking parameters.
-function claudePlugin(raw) {
+function claudePlugin(raw) { return listingUrl(raw, 'claude.ai'); }
+
+// A directory listing's link, kept only if it's https on the given host, without tracking parameters.
+function listingUrl(raw, host) {
   if (!raw) return null;
   try {
     const u = new URL(String(raw).trim());
-    if (u.protocol !== 'https:' || u.hostname !== 'claude.ai') return null;
+    if (u.protocol !== 'https:' || u.hostname !== host) return null;
     u.search = ''; u.hash = '';
     return u.href;
   } catch { return null; }
