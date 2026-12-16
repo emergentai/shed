@@ -80,13 +80,13 @@ export function connect(cfg, user, connections = []) {
   // only Business, Enterprise and Edu workspaces can, by its address, so Free, Plus and Pro are sent to Claude.
   const gptApp = cfg.chatgptAppUrl && esc(cfg.chatgptAppUrl);
   const chatgpt = gptApp ? `<ol class="howto">
-    <li><span>Open <a href="${gptApp}" target="_blank" rel="noopener">Shed in ChatGPT’s app directory</a> and click <b class="ui">Connect</b>.</span></li>
+    <li><span>Open <a href="${gptApp}" target="_blank" rel="noopener">Shed in ChatGPT’s directory</a> and click <b class="ui">Install plugin</b>.</span></li>
     <li><span>Sign in to Shed with your email${google ? ' or Google' : ''} in the window that opens, and click <b class="ui">Allow</b>.</span></li>
     <li><span>In a new chat, type <b>@Shed</b> (or pick it under <b class="ui">+</b>) and say <b>“Put this on Shed.”</b> ChatGPT asks you to confirm before it publishes or shares.</span></li>
   </ol>
   <p style="margin-top:14px"><a class="sh-btn" href="${gptApp}" target="_blank" rel="noopener">Add Shed to ChatGPT</a></p>
-  <p class="plan-note">In a Business, Enterprise or Edu workspace, an admin may need to allow the app first.</p>
-  <details class="plan-note"><summary>Can’t add the app? Add Shed by its address instead.</summary>${chatgptSteps}</details>`
+  <p class="plan-note">In a Business, Enterprise or Edu workspace, an admin may need to allow the plugin first.</p>
+  <details class="plan-note"><summary>Can’t install the plugin? Add Shed by its address instead.</summary>${chatgptSteps}</details>`
     : `<div class="sh-note" style="margin:18px 0 8px"><b>ChatGPT Free, Plus or Pro?</b> These plans can’t add Shed yet. Use Claude instead: Shed works on every Claude plan, including Free.<div style="margin-top:12px"><a class="sh-btn is-small" href="#claude" data-goto="claude">Connect Claude</a></div></div>
   <p class="plan-note" style="margin:14px 0 4px"><b>ChatGPT Business, Enterprise or Edu:</b></p>
   ${chatgptSteps}

@@ -44,7 +44,7 @@ Pick whichever way you already work. All three use [Shed Cloud](#shed-cloud), wh
 
 > Make a sign-up sheet for Saturday and put it on Shed. Anyone with the link can add their name.
 
-It works on every Claude plan, Free included, on the web, desktop and phone. ChatGPT Business, Enterprise and Edu, and any other app that takes a remote MCP server, connect to `https://shedcloud.dev/mcp`. [Step-by-step setup](https://shedcloud.dev/docs/ai-apps).
+It works on every Claude plan, Free included, on the web, desktop and phone. In ChatGPT, install the [Shed Cloud plugin](https://chatgpt.com/plugins/plugin_asdk_app_6b17ad45f8bc8191a2642b9e584f7745) from its directory. Any other app that takes a remote MCP server connects to `https://shedcloud.dev/mcp`. [Step-by-step setup](https://shedcloud.dev/docs/ai-apps).
 
 **With a coding agent** (Claude Code, Cursor, Codex or any other). Say:
 

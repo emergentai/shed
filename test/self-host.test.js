@@ -92,9 +92,9 @@ test('/connect drops the "ChatGPT Free, Plus or Pro can’t add Shed" note only 
   assert.match(plain, /ChatGPT Free, Plus or Pro\?/);
   assert.doesNotMatch(plain, /chatgpt\.com/);
 
-  const listed = (await (await start({ chatgptAppUrl: 'https://chatgpt.com/apps/shed-cloud/asdk_app_123?utm_source=x' }))('/connect')).text;
+  const listed = (await (await start({ chatgptAppUrl: 'https://chatgpt.com/plugins/plugin_asdk_app_123?search=shed' }))('/connect')).text;
   assert.doesNotMatch(listed, /ChatGPT Free, Plus or Pro\?/, 'the note is gone');
-  assert.match(listed, /href="https:\/\/chatgpt\.com\/apps\/shed-cloud\/asdk_app_123"/, 'the link, without tracking parameters');
+  assert.match(listed, /href="https:\/\/chatgpt\.com\/plugins\/plugin_asdk_app_123"/, 'the link, without tracking parameters');
   assert.match(listed, /Add Shed to ChatGPT/);
   assert.match(listed, /Add custom MCP server/, 'the address steps stay, as a fallback');
 

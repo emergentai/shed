@@ -1,6 +1,6 @@
 ---
-title: Use it from Claude
-description: Connect Shed to Claude once, then say "put this on Shed". The page or app the chat made goes online with a link, sign-in, saved data and sharing. No code or terminal.
+title: Use it from Claude or ChatGPT
+description: Connect Shed to Claude or ChatGPT once, then say "put this on Shed". The page or app the chat made goes online with a link, sign-in, saved data and sharing. No code or terminal.
 ---
 
 Most of what people make with AI never leaves the chat: the sign-up sheet, the team tracker, the quiz, the budget calculator. Shed gives it a home. Connect Shed to Claude, and anything it makes can go online at its own address, with a list of who can open it. Then keep asking Claude for changes, and it updates the same link.
@@ -37,14 +37,24 @@ https://shedcloud.dev/mcp
 
 Claude Free allows one custom connector. On a Team or Enterprise plan, an owner adds it once under **Organization settings → Connectors**, and everyone else clicks **Connect** under **Customize → Connectors**.
 
-## ChatGPT Business, Enterprise or Edu
+## Connect ChatGPT
 
-ChatGPT lets only **Business, Enterprise and Edu** workspaces add apps that can publish. ChatGPT Free, Plus and Pro can't add Shed yet: use Claude instead, which works on every plan, including Free.
+### With the Shed Cloud plugin
+
+1. Open [Shed Cloud in ChatGPT's directory](https://chatgpt.com/plugins/plugin_asdk_app_6b17ad45f8bc8191a2642b9e584f7745) and click **Install plugin**.
+2. Sign in to Shed Cloud with your email or Google in the window that opens, and click **Allow**.
+3. In a new chat, type **@Shed** and ask it to put something online. ChatGPT asks you to confirm before Shed publishes or shares anything.
+
+In a Business, Enterprise or Edu workspace, an admin may need to allow the plugin first.
+
+### With the connector address
+
+Use this for your own Shed, which isn't in ChatGPT's directory, or if you can't install the plugin. ChatGPT lets only **Business, Enterprise and Edu** workspaces add a server by its address.
 
 1. In ChatGPT on the web, open **Settings → Apps** (called **Plugins** or **Connectors** on some accounts). If there's no way to add one, turn on **Advanced settings → Developer mode**. In a Business or Enterprise workspace, an admin may need to allow custom apps first.
 2. Choose **Create** (or **Add custom MCP server**). Name it **Shed**, use `https://shedcloud.dev/mcp` as the **Server URL**, and choose **OAuth** for authentication.
 3. Tick **I understand**, click **Create**, sign in to Shed and click **Allow**.
-4. In a new chat, type **@Shed** and ask it to put something online. ChatGPT asks you to confirm before Shed publishes or shares anything.
+4. In a new chat, type **@Shed** and ask it to put something online.
 
 ## Other AI apps
 
