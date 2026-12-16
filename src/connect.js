@@ -1,5 +1,5 @@
 // For people who make things in a chat, not in a code editor.
-//   /connect  add Shed to Claude, ChatGPT (Business, Enterprise, Edu) or any MCP app once; then "put this on Shed" works in any chat
+//   /connect  add Shed to Claude, ChatGPT or any MCP app once; then "put this on Shed" works in any chat
 import { esc, layout, clientBase } from './pages.js';
 import { PROMPT_CSS } from './onboard.js';
 import { FREE_DEFAULTS, planNames } from './plans.js';
@@ -70,14 +70,26 @@ export function connect(cfg, user, connections = []) {
     : `${phone}
   ${customSteps}
   <p class="plan-note">Works on every Claude plan, including Free (which allows one custom connector), on the web, desktop and phone apps. On a Team or Enterprise plan, an owner adds it once under <b>Organization settings → Connectors</b>, then everyone clicks <b>Connect</b>.</p>`;
-  const chatgpt = `<div class="sh-note" style="margin:18px 0 8px"><b>ChatGPT Free, Plus or Pro?</b> These plans can’t add Shed yet. Use Claude instead: Shed works on every Claude plan, including Free.<div style="margin-top:12px"><a class="sh-btn is-small" href="#claude" data-goto="claude">Connect Claude</a></div></div>
-  <p class="plan-note" style="margin:14px 0 4px"><b>ChatGPT Business, Enterprise or Edu:</b></p>
-  <ol class="howto">
+  const chatgptSteps = `<ol class="howto">
     <li><span>In ChatGPT on the web, open <b class="ui">Settings</b> → <b class="ui">Apps</b> (on some accounts it’s called <b>Plugins</b> or <b>Connectors</b>). If you don’t see a way to add one, turn on <b class="ui">Advanced settings</b> → <b class="ui">Developer mode</b>.</span></li>
     <li><span>Choose <b class="ui">Create</b> or <b class="ui">Add custom MCP server</b>. Name it <b>Shed</b>, use this address as the <b>Server URL</b>, and pick <b class="ui">OAuth</b> for authentication:</span>${addressBox(cfg)}</li>
     <li><span>Tick <b class="ui">I understand</b>, click <b class="ui">Create</b>, then sign in to Shed in the window that opens and click <b class="ui">Allow</b>.</span></li>
     <li><span>In a new chat, type <b>@Shed</b> (or pick it under <b class="ui">+</b>) and say <b>“Put this on Shed.”</b> ChatGPT asks you to confirm before it publishes or shares.</span></li>
+  </ol>`;
+  // With an app in ChatGPT's directory (SHED_CHATGPT_APP_URL), every ChatGPT plan can add Shed. Without one,
+  // only Business, Enterprise and Edu workspaces can, by its address, so Free, Plus and Pro are sent to Claude.
+  const gptApp = cfg.chatgptAppUrl && esc(cfg.chatgptAppUrl);
+  const chatgpt = gptApp ? `<ol class="howto">
+    <li><span>Open <a href="${gptApp}" target="_blank" rel="noopener">Shed in ChatGPT’s directory</a> and click <b class="ui">Install plugin</b>.</span></li>
+    <li><span>Sign in to Shed with your email${google ? ' or Google' : ''} in the window that opens, and click <b class="ui">Allow</b>.</span></li>
+    <li><span>In a new chat, type <b>@Shed</b> (or pick it under <b class="ui">+</b>) and say <b>“Put this on Shed.”</b> ChatGPT asks you to confirm before it publishes or shares.</span></li>
   </ol>
+  <p style="margin-top:14px"><a class="sh-btn" href="${gptApp}" target="_blank" rel="noopener">Add Shed to ChatGPT</a></p>
+  <p class="plan-note">In a Business, Enterprise or Edu workspace, an admin may need to allow the plugin first.</p>
+  <details class="plan-note"><summary>Can’t install the plugin? Add Shed by its address instead.</summary>${chatgptSteps}</details>`
+    : `<div class="sh-note" style="margin:18px 0 8px"><b>ChatGPT Free, Plus or Pro?</b> These plans can’t add Shed yet. Use Claude instead: Shed works on every Claude plan, including Free.<div style="margin-top:12px"><a class="sh-btn is-small" href="#claude" data-goto="claude">Connect Claude</a></div></div>
+  <p class="plan-note" style="margin:14px 0 4px"><b>ChatGPT Business, Enterprise or Edu:</b></p>
+  ${chatgptSteps}
   <p class="plan-note">In a Business, Enterprise or Edu workspace, an admin may need to allow custom apps first.</p>`;
   const other = `<ol class="howto">
     <li><span>Any AI app that can add a <b>remote MCP server</b> or <b>custom connector</b> works: Claude Desktop, Cursor, VS Code, Le Chat, Goose and others. Add this address:</span>${addressBox(cfg)}</li>
@@ -100,7 +112,7 @@ export function connect(cfg, user, connections = []) {
   <div>
     <div class="tabs" role="tablist">
       <button role="tab" aria-selected="true" data-tab="claude">Claude</button>
-      <button role="tab" aria-selected="false" data-tab="chatgpt">ChatGPT Business</button>
+      <button role="tab" aria-selected="false" data-tab="chatgpt">${gptApp ? 'ChatGPT' : 'ChatGPT Business'}</button>
       <button role="tab" aria-selected="false" data-tab="other">Other AI apps</button>
     </div>
     <div class="pane" data-pane="claude">${claude}</div>
