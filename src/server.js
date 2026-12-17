@@ -27,6 +27,8 @@ import { createRemoteMcp } from './remote.js';
 import { STORAGE_JS, SHARED_STORAGE_JS } from './wrap.js';
 import { clientLabel } from './oauth.js';
 import { verifyRegistration, verifyAssertion, PasskeyError, ALGS, b64u, deviceName } from './passkeys.js';
+// The record id Shed's window.storage (wrap.js STORAGE_JS) gives a shared key.
+const storageId = (key) => 'k' + createHash('sha256').update(String(key)).digest('hex').slice(0, 40);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = path.join(HERE, '..', 'sdk');
@@ -358,6 +360,8 @@ export function createShed(opts = {}) {
       if (!NAME_RE.test(collection || '')) throw new HttpError(400, `A collection name is 1 to 64 letters, digits, _ or -, like "responses".`);
       if (!Array.isArray(records) || !records.length) throw new HttpError(400, 'records is a list of one or more JSON objects.');
       if (records.length > MAX_ENTRIES_PER_CALL) throw new HttpError(400, `That's ${records.length} entries. Send at most ${MAX_ENTRIES_PER_CALL} at a time.`);
+      // A Claude artifact's window.storage data, moved over as { key, value }: stored under the id window.storage looks it up by.
+      if (collection === 'storage') records = records.map((r) => (r && r.id === undefined && typeof r.key === 'string' ? { ...r, id: storageId(r.key), value: typeof r.value === 'string' ? r.value : JSON.stringify(r.value) } : r));
       const role = store.roleFor(app, user, cfg.orgDomain);
       const { rule, needEdit, needAuthor } = recordRules(app, user, role, collection);
       needEdit();
@@ -858,6 +862,7 @@ export function createShed(opts = {}) {
     if (p.startsWith('/api/')) return api(req, res, url, p.startsWith('/api/admin/') ? self : webUser);
     // For people in a chat: connect Shed to Claude. (/new, the old paste page, is gone: its links land here.)
     if (p === '/connect' && req.method === 'GET') return html(res, 200, pages.connect(cfg, webUser, webUser ? connectionsFor(webUser) : []));
+    if (p === '/migrate' && req.method === 'GET') return html(res, 200, pages.migrate(cfg, webUser));
     if (p === '/new' && req.method === 'GET') return redirect(res, '/connect');
     // The AI builder was removed (December 2026). Old links to it land on Connect Claude.
     if (/^\/build(\/|$)/.test(p) && (req.method === 'GET' || req.method === 'HEAD')) return redirect(res, '/connect');

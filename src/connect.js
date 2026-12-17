@@ -107,6 +107,7 @@ export function connect(cfg, user, connections = []) {
 <span class="sh-label">For Claude, ChatGPT and other AI apps · Free</span>
 <h1>Made something in a chat? Give it a link.</h1>
 <p class="lead">Connect Shed to your AI app once. Then say <b>“put this on Shed”</b>, and the page, poll or tracker you just made is online at its own address, with sign-in, saved data and a share button. No code, no terminal.</p>
+<p class="plan-note" style="margin-top:14px"><b>Already have one as a ChatGPT Site or a Claude artifact?</b> <a href="/migrate">Move it to Shed</a>: one click, and your chat brings the app, its data and its people over.</p>
 
 <div class="cx-grid">
   <div>
@@ -155,6 +156,6 @@ document.querySelectorAll('[data-disconnect]').forEach((b) => b.addEventListener
   return layout('Use Shed from your AI chat', body, user, {
     head: `<style>${CSS}</style>`,
     description: 'Made something in Claude, ChatGPT or another AI app? Connect Shed once and say “put this on Shed”: it gets a link, sign-in, saved data and a share button. Free.',
-    nav: [['/connect', 'AI chats'], ['/start', 'Get started'], ...(cfg.site ? [['/pricing', 'Pricing']] : []), ['/docs', 'Docs']],
+    nav: [['/connect', 'AI chats'], ['/migrate', 'Move to Shed'], ['/start', 'Get started'], ...(cfg.site ? [['/pricing', 'Pricing']] : []), ['/docs', 'Docs']],
   });
 }
