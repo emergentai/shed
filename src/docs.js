@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { esc, layout, REPO } from './pages.js';
+import { esc, layout, REPO, siteNav } from './pages.js';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 
@@ -308,7 +308,6 @@ function build(site) {
 }
 build(null);
 
-const NAV = [['/docs', 'Docs'], ['/', 'Product'], [REPO, 'GitHub']];
 
 function sidebar(pages, current, { showSections }) {
   return SECTIONS.map(([section, slugs]) => {
@@ -332,18 +331,18 @@ function article(pages, d) {
     tocItems.map(([l, id, t]) => `<li class="l${l}"><a href="#${id}">${t}</a></li>`).join('')}</ul></aside>`;
   return `<article class="doc${d.layout === 'reference' ? ' is-reference' : ''}${d.slug === 'index' ? ' is-home' : ''}">
 <header class="doc-head"><div class="doc-crumb">${esc(d.section)}</div><h1>${esc(d.title)}</h1>${d.description ? `<p class="doc-lead">${inline(d.description)}</p>` : ''}
-<div class="doc-tools"><button type="button" class="doc-tool" data-copy-md="${d.url === '/docs' ? '/docs/index' : d.url}.md">Copy page as Markdown</button><a class="doc-tool" href="${d.url === '/docs' ? '/docs/index' : d.url}.md">View Markdown</a></div></header>
+<div class="doc-tools"><button type="button" class="doc-tool" data-copy-md="${d.url === '/docs' ? '/docs/index' : d.url}.md">Copy as Markdown</button></div></header>
 <div class="doc-body">${d.html}</div>
 <footer class="doc-foot">
   <nav class="doc-pager" aria-label="Previous and next">${prev ? `<a href="${prev.url}" rel="prev"><span>Previous</span><b>${esc(prev.title)}</b></a>` : '<span></span>'}${next ? `<a href="${next.url}" rel="next" class="is-next"><span>Next</span><b>${esc(next.title)}</b></a>` : ''}</nav>
-  <p class="doc-meta">Something wrong or missing? <a href="${REPO}/blob/main/docs/${d.slug}.md">Edit this page</a> or <a href="${REPO}/issues/new?title=${encodeURIComponent('Docs: ' + d.title)}">open an issue</a>.</p>
+  <p class="doc-meta"><a href="${REPO}/blob/main/docs/${d.slug}.md">Edit this page</a></p>
 </footer>
 </article>${onThisPage}`;
 }
 
 /** The HTML for /docs or /docs/<slug>, or null when there is no such doc. */
 /** site: this server's addresses ({ origin, host, appsHost }), or null on Shed Cloud. */
-export function docsPage(slug, user, site = null) {
+export function docsPage(slug, user, site = null, cfg = { site: !site }) {
   const { pages, search } = build(site);
   const d = pages.get(slug || 'index');
   if (!d) return null;
@@ -356,7 +355,7 @@ ${article(pages, d)}
 <dialog class="doc-search" aria-label="Search the docs"><form method="dialog" class="doc-search-box"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><button value="close" class="is-quiet is-small">Esc</button></form><ul role="listbox" aria-label="Results"></ul><p class="doc-search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open</p></dialog>
 <script type="application/json" id="doc-index">${search}</script>
 <script>${DOC_JS}</script>`;
-  return layout(d.slug === 'index' ? 'Docs' : `${d.title} · Docs`, body, user, { nav: NAV, wide: true, description: d.description || d.lead.slice(0, 160) });
+  return layout(d.slug === 'index' ? 'Docs' : `${d.title} · Docs`, body, user, { nav: siteNav(cfg), wide: true, description: d.description || d.lead.slice(0, 160) });
 }
 
 /** The raw markdown for /docs/<slug>.md, for people and agents who want the source. */

@@ -58,7 +58,7 @@ test('an open cloud run by someone else shows no Shed Cloud names, prices or sit
     assert.equal(page.status, 200, p);
     assert.doesNotMatch(page.text, /Cloud Free|Cloud Team|\$25|href="\/pricing"/, p);
   }
-  assert.match((await get('/start')).text, /Free plan · \$0/);
+  assert.match((await get('/start')).text, /Free for 3 apps\. No card\./);
 });
 
 test('the docs on a self-hosted server use its own addresses, except where they talk about Shed Cloud', async () => {
@@ -89,16 +89,16 @@ test('/connect offers the Claude plugin only when the server has one, and keeps 
 
 test('/connect drops the "ChatGPT Free, Plus or Pro can’t add Shed" note only when the server has a ChatGPT app', async () => {
   const plain = (await (await start())('/connect')).text;
-  assert.match(plain, /ChatGPT Free, Plus or Pro\?/);
+  assert.match(plain, /On Free, Plus or Pro/);
   assert.doesNotMatch(plain, /chatgpt\.com/);
 
   const listed = (await (await start({ chatgptAppUrl: 'https://chatgpt.com/plugins/plugin_asdk_app_123?search=shed' }))('/connect')).text;
-  assert.doesNotMatch(listed, /ChatGPT Free, Plus or Pro\?/, 'the note is gone');
+  assert.doesNotMatch(listed, /On Free, Plus or Pro/, 'the note is gone');
   assert.match(listed, /href="https:\/\/chatgpt\.com\/plugins\/plugin_asdk_app_123"/, 'the link, without tracking parameters');
   assert.match(listed, /Add Shed to ChatGPT/);
-  assert.match(listed, /Add custom MCP server/, 'the address steps stay, as a fallback');
+  assert.match(listed, /Developer mode/, 'the address steps stay, as a fallback');
 
   const other = (await (await start({ chatgptAppUrl: 'https://evil.example/app' }))('/connect')).text;
   assert.doesNotMatch(other, /evil\.example/, 'only chatgpt.com links');
-  assert.match(other, /ChatGPT Free, Plus or Pro\?/);
+  assert.match(other, /On Free, Plus or Pro/);
 });

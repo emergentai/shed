@@ -150,7 +150,7 @@ test('getting-started pages: /start, /start.md, /skill.md, /pricing', async () =
   const startPage = await req('GET', base, '/start');
   assert.equal(startPage.status, 200);
   assert.match(startPage.text, /Follow http:\/\/localhost:\d+\/start\.md/);
-  assert.match(startPage.text, /Cloud Free · \$0/);
+  assert.match(startPage.text, /Free for 2 apps\. No card\./);
   const md = await req('GET', base, '/start.md');
   assert.match(md.headers['content-type'], /text\/markdown/);
   assert.match(md.text, /# Put it on Shed: a guide for coding agents/);

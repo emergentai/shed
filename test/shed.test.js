@@ -293,7 +293,7 @@ test('sign-in that starts from an app names the app', async () => {
   assert.match(page.text, /<h1 class="h-msg">Sign in to open standup\./);
   assert.match((await req('GET', base, '/login')).text, /<h1 class="h-msg">Sign in\.<\/h1>/);
   const sent = await req('POST', base, '/login', { headers: FORM, body: form({ email: 'dan@acme.com', next: '/auth/app?app=standup&next=/' }) });
-  assert.match(sent.text, /takes you straight to <b>standup<\/b>/);
+  assert.match(sent.text, /We sent a link to <b>/);
 });
 
 test('risky sharing gets a warning with the undo command', () => {

@@ -89,7 +89,7 @@ test('feedback: anyone can send it from the web form, and it reaches the admins'
   assert.equal(page.status, 200);
   assert.match(page.text, /value="problem" checked/);
   assert.match(page.text, /name="page" value="\/pricing"/);
-  assert.match((await req('GET', base, '/login')).text, /href="\/feedback" data-feedback>Send feedback/);
+  assert.match((await req('GET', base, '/login')).text, /href="\/feedback" data-feedback>Feedback/);
 
   const bad = await req('POST', base, '/feedback', { headers: FORM, body: form({ kind: 'idea', message: ' ' }) });
   assert.equal(bad.status, 400);
@@ -100,7 +100,7 @@ test('feedback: anyone can send it from the web form, and it reaches the admins'
 
   const ok = await req('POST', base, '/feedback', { headers: FORM, body: form({ kind: 'problem', message: 'Deploy <b>hangs</b>', email: 'Ann@Example.com', page: '/pricing' }) });
   assert.equal(ok.status, 200);
-  assert.match(ok.text, /We've got it/);
+  assert.match(ok.text, /Thank you\./);
   const row = shed.store.recentFeedback()[0];
   assert.equal(row.kind, 'problem');
   assert.equal(row.email, 'ann@example.com');
@@ -109,7 +109,7 @@ test('feedback: anyone can send it from the web form, and it reaches the admins'
   // Delivery happens after the response, so wait for it rather than for a fixed time.
   assert.ok(await until(() => lastMail('ops@shed.test')?.subject?.includes('feedback')));
   const mail = lastMail('ops@shed.test');
-  assert.match(mail.subject, /\[Shed feedback\] Something's wrong from ann@example.com/);
+  assert.match(mail.subject, /\[Shed feedback\] Problem from ann@example.com/);
   assert.match(mail.text, /Deploy <b>hangs<\/b>/);
   assert.ok(await until(() => hooks.some((h) => h.text.startsWith('💬') && h.text.includes('Deploy'))));
 

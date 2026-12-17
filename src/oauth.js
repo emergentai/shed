@@ -99,21 +99,20 @@ function consentPage(user, client, params, cfg) {
   const hidden = Object.entries(params).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('');
   const host = (() => { try { return new URL(params.redirect_uri).host; } catch { return ''; } })();
   return layout(`Connect ${name}`, `<div class="consent">
-<span class="sh-label">Connect an AI app</span>
 <h1>Let ${esc(name)} use your Shed?</h1>
-<p class="as">You're signed in as <strong>${esc(user.email)}</strong>. ${esc(name)} will act as you.</p>
+<p class="as">It will act as <strong>${esc(user.email)}</strong>.</p>
 <ul>
-  <li>Put pages and apps online for you, and update them when you ask</li>
-  <li>Share them with the people you name, and change who can open them</li>
-  <li>See your apps, and what people have entered in them (with who entered it, unless an app collects answers anonymously), so it can answer questions</li>
-  <li>Add, change and remove entries in your apps, and delete apps, but only when you ask it to</li>
-  <li class="no">It can't see your email inbox, your password, or apps nobody shared with you</li>
+  <li>Publish, update and delete apps</li>
+  <li>Change who can open them</li>
+  <li>Read what people entered, and who they are</li>
+  <li>Add, change and remove entries in your apps</li>
+  <li class="no">Never your inbox, password or apps you can't open</li>
 </ul>
 <form method="post" action="/oauth/authorize" class="acts">${hidden}
   <button class="sh-btn" name="decision" value="allow">Allow</button>
   <button class="sh-btn is-quiet" name="decision" value="deny">Cancel</button>
 </form>
-<p class="fine sh-mute">After this you'll go back to ${esc(host || name)}. Disconnect any time on <a href="/connect">Connect AI apps</a>. Not you? <a href="/login?next=${encodeURIComponent('/oauth/authorize?' + new URLSearchParams(params))}">Use another email</a>.</p>
+<p class="fine sh-mute">Next: ${esc(host || name)}. <a href="/connect">Disconnect</a> any time. Not you? <a href="/login?next=${encodeURIComponent('/oauth/authorize?' + new URLSearchParams(params))}">Use another email</a>.</p>
 </div>`, user, { head: `<style>${CSS}</style>` });
 }
 

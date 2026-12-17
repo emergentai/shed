@@ -3,6 +3,8 @@
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const REPO = 'https://github.com/emergentai/shed';
+// The public pages' nav: three links, no more.
+export const siteNav = (cfg) => [...(cfg?.site ? [['/pricing', 'Pricing']] : []), ['/docs', 'Docs'], [REPO, 'GitHub']];
 
 // A lean-to shed: one sloping roof, a plank wall, a door. Not a house icon.
 const MARK = `<svg viewBox="0 0 28 26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="square">
@@ -46,7 +48,7 @@ main { flex: 1 0 auto; width: 100% }
 .top-nav + .top-end { margin-left: 0 } .sh-mark + .top-end { margin-left: auto }
 .theme-btn { padding: 7px 10px; font: 500 11.5px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; background: transparent; color: var(--ink); border-color: var(--hair) }
 .theme-btn svg { width: 15px; height: 15px; flex: none }
-@media (max-width: 560px) { .theme-btn span { display: none } }
+.theme-btn span { display: none }
 
 /* Feedback */
 .kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0 }
@@ -146,8 +148,8 @@ ${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${
     : '<a class="sh-btn is-quiet is-small" href="/login" style="padding:8px 12px;font-size:14px">Sign in</a>'}</div>
 </div></header>
 <main id="main" class="sh-frame page${opts.wide ? ' is-wide' : ''}">${body}</main>${opts.after || ''}
-<footer class="sh-foot"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><span class="sh-label">Made by <a href="https://emergentai.ca">EmergentAI</a></span>
-<span class="sh-label"><!--sh-legal--><a href="${esc((opts.home || '').replace(/\/$/, ''))}/feedback" data-feedback>Send feedback</a> · <a href="${esc((opts.home || '').replace(/\/$/, ''))}/abuse">Report abuse</a> · Shed 0.10 · <a href="${REPO}">Open source</a>, AGPL-3.0</span></div></footer>
+<footer class="sh-foot"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><span class="sh-label"><a href="https://emergentai.ca">EmergentAI</a></span>
+<span class="sh-label"><!--sh-legal--><a href="${esc((opts.home || '').replace(/\/$/, ''))}/feedback" data-feedback>Feedback</a> · <a href="${esc((opts.home || '').replace(/\/$/, ''))}/abuse">Report abuse</a> · <a href="${REPO}">Open source</a></span></div></footer>
 <script>
 ${THEME_JS}
 // Feedback links say which page they came from, so a report about "this" has context.
@@ -185,7 +187,6 @@ export function reviewLogin(email, next, error = '') {
   return layout('Sign in', `
 <div class="narrow">
   <h1 class="h-msg">Sign in.</h1>
-  <p class="lead">This is the review account. Type its password.</p>
   <form method="post" action="/login/password" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}"><input type="hidden" name="email" value="${esc(email)}">
     ${error ? `<p class="form-error" role="alert">${esc(error)}</p>` : ''}
     <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
@@ -199,16 +200,16 @@ export function login(next, { email = '', error = '', appName = '', google = fal
   return layout(appName ? `Sign in to open ${appName}` : connecting ? 'Sign in to connect' : 'Sign in', `
 <div class="narrow">
   <h1 class="h-msg">${appName ? `Sign in to open ${esc(appName)}.` : connecting ? 'Sign in to connect your AI app.' : 'Sign in.'}</h1>
-  <p class="lead">${appName ? 'If someone shared it with you, use the email address they sent it to. ' : connecting ? 'New to Shed? This makes your free account. Keep this window open: when you click the link in the email, it carries on here. ' : ''}No password. We email you a link and a code that work once, for fifteen minutes.</p>
+  ${appName ? '<p class="lead">Use the email it was shared with.</p>' : connecting ? '<p class="lead">Keep this window open.</p>' : ''}
   <form method="post" action="/login" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}">
     ${error ? `<p class="form-error" id="login-error" role="alert">${esc(error)}</p>` : ''}
-    <label>Your email<input type="email" name="email" value="${esc(email)}" placeholder="you@example.com" autocomplete="email webauthn" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
-    <div><button>Email me a link</button></div>
+    <label>Email<input type="email" name="email" value="${esc(email)}" placeholder="you@example.com" autocomplete="email webauthn" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
+    <div><button>Send link</button></div>
   </form>
-  <div class="google-row" id="pk-row" hidden><span class="sh-label">Or</span><button type="button" class="is-quiet" id="pk-btn">${KEY_ICON}Sign in with a passkey</button></div>
+  <div class="google-row" id="pk-row" hidden><button type="button" class="is-quiet" id="pk-btn">${KEY_ICON}Use a passkey</button></div>
   <p class="form-error" id="pk-error" role="alert" hidden></p>
   ${google ? `<form method="post" action="/login/google" class="google-row"><input type="hidden" name="next" value="${esc(next)}">
-    <span class="sh-label">Or</span><button class="is-quiet google">${GOOGLE_G}Continue with Google</button></form>` : ''}
+    <button class="is-quiet google">${GOOGLE_G}Continue with Google</button></form>` : ''}
   ${reportLink(appName)}
 </div>
 <script>${PASSKEY_JS}
@@ -266,24 +267,24 @@ async function addPasskey() {
 }`;
 
 // Your account: who you're signed in as, and the passkeys that can sign you in.
-export function account(user, cfg, passkeys) {
+export function account(user, cfg, passkeys, { plan = null, billing = false } = {}) {
   return layout('Your account', `
 <div class="narrow">
-  <h1 class="h-msg">Your account.</h1>
-  <p class="lead">You sign in to Shed as <b>${esc(user.email)}</b>.</p>
+  <h1 class="h-msg">Account</h1>
+  ${plan && cfg.freePlan ? `<div class="row" style="margin-top:26px"><span class="sh-tape">${esc(plan.label)}</span>${billing ? '<button class="is-quiet is-small" id="billing">Billing</button>' : plan.name === 'free' && cfg.site ? '<a class="sh-btn is-quiet is-small" href="/pricing">Upgrade</a>' : ''}</div>` : ''}
   <section style="margin-top:36px">
     <h2>Passkeys</h2>
-    <p class="sh-mute" style="margin-top:8px">Sign in with Face ID, Touch ID, Windows Hello or your phone, instead of waiting for an email. The passkey stays on your device; Shed only keeps a key that can check it.</p>
     <p class="form-error" id="pk-error" role="alert" hidden></p>
     <table class="sh-ledger" id="pk-list" style="margin-top:18px"${passkeys.length ? '' : ' hidden'}><thead><tr><th>Passkey</th><th>Added</th><th>Last used</th><th></th></tr></thead><tbody>${passkeys.map((k) => `
       <tr data-id="${esc(k.id)}"><td>${esc(k.name)}</td><td class="sh-mono">${new Date(k.created_at).toISOString().slice(0, 10)}</td><td class="sh-mono">${k.last_used_at ? new Date(k.last_used_at).toISOString().slice(0, 10) : 'Never'}</td>
       <td style="text-align:right;white-space:nowrap"><button class="is-quiet is-small" data-rename>Rename</button> <button class="is-quiet is-small" data-remove>Remove</button></td></tr>`).join('')}</tbody></table>
-    <p class="sh-mute" id="pk-none"${passkeys.length ? ' hidden' : ''} style="margin-top:14px">No passkeys yet. You sign in with an email link${cfg.google ? ' or Google' : ''}.</p>
+    <p class="sh-mute" id="pk-none"${passkeys.length ? ' hidden' : ''} style="margin-top:14px">Sign in with your face or fingerprint.</p>
     <div class="row" style="margin-top:20px"><button id="pk-add">${KEY_ICON}Add a passkey</button></div>
-    <p class="sh-mute" id="pk-unsupported" hidden>This browser can't make passkeys. Try Safari, Chrome, Edge or Firefox on an up-to-date device.</p>
+    <p class="sh-mute" id="pk-unsupported" hidden>This browser can't make passkeys.</p>
   </section>
 </div>
 <script>${PASSKEY_JS}
+document.getElementById('billing')?.addEventListener('click', async (e) => { e.target.disabled = true; try { location.href = (await post('/api/billing/portal', {})).url; } catch (x) { alert(x.message); e.target.disabled = false; } });
 const err = document.getElementById('pk-error');
 const show = (e) => { if (e.name === 'AbortError') return; err.hidden = false; err.textContent = e.name === 'NotAllowedError' ? 'No passkey was made. Try again when you\\'re ready.' : e.name === 'InvalidStateError' ? 'This device already has a Shed passkey for you.' : e.message; };
 const add = document.getElementById('pk-add');
@@ -325,14 +326,14 @@ export function sent(email, devLink, appName = '', next = '/', { devCode = null,
   return layout('Check your email', `
 <div class="narrow">
   <h1 class="h-msg">Check your inbox.</h1>
-  <p class="lead">A sign-in link is on its way to <b>${esc(email)}</b>. It expires in fifteen minutes.${appName ? ` It takes you straight to <b>${esc(appName)}</b>.` : ''}</p>
-  ${waiting ? '<p class="sh-note" style="margin:0 0 18px"><b>Keep this window open.</b> Click the link in the email and this window carries on by itself. Reading email on another device or app? Type the code from the email here instead.</p>' : ''}
+  <p class="lead">We sent a link to <b>${esc(email)}</b>. It works for 15 minutes.</p>
+  ${waiting ? '<p class="sh-note" style="margin:0 0 18px"><b>Keep this window open.</b> Click the link, or type the code here.</p>' : ''}
   <form method="post" action="/login/code" class="code-form" style="margin:6px 0 22px"><input type="hidden" name="email" value="${esc(email)}"><input type="hidden" name="next" value="${esc(next)}">
     ${codeError ? `<p class="form-error" role="alert">${esc(codeError)}</p>` : ''}
     <label>Code from the email<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="123 456" required style="font:600 24px/1.2 var(--mono);letter-spacing:.12em;max-width:200px"></label>
     <div style="margin-top:12px"><button>Sign in</button></div>
   </form>${devCode ? `<p class="sh-mute" style="font-size:14px">Dev mode code: <b>${esc(devCode)}</b></p>` : ''}
-  <p class="sh-mute">Nothing after a minute? Look in spam, or <a href="/login">send another</a>.</p>
+  <p class="sh-mute">Not there? Check spam or <a href="/login">send another</a>.</p>
   ${devLink ? `<div class="sh-note" style="margin-top:24px"><span class="sh-tape is-signal">Dev mode</span><p style="margin:10px 0 6px">Email isn't configured on this server, so here is the link:</p><a href="${esc(devLink)}" style="word-break:break-all">${esc(devLink)}</a></div>` : ''}
 </div>${waiting ? `<script>
 const next = ${JSON.stringify(next).replace(/</g, '\\u003c')};
@@ -346,8 +347,8 @@ export function connectSignedIn(user, next) {
   return layout('Signed in', `
 <div class="narrow">
   <h1 class="h-msg">You're signed in.</h1>
-  <p class="lead">Go back to the Shed window your chat app opened: it carries on by itself. You can close this tab.</p>
-  <p class="sh-mute">No Shed window any more? <a href="${esc(next)}">Continue here</a>.</p>
+  <p class="lead">Go back to your chat app. You can close this tab.</p>
+  <p class="sh-mute"><a href="${esc(next)}">Or continue here</a>.</p>
 </div>`, user, { signingIn: true });
 }
 
@@ -356,14 +357,13 @@ export function confirm(token, next, row, code = null, appName = '') {
   return layout('Confirm sign-in', `
 <div class="narrow">
   <h1 class="h-msg">${device ? 'Approve this terminal?' : appName ? `Open ${esc(appName)}.` : 'One more click.'}</h1>
-  <p class="lead">${device ? `A terminal asked to sign in as <b>${esc(row.email)}</b>. Approve it only if you just ran <code>shed login</code> yourself and your terminal shows this code:` : `You are signing in to Shed as <b>${esc(row.email)}</b>${appName ? ', then going straight to the app' : ''}.`}</p>
-  ${code ? `<p class="device-code sh-mono" aria-label="Code ${esc(code.split('').join(' '))}">${esc(code)}</p><p class="sh-mute" style="font-size:14px">Different code, or you didn't run it? Choose Not me.</p>` : ''}
+  <p class="lead">${device ? `It will sign in as <b>${esc(row.email)}</b>. Approve only if you started this and your terminal shows this code:` : `Signing in as <b>${esc(row.email)}</b>.`}</p>
+  ${code ? `<p class="device-code sh-mono" aria-label="Code ${esc(code.split('').join(' '))}">${esc(code)}</p><p class="sh-mute" style="font-size:14px">Different code? Choose Not me.</p>` : ''}
   <form method="post" action="/login/verify" style="margin-top:28px"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="next" value="${esc(next)}">
     <div class="row">${device
       ? '<button>Approve terminal</button><a class="sh-btn is-quiet" href="/">Not me</a>'
       : `<button autofocus>Continue as ${esc(row.email)}</button><a class="sh-btn is-quiet" href="/login">Not you?</a>`}</div>
   </form>
-  <p class="sh-mute" style="font-size:14px;margin-top:18px">This step stops mail scanners from using your link before you do.</p>
   ${device ? '' : reportLink(appName)}
 </div>`, null, { signingIn: true });
 }
@@ -373,8 +373,8 @@ export function terminalDone(user) {
   return layout('Terminal signed in', `
 <div class="narrow">
   <h1 class="h-msg">Your terminal is signed in.</h1>
-  <p class="lead">You're <b>${esc(user.email)}</b>, in this browser too. Go back to your terminal or coding agent and tell it you've approved: it carries on from there.</p>
-  <div class="row" style="margin-top:28px"><a class="sh-btn" href="/">Your apps</a><a class="sh-btn is-quiet" href="/start">Getting started</a></div>
+  <p class="lead">Go back and tell your agent you've approved.</p>
+  <div class="row" style="margin-top:28px"><a class="sh-btn" href="/">Your apps</a></div>
 </div>`, user);
 }
 
@@ -388,7 +388,7 @@ export function noAccess(email, app, ownerEmail, home) {
   return layout('No access', `
 <div class="narrow">
   <h1 class="h-msg">You can't open this yet.</h1>
-  <p class="lead">You're signed in as <b>${esc(email)}</b>, and this app hasn't been shared with that address.</p>
+  <p class="lead">It isn't shared with <b>${esc(email)}</b>.</p>
   <table class="sh-ledger facts"><tbody>
     <tr><td>App</td><td><b>${esc(app.name)}</b></td></tr>
     <tr><td>Owner</td><td class="sh-mono">${esc(ownerEmail || 'unknown')}</td></tr>
@@ -411,7 +411,6 @@ const OB_CSS = `
 .ob > li.is-done::before { content: "✓"; color: var(--go); font-size: 18px }
 .ob > li.is-done > b { text-decoration: line-through; text-decoration-color: var(--mute) }
 .ob > li.is-done > :not(b) { display: none }
-.ob > li.is-done[data-step=signin] > span { display: block }
 .pk-nudge { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; margin: 0 0 36px; font-family: inherit; font-size: 15px }
 .pk-nudge svg { vertical-align: -3px; margin-right: 8px }
 .pk-acts { display: flex; gap: 8px } .pk-nudge .pk-err { flex-basis: 100%; margin: 0; background: var(--paper) }
@@ -456,33 +455,24 @@ function access(a, inTeam) {
 // initial: { onboarding, apps } from the server, so the first paint is the finished page.
 export function dashboard(user, cfg, initial = null) {
   return layout('Your apps', `<style>${PROMPT_CSS}${OB_CSS}</style>
-<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div><div class="head-acts" style="display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-quiet is-small" href="/migrate">Move from ChatGPT or Claude</a><a class="sh-btn is-small" href="/connect">Connect Claude</a></div></div>
+<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div><div class="head-acts" style="display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-quiet is-small" href="/migrate">Move an app</a><a class="sh-btn is-small" href="/connect">Connect your AI</a></div></div>
+${initial?.welcome ? `<p class="sh-note" role="status">You're on ${esc(cfg.planNames.solo)}. Thank you.</p>` : ''}
 <div id="onboard" hidden>
-  <div class="ob-head"><h2>Get your first app live</h2><span class="sh-label" id="ob-count"></span></div>
+  <div class="ob-head"><h2>Your first app</h2></div>
   <ol class="ob">
-    <li class="is-done" data-step="signin"><b>Sign in</b><span>Done. You're ${esc(user.email)}.</span></li>
-    <li data-step="deployed"><b>Put something online</b><span><b>Made it in Claude?</b> Connect Shed to Claude once, then say “put this on Shed”. Works on every Claude plan, including Free.</span>
-      <span class="ob-acts"><a class="sh-btn is-small" href="/connect">Connect Claude</a><span class="sh-mute" data-connected hidden>✓ Your chat is connected: ask it to “put this on Shed”.</span></span>
-      <span style="margin-top:12px"><b>Already made it as a ChatGPT Site or a Claude artifact?</b> <a href="/migrate">Move it to Shed</a> in one click: your chat brings the app, its data and its people.</span>
-      <span style="margin-top:14px"><b>Using a coding agent?</b> Say this to it, in the project you want online:</span>
-      ${promptBox(agentPrompt(cfg))}
-      <span class="sh-mute">Or in a terminal: <code>npx shedcloud deploy ./folder</code> (any folder with an <code>index.html</code>), or <code>npx shedcloud init my-app</code> for a working starter.</span></li>
-    <li data-step="shared"><b>Share it</b><span>Click <b>Manage</b> next to the app below, or tell your agent who should have it. People you add sign in with their email; viewers are free.</span></li>
+    <li data-step="deployed"><b>Put something online</b>
+      <span class="ob-acts"><a class="sh-btn is-small" href="/connect">Connect your AI</a><span class="sh-mute" data-connected hidden>✓ Connected. Say “put this on Shed”.</span></span>
+      ${promptBox(agentPrompt(cfg), 'Or tell your coding agent')}</li>
+    <li data-step="shared"><b>Share it</b><span>Choose <b>Manage</b>.</span></li>
   </ol>
 </div>
-<div class="sh-note pk-nudge" id="pk-nudge" hidden><span>${KEY_ICON}<b>Skip the email next time.</b> Add a passkey and sign in with Face ID, Touch ID, Windows Hello or your phone.</span>
+<div class="sh-note pk-nudge" id="pk-nudge" hidden><span>${KEY_ICON}<b>Skip the email next time.</b></span>
   <span class="pk-acts"><button class="is-small" id="pk-nudge-add">Add a passkey</button><button class="is-quiet is-small" id="pk-nudge-no" aria-label="Don't show this again">Not now</button></span></div>
 <div id="apps"><p class="sh-mute">Loading…</p></div>
 
-<section class="section split">
-  <div><h2>From Claude</h2><p class="sh-mute" style="margin-top:10px">Connect Shed to Claude once, then say “put this on Shed”. It can share, change and read your apps for you, too. On ChatGPT Business, Enterprise or Edu? It works there as well.</p></div>
-  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><a class="sh-btn" href="/connect">Connect Claude</a></div>
-</section>
-<details class="section dev-box"${initial?.onboarding?.terminal ? ' open' : ''}><summary class="sh-label" style="cursor:pointer">For developers: deploy from a terminal</summary>
-<section class="split" style="margin-top:18px">
-  <div><h2>Deploy a folder</h2><p class="sh-mute" style="margin-top:10px">Any folder with an <code>index.html</code>. Run it again to publish a new version.</p></div>
-  ${cmd([...(server(cfg) === DEFAULT_SERVER ? [] : ['npx shedcloud login --server ' + server(cfg)]), 'npx shedcloud deploy ./my-tool', '# give your agent deploy and share tools:', 'claude mcp add shed -- npx -y shedcloud@latest mcp'])}
-</section></details>
+<details class="section dev-box"${initial?.onboarding?.terminal ? ' open' : ''}><summary class="sh-label" style="cursor:pointer">Terminal</summary>
+<div style="margin-top:18px">${cmd([...(server(cfg) === DEFAULT_SERVER ? [] : ['npx shedcloud login --server ' + server(cfg)]), 'npx shedcloud deploy ./my-app', 'claude mcp add shed -- npx -y shedcloud@latest mcp'])}</div>
+</details>
 
 <script>${clientBase(user, cfg)}${PASSKEY_JS}
 let plan = null;
@@ -496,7 +486,7 @@ document.getElementById('pk-nudge-no').addEventListener('click', () => { try { l
 document.getElementById('pk-nudge-add').addEventListener('click', async (e) => {
   const box = document.getElementById('pk-nudge'), btn = e.currentTarget;
   btn.disabled = true;
-  try { await addPasskey(); box.innerHTML = '<span>✓ <b>Passkey added.</b> Next time, choose “Sign in with a passkey”. Manage passkeys in <a href="/account">your account</a>.</span>'; }
+  try { await addPasskey(); box.innerHTML = '<span>✓ <b>Passkey added.</b></span>'; }
   catch (x) {
     if (x.name === 'AbortError' || x.name === 'NotAllowedError') return;
     box.querySelector('.pk-err')?.remove();
@@ -506,12 +496,10 @@ document.getElementById('pk-nudge-add').addEventListener('click', async (e) => {
 function onboarding(o) {
   plan = o.plan;
   const box = document.getElementById('onboard');
-  const done = { signin: true, deployed: o.deployed, shared: o.shared };
+  const done = { deployed: o.deployed, shared: o.shared };
   box.hidden = o.deployed && o.shared;
   box.querySelectorAll('[data-step]').forEach((li) => li.classList.toggle('is-done', !!done[li.dataset.step]));
   box.querySelector('[data-connected]').hidden = !o.connected;
-  const n = Object.values(done).filter(Boolean).length;
-  document.getElementById('ob-count').textContent = n + ' of 3 done';
 }
 function table(list, inTeam) {
   // Owners manage an app on its own page; the row only says who can open it.
@@ -532,15 +520,15 @@ const group = (title, meta, action, body) => '<section class="group"><div class=
 function teamGroup(t, list) {
   const page = '/teams/' + encodeURIComponent(t.slug);
   const meta = '<a href="' + esc(t.url) + '">' + esc(host(t.url)) + '</a><span>' + (t.limits.apps ? t.usage.apps + ' of ' + t.limits.apps + ' apps' : plural(t.usage.apps, 'app')) +
-    '</span><span>' + (t.usage.members === 1 ? '1 person' : t.usage.members + ' people') + '</span><span>You\\'re ' + (t.role === 'admin' ? 'an admin' : 'a member') + '</span>';
+    '</span><span>' + (t.usage.members === 1 ? '1 person' : t.usage.members + ' people') + '</span>';
   return group('<span class="sh-label">Team</span>' + esc(t.name), meta,
-    '<a class="sh-btn is-quiet is-small" href="' + page + '">' + (t.role === 'admin' ? 'Manage team' : 'Team details') + '</a>',
-    list.length ? table(list, true) : '<p class="group-empty">No apps in this team for you yet.</p>');
+    '<a class="sh-btn is-quiet is-small" href="' + page + '">' + (t.role === 'admin' ? 'Manage' : 'Details') + '</a>',
+    list.length ? table(list, true) : '<p class="group-empty">No apps yet.</p>');
 }
 // Every app is listed once, under whose it is: each team's, then your own, then what others shared with you.
 function render(apps) {
-  const lim = plan && plan.name === 'free' ? ' · ' + plan.label + ': ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : '';
-  document.getElementById('count').textContent = apps.length + (apps.length === 1 ? ' app' : ' apps') + ' on ' + location.host + lim;
+  const lim = plan && (plan.name === 'free' || plan.name === 'solo') ? plan.label + ' · ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : '';
+  document.getElementById('count').textContent = lim || apps.length + (apps.length === 1 ? ' app' : ' apps');
   const teams = (plan && plan.teams) || [];
   const inMine = new Set(teams.map((t) => t.slug));
   const rest = apps.filter((a) => !inMine.has(a.team));
@@ -549,8 +537,8 @@ function render(apps) {
   let html = teams.map((t) => teamGroup(t, apps.filter((a) => a.team === t.slug))).join('');
   // With no teams and nothing shared, the page title already says whose these are.
   const alone = !teams.length && !shared.length;
-  if (own.length) html += alone ? table(own) : group('Personal', '<span>' + plural(own.length, 'app') + ' you own, outside any team</span>', '', table(own));
-  if (shared.length) html += group('Shared with you', '<span>' + plural(shared.length, 'app') + ' owned by other people</span>', '', table(shared));
+  if (own.length) html += alone ? table(own) : group('Personal', '<span>' + plural(own.length, 'app') + '</span>', '', table(own));
+  if (shared.length) html += group('Shared with you', '<span>' + plural(shared.length, 'app') + '</span>', '', table(shared));
   document.getElementById('apps').innerHTML = html;
 }
 // The whole row opens an app's settings, except clicks on its own links.
@@ -623,7 +611,7 @@ const roles = [['viewer', 'Can view'], ['editor', 'Can edit'], ['owner', 'Owner'
 const grants = [['none', 'No access'], ['viewer', 'Can view'], ['editor', 'Can edit']];
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 function section(title, blurb, body, cls) {
-  return '<section class="set' + (cls ? ' ' + cls : '') + '"><div class="set-h"><h2>' + title + '</h2><p>' + blurb + '</p></div><div class="set-b">' + body + '</div></section>';
+  return '<section class="set' + (cls ? ' ' + cls : '') + '"><div class="set-h"><h2>' + title + '</h2>' + (blurb ? '<p>' + blurb + '</p>' : '') + '</div><div class="set-b">' + body + '</div></section>';
 }
 async function load() {
   const el = document.getElementById('app');
@@ -641,51 +629,50 @@ async function load() {
     '<div class="app-meta"><a href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span>v' + a.version + ', ' + ago(a.updated_at) + '</span><span>' + plural(a.records, 'entry').replace('entrys', 'entries') + ' saved</span></div>' +
     '<div class="row"><a class="sh-btn" href="' + esc(a.url) + '">Open app</a><button class="is-quiet" data-copy-link="' + esc(a.url) + '">Copy link</button></div></header>';
   if (!owner) {
-    el.innerHTML = head + section('Who can open it', esc(access(a)) + '.', '<p class="sh-mute">Only an owner can change who has access. Ask ' + esc(a.owner) + '.</p>');
+    el.innerHTML = head + section('Who can open it', esc(access(a)) + '.', '<p class="sh-mute">To change this, ask ' + esc(a.owner) + '.</p>');
     return;
   }
   const people = '<div class="people">' +
     '<div><span class="sh-mono">' + esc(a.owner) + '</span><span class="sh-label">Creator</span></div>' +
     a.members.map((m) => '<div><span class="sh-mono">' + esc(m.email) + '</span>' + sel(m.role, roles, 'data-member="' + esc(m.email) + '" aria-label="Role for ' + esc(m.email) + '"') + '</div>').join('') + '</div>' +
     '<form data-act="add" style="margin-top:18px"><div class="add"><input type="email" name="email" placeholder="name@example.com" required aria-label="Email to add">' + sel('viewer', roles.slice(0, 3), 'name="role" aria-label="Role"') + '<button>Add</button></div>' +
-    '<label class="inv"><input type="checkbox" name="invite" checked> Email them an invite with a sign-in link</label></form>' +
+    '<label class="inv"><input type="checkbox" name="invite" checked> Email an invite</label></form>' +
     (note ? '<p class="sh-note" role="status" style="margin-top:14px">' + esc(note) + '</p>' : '');
   const signedIn = a.signin_role && a.signin_role !== 'none';
   const general = '<div class="grants">' +
-    (ORG ? '<label class="grant"><span>Everyone at ' + esc(ORG) + '<small>Anyone who signs in with an @' + esc(ORG) + ' email</small></span>' + sel(a.org_role, grants, 'data-k="org_role"') + '</label>' : '') +
-    '<label class="grant"><span>Anyone signed in, with the link<small>Any email address, once they sign in</small></span>' + sel(a.signin_role || 'none', grants, 'data-k="signin_role"') + '</label>' +
-    '<label class="grant is-sub"' + (signedIn || a.signin_domain ? '' : ' hidden') + '><span>…only emails at<small>Leave empty for any domain</small></span><input data-domain value="' + esc(a.signin_domain || '') + '" placeholder="yourcompany.com" aria-label="Only emails at this domain"></label>' +
-    '<label class="grant"><span>Anyone with the link<small>No sign-in, so you won\\'t know who</small></span>' + sel(a.public_role, grants, 'data-k="public_role"') + '</label></div>';
+    (ORG ? '<label class="grant"><span>Everyone at ' + esc(ORG) + '</span>' + sel(a.org_role, grants, 'data-k="org_role"') + '</label>' : '') +
+    '<label class="grant"><span>Anyone with the link, signed in</span>' + sel(a.signin_role || 'none', grants, 'data-k="signin_role"') + '</label>' +
+    '<label class="grant is-sub"' + (signedIn || a.signin_domain ? '' : ' hidden') + '><span>…only emails at</span><input data-domain value="' + esc(a.signin_domain || '') + '" placeholder="yourcompany.com" aria-label="Only emails at this domain"></label>' +
+    '<label class="grant"><span>Anyone with the link</span>' + sel(a.public_role, grants, 'data-k="public_role"') + '</label></div>';
   const versions = '<div class="people versions">' +
     a.versions.slice(0, 6).map((v) => '<div><span class="sh-mono">v' + v.version + ' <span class="sh-mute">' + ago(v.created_at) + ' · ' + esc(v.created_by) + '</span></span>' +
       (v.version === a.version ? '<span class="sh-tape is-signal">Live</span>' : '<button class="is-quiet is-small" data-restore="' + v.version + '">Restore</button>') + '</div>').join('') + '</div>' +
     (a.versions.length > 6 ? '<p class="sh-mute" style="font-size:14px;margin-top:10px">' + (a.versions.length - 6) + ' older versions: <code>npx shedcloud info ' + esc(SLUG) + '</code></p>' : '');
   const v = a.visits, st = a.settings;
   const peak = Math.max(1, ...v.daily.map((d) => d.visitors));
-  const visits = '<div class="stats"><div class="stat"><b>' + v.visitors + '</b><span>' + (v.visitors === 1 ? 'visitor' : 'visitors') + ', last 30 days</span></div><div class="stat"><b>' + v.views + '</b><span>page views</span></div></div>' +
+  const visits = '<div class="stats"><div class="stat"><b>' + v.visitors + '</b><span>' + (v.visitors === 1 ? 'visitor' : 'visitors') + ', 30 days</span></div><div class="stat"><b>' + v.views + '</b><span>views</span></div></div>' +
     '<div class="bars" role="img" aria-label="Visitors per day over the last 30 days">' + v.daily.map((d) => '<i class="' + (d.visitors ? '' : 'is-zero') + '" style="--h:' + Math.round(d.visitors / peak * 100) + '%" title="' + d.date + ': ' + d.visitors + ' visitor' + (d.visitors === 1 ? '' : 's') + ', ' + d.views + ' view' + (d.views === 1 ? '' : 's') + '"></i>').join('') + '</div>' +
     '<div class="bars-axis"><span>' + v.daily[0].date + '</span><span>today</span></div>' +
-    (v.people.length ? '<p style="margin:22px 0 6px"><b>Signed-in people who opened it</b></p><div class="people">' + v.people.map((x) => '<div><span class="sh-mono">' + esc(x.email) + '</span><span class="sh-mute" style="font-size:14px">' + ago(x.last_at) + ' · ' + x.views + (x.views === 1 ? ' view' : ' views') + '</span></div>').join('') + '</div>'
-      : '<p class="sh-mute" style="margin-top:18px;font-size:14px">' + (v.visitors ? 'Nobody signed in has opened it yet: visitors without an account are counted but not named.' : 'Nobody but its owners has opened it yet. Share the link, and visits show up here.') + '</p>');
+    (v.people.length ? '<p style="margin:22px 0 6px"><b>Who opened it</b></p><div class="people">' + v.people.map((x) => '<div><span class="sh-mono">' + esc(x.email) + '</span><span class="sh-mute" style="font-size:14px">' + ago(x.last_at) + ' · ' + x.views + (x.views === 1 ? ' view' : ' views') + '</span></div>').join('') + '</div>'
+      : '<p class="sh-mute" style="margin-top:18px;font-size:14px">' + (v.visitors ? 'Nobody signed in yet.' : 'Nobody yet. Share the link.') + '</p>');
   const files = !a.files ? '' : a.files.count ? '<p class="sh-mute" style="font-size:14px">' + a.files.count + (a.files.count === 1 ? ' file, ' : ' files, ') + (a.files.bytes < 1048576 ? Math.max(1, Math.round(a.files.bytes / 1024)) + ' KB' : (a.files.bytes / 1048576).toFixed(1) + ' MB') + '</p><div class="people">' +
       a.files.recent.map((f) => '<div><span class="sh-mono"><a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.name) + '</a> <span class="sh-mute">' + Math.max(1, Math.round(f.size / 1024)) + ' KB · ' + esc(f.created_by || 'anonymous') + ' · ' + ago(f.created_at) + '</span></span><button class="is-quiet is-small" data-file="' + esc(f.id) + '">Remove</button></div>').join('') + '</div>'
-    : '<p class="sh-mute">No uploads yet. Pages upload with <code>shed.files.upload(file)</code>; ask your AI to add a file field.</p>';
-  const notify = '<label class="opt"><input type="checkbox" data-set="notify"' + (st.notify ? ' checked' : '') + '><span>Email me when someone adds an entry<small>To ' + esc(a.owner) + '. Entries are gathered for a couple of minutes into one email. Your own entries, and ones you add from a chat, are left out.</small></span></label>';
+    : '<p class="sh-mute">None yet.</p>';
+  const notify = '<label class="opt"><input type="checkbox" data-set="notify"' + (st.notify ? ' checked' : '') + '><span>Email ' + (a.owner === ME ? 'me' : esc(a.owner)) + ' new entries</span></label>';
   const iframe = '<iframe src="' + a.url + '" style="width:100%;height:700px;border:0"></iframe>';
   const embed = '<form data-act="embed"><div class="add" style="grid-template-columns:1fr auto"><input name="sites" value="' + esc(st.embed.join(', ')) + '" placeholder="acme.com, www.acme.com" aria-label="Websites that may show this app"><button>Save</button></div></form>' +
     (st.embed.length ? '<p class="sh-mute" style="font-size:14px;margin-top:12px">Paste this into a page on ' + esc(st.embed.join(' or ')) + ':</p><div class="snippet">' + esc(iframe) + '</div>' +
-      (a.public_role === 'none' ? '<p class="sh-note" style="margin-top:12px">Visitors to your site will be asked to sign in, and most browsers block that inside a frame. For a public form, set <b>Anyone with the link</b> above.</p>' : '') : '');
+      (a.public_role === 'none' ? '<p class="sh-note" style="margin-top:12px">Sign-in is often blocked inside a frame. For a public form, turn on <b>Anyone with the link</b>.</p>' : '') : '');
   el.innerHTML = head +
-    section('Visitors', 'Who opened it, not counting owners. People without an account are counted, never named.', visits) +
-    section('People', 'They sign in with the email you add here. Viewers are free.', people) +
-    section('General access', 'On top of the people above. Right now: <b>' + esc(access(a)) + '</b>.', general) +
-    section('Entries', 'What people have entered in the app. Remove a duplicate or a mistake here, or download it all.', '<div id="entries"><p class="sh-mute">Loading…</p></div><p style="margin-top:16px"><button class="is-quiet is-small" data-export>Download everything (JSON)</button></p>') +
-    (a.files ? section('Uploads', 'Files people added in the app: photos, receipts, documents.', files) : '') +
-    section('Emails', 'Hear about new entries without opening the app.', notify) +
-    section('On your website', 'Show the app inside pages on sites you name. Every other site is blocked from framing it.', embed) +
-    section('Versions', 'Every publish is a new version. Restoring changes the code people see; data stays as it is.', versions +
-      '<p class="sh-mute" style="margin-top:14px;font-size:14px">To change it, ask Claude in a chat (<a href="/connect">connect Claude</a> first), or deploy again from a terminal.</p>') +
-    (a.owner === ME ? section('Delete app', 'Removes the app, its ' + plural(a.versions.length, 'version') + ' and ' + plural(a.records, 'entry').replace('entrys', 'entries') + ' for good, and frees its name. There is no undo.',
+    section('Visitors', '', visits) +
+    section('People', '', people) +
+    section('General access', 'Now: <b>' + esc(access(a)) + '</b>.', general) +
+    section('Entries', '', '<div id="entries"><p class="sh-mute">Loading…</p></div><p style="margin-top:16px"><button class="is-quiet is-small" data-export>Download all</button></p>') +
+    (a.files ? section('Uploads', '', files) : '') +
+    section('Emails', '', notify) +
+    section('On your website', 'Sites that may show this app.', embed) +
+    section('Versions', 'Restoring keeps your data.', versions) +
+    (a.owner === ME ? section('Delete app', 'Deletes ' + plural(a.records, 'entry').replace('entrys', 'entries') + ' too. No undo.',
       '<button class="is-quiet is-danger" data-delete>Delete ' + esc(a.name) + '…</button>', 'is-danger') : '');
   loadEntries();
 }
@@ -695,7 +682,7 @@ const VIA = { ai: 'via a chat app', agent: 'via an agent', cli: 'via the command
 async function loadEntries() {
   const box = document.getElementById('entries'); if (!box) return;
   try { entryData = (await api('/api/apps/' + SLUG + '/entries')).collections; } catch (err) { box.innerHTML = '<p class="sh-mute">' + esc(err.message) + '</p>'; return; }
-  if (!entryData.length) { box.innerHTML = '<p class="sh-mute">Nothing yet. When people enter things in the app, they show up here.</p>'; return; }
+  if (!entryData.length) { box.innerHTML = '<p class="sh-mute">None yet.</p>'; return; }
   const show = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v); return esc(t.length > 80 ? t.slice(0, 80) + '…' : t); };
   box.innerHTML = entryData.map((c) => {
     const keys = [...new Set(c.records.flatMap((r) => Object.keys(r).filter((k) => k !== 'id' && k !== '_meta')))].slice(0, 5);
@@ -704,7 +691,7 @@ async function loadEntries() {
       ' · <a href="#" data-csv="' + esc(c.name) + '">Download</a></span></div><div style="overflow-x:auto"><table class="sh-ledger" style="margin-top:8px;font-size:14px"><thead><tr>' + keys.map((k) => '<th>' + esc(k) + '</th>').join('') + '<th>By</th><th>When</th><th></th></tr></thead><tbody>' +
       rows.slice(0, 50).map((r) => '<tr>' + keys.map((k) => '<td>' + (r[k] === undefined ? '' : show(r[k])) + '</td>').join('') + '<td class="sh-mono">' + esc(r._meta.created_by || (c.rule === 'anonymous' ? 'anonymous' : 'visitor')) + (r._meta.via ? '<br><span class="sh-mute" style="font-family:var(--sans);font-size:12px">' + esc(VIA[r._meta.via] || '') + '</span>' : '') + '</td><td>' + ago(r._meta.created_at) + '</td>' +
         '<td><button class="is-quiet is-small" data-entry="' + esc(r.id) + '" data-col="' + esc(c.name) + '">Remove</button></td></tr>').join('') + '</tbody></table></div>' +
-      (rows.length > 50 ? '<p class="sh-mute" style="font-size:14px">Showing the newest 50. Download has them all.</p>' : '') + '</div>';
+      (rows.length > 50 ? '<p class="sh-mute" style="font-size:14px">Newest 50 shown.</p>' : '') + '</div>';
   }).join('');
 }
 document.addEventListener('click', async (e) => {
@@ -797,32 +784,31 @@ load();
 
 // Feature requests, problems and anything else, from anyone, signed in or not. Read by the people who run this Shed.
 export const FEEDBACK_KINDS = {
-  idea: ['Feature request', 'Something Shed should do, or do differently.'],
-  problem: ['Something\'s wrong', 'A bug, an error, or a step that confused you.'],
-  other: ['Anything else', 'A question, a note, or what you like.'],
-  abuse: ['Report an app', 'Phishing, malware, spam, or something illegal or harmful on a Shed app.'],
+  idea: ['Idea', ''],
+  problem: ['Problem', ''],
+  other: ['Other', ''],
+  abuse: ['Report an app', ''],
 };
 export function feedbackPage(user, { kind = 'idea', message = '', email = '', page = '', error = '', contact = '', abuseEmail = '' } = {}) {
   if (!FEEDBACK_KINDS[kind]) kind = 'idea';
   const abuse = kind === 'abuse';
   return layout(abuse ? 'Report an app' : 'Feedback', `
 <div class="narrow" style="max-width:720px">
-  <span class="sh-label">${abuse ? 'Report an app' : 'Feedback'}</span>
-  <h1 class="h-msg" style="margin-top:12px">${abuse ? 'Tell us what\'s wrong with this app.' : 'Tell us what Shed should do next.'}</h1>
+  <h1 class="h-msg" style="margin-top:12px">${abuse ? 'Report an app.' : 'What should we fix or build?'}</h1>
   <p class="lead">${abuse
-    ? `Apps on Shed are made by the people who publish them, not by Shed. If one is phishing, spreading malware, spamming or breaking the law, tell us and we'll look at it and take it down if it breaks the rules.${page ? ` You're reporting <b class="sh-mono">${esc(page)}</b>.` : ' Include the app\'s address.'}${abuseEmail ? ` You can also email <a href="mailto:${esc(abuseEmail)}">${esc(abuseEmail)}</a>.` : ''}`
-    : `Ask for a feature, report something that broke, or just say what you think. Every message is read by the people building Shed${user ? ', and we reply to your email when there\'s news' : ''}.`}</p>
+    ? `Phishing, malware, spam or anything illegal. We review every report.${page ? ` You're reporting <b class="sh-mono">${esc(page)}</b>.` : ' Include the app\'s address.'}${abuseEmail ? ` Or email <a href="mailto:${esc(abuseEmail)}">${esc(abuseEmail)}</a>.` : ''}`
+    : 'We read every message.'}</p>
   <form method="post" action="/feedback" class="stack" style="margin-top:30px">
     ${error ? `<p class="form-error" id="fb-error" role="alert">${esc(error)}</p>` : ''}
-    <fieldset class="kinds"><legend>What is it?</legend>
+    <fieldset class="kinds"><legend class="skip">Kind</legend>
       ${Object.entries(FEEDBACK_KINDS).map(([k, [t, d]]) => `<label><input type="radio" name="kind" value="${k}"${k === kind ? ' checked' : ''}><span><b>${esc(t)}</b>${esc(d)}</span></label>`).join('')}
     </fieldset>
-    <label>Your message<textarea name="message" maxlength="4000" required placeholder="${abuse ? 'What does the app do that it shouldn\'t? Where did you find the link?' : 'What would you like Shed to do? What were you trying to get done?'}"${error ? ' aria-invalid="true" aria-describedby="fb-error"' : ''}>${esc(message)}</textarea></label>
-    ${user ? `<p class="sh-mute" style="font-size:14px;margin:0">Sending as <b class="sh-mono">${esc(user.email)}</b>.</p>`
-      : `<label>Your email, if you'd like a reply<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email"></label>`}
+    <label>Message<textarea name="message" maxlength="4000" required placeholder="${abuse ? 'What does it do?' : 'Tell us.'}"${error ? ' aria-invalid="true" aria-describedby="fb-error"' : ''}>${esc(message)}</textarea></label>
+    ${user ? ``
+      : `<label>Email, for a reply<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email"></label>`}
     <input type="hidden" name="page" value="${esc(page)}">
     <label class="hp" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
-    <div class="row"><button>${abuse ? 'Send report' : 'Send feedback'}</button>${contact ? `<span class="sh-mute" style="font-size:14px">Rather talk? <a href="${esc(contact)}">Reach out</a>.</span>` : ''}</div>
+    <div class="row"><button>Send</button>${contact ? `<span class="sh-mute" style="font-size:14px"><a href="${esc(contact)}">Or talk to us</a></span>` : ''}</div>
   </form>
 </div>`, user);
 }
@@ -830,9 +816,8 @@ export function feedbackPage(user, { kind = 'idea', message = '', email = '', pa
 export function feedbackSent(user, kind) {
   return layout('Thanks', `
 <div class="narrow">
-  <span class="sh-label">Feedback sent</span>
-  <h1 class="h-msg" style="margin-top:12px">Thank you. We've got it.</h1>
-  <p class="lead">${kind === 'abuse' ? 'Thanks for telling us. Someone who runs Shed looks at every report.' : kind === 'problem' ? 'We look at every problem report. If we need more detail, we\'ll ask.' : kind === 'idea' ? 'Feature requests decide what we build next. Yours is on the list.' : 'We read every message.'}</p>
+  <h1 class="h-msg" style="margin-top:12px">Thank you.</h1>
+  <p class="lead">${kind === 'abuse' ? 'We\'ll look at it.' : 'We read every message.'}</p>
   <div class="row" style="margin-top:28px"><a class="sh-btn" href="/">${user ? 'Back to your apps' : 'Back to Shed'}</a><a class="sh-btn is-quiet" href="/feedback">Send more</a></div>
 </div>`, user);
 }

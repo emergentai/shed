@@ -10,6 +10,8 @@
 
 // files_mb: what people upload in one app (shed.files), all files together.
 export const FREE_DEFAULTS = Object.freeze({ apps: 3, deploy_mb: 5, records: 10000, data_mb: 10, versions: 5, files_mb: 100 });
+// Solo: one person's own apps, paid. Plain names (no suffix) and room to grow.
+export const SOLO_DEFAULTS = Object.freeze({ apps: 20, deploy_mb: 25, records: 50000, data_mb: 100, versions: 10, files_mb: 1024 });
 // members: people per team. Teams are created by a server admin (SHED_ADMIN_EMAILS), not self-serve.
 export const TEAM_DEFAULTS = Object.freeze({ apps: 20, deploy_mb: 25, records: 50000, data_mb: 100, versions: 10, members: 10, files_mb: 1024 });
 
@@ -29,6 +31,7 @@ function parsePlan(spec, defaults, envName) {
 }
 export const parseFreePlan = (spec) => parsePlan(spec, FREE_DEFAULTS, 'SHED_FREE_PLAN');
 export const parseTeamPlan = (spec) => parsePlan(spec, TEAM_DEFAULTS, 'SHED_TEAM_PLAN');
+export const parseSoloPlan = (spec) => parsePlan(spec, SOLO_DEFAULTS, 'SHED_SOLO_PLAN');
 
 // What the pricing page shows. Names and the team price come from the server's settings
 // (SHED_FREE_NAME, SHED_TEAM_NAME, SHED_TEAM_PRICE), so nothing here is Shed Cloud's own.
@@ -37,14 +40,19 @@ export const planNames = (cfg) => cfg?.planNames || { free: 'Free plan', team: '
 
 export function plans(cfg) {
   const names = planNames(cfg);
-  // "$25 a month per team, flat" shows as "$25" over "a month per team, flat".
-  const [price, ...per] = (cfg.teamPrice || 'Ask').split(' ');
-  return [
-    { id: 'free', name: names.free, price: '$0', per: 'forever', for: 'You, and the people you share with',
-      cta: 'Start free',
-      lines: (f) => [`${f.apps} apps`, 'Unlimited viewers and editors', 'Sign-in, sharing, a database per app and live updates', `${f.deploy_mb} MB per deploy · ${f.data_mb} MB data per app`, `${f.files_mb ?? 100} MB of uploads per app`, 'Apps that share data', `Last ${f.versions} versions, one-click rollback`, 'Deploy from any agent: CLI or MCP'] },
-    { id: 'team', name: names.team, price, per: per.join(' ') || 'set up with you', for: 'A group that shares its tools',
-      cta: 'Reach out', contact: true,
-      lines: (f, t, host) => [`${t.apps} apps per team, on top of your own`, `A team address: your-team.${host}`, 'Everyone on the team can open its apps', 'Sign in with Google', `Up to ${t.members} members · unlimited viewers`, `${t.deploy_mb} MB per deploy · ${t.data_mb} MB data per app`, `${t.files_mb >= 1024 ? t.files_mb / 1024 + ' GB' : t.files_mb + ' MB'} of uploads per app`, `Last ${t.versions} versions, one-click rollback`] },
+  const split = (p, fallback) => { const [price, ...per] = (p || fallback).split(' '); return { price, per: per.join(' ') || '' }; };
+  const gb = (mb) => mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`;
+  const out = [
+    { id: 'free', name: names.free, price: '$0', per: 'forever', for: 'To try it', cta: 'Start free', href: '/start',
+      lines: (f) => [`${f.apps} apps`, 'Sign-in, a database, sharing', `${f.data_mb} MB data per app`, 'Unlimited viewers'] },
   ];
+  if (cfg.soloBilling || cfg.soloPrice) {
+    const s = split(cfg.soloPrice, 'Ask');
+    out.push({ id: 'solo', name: names.solo, ...s, for: 'For your own apps', cta: 'Go Solo', href: cfg.soloBilling ? '/upgrade?plan=solo' : cfg.contact || '/feedback',
+      lines: () => { const p = cfg.soloPlan; return [`${p.apps} apps, your own names`, `${p.data_mb} MB data, ${gb(p.files_mb)} files per app`, `Last ${p.versions} versions`, 'Unlimited viewers']; } });
+  }
+  const t = split(cfg.teamPrice, 'Ask');
+  out.push({ id: 'team', name: names.team, ...t, per: t.per || 'set up with you', for: 'For a group', cta: cfg.billing ? 'Start a team' : 'Reach out', href: cfg.billing ? '/upgrade' : cfg.contact || '/feedback',
+    lines: (f, tp, host) => [`${tp.apps} shared apps`, `Up to ${tp.members} members`, `A team address: you.${host}`, 'Everyone can open and edit'] });
+  return out;
 }

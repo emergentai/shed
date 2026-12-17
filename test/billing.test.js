@@ -25,8 +25,9 @@ async function stripeFetch(url, init) {
   const ok = (j) => new Response(JSON.stringify(j), { headers: { 'content-type': 'application/json' } });
   if (u.pathname === '/v1/checkout/sessions' && init.method === 'POST') {
     const id = 'cs_' + calls.length;
-    sessions.set(id, { id, mode: 'subscription', status: 'complete', payment_status: 'paid', customer: 'cus_1', subscription: 'sub_1',
-      metadata: { team_slug: body['metadata[team_slug]'], team_name: body['metadata[team_name]'], email: body['metadata[email]'] } });
+    const solo = body['metadata[kind]'] === 'solo';
+    sessions.set(id, { id, mode: 'subscription', status: 'complete', payment_status: 'paid', customer: solo ? 'cus_solo' : 'cus_1', subscription: solo ? 'sub_solo' : 'sub_1',
+      metadata: solo ? { kind: 'solo', email: body['metadata[email]'] } : { kind: 'team', team_slug: body['metadata[team_slug]'], team_name: body['metadata[team_name]'], email: body['metadata[email]'] } });
     return ok({ id, url: 'https://checkout.stripe.com/c/pay/' + id });
   }
   if (u.pathname.startsWith('/v1/checkout/sessions/')) return ok(sessions.get(u.pathname.split('/').pop()));
@@ -40,7 +41,7 @@ before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-billing-'));
   shed = createShed({ port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {}, site: true,
     freePlan: parseFreePlan('on'), teamName: 'Cloud Team', teamPrice: '$25 a month per team, flat',
-    stripe: { secretKey: 'sk_test_x', priceId: 'price_team', webhookSecret: WHSEC, portalConfig: 'bpc_shed', fetch: stripeFetch } });
+    stripe: { secretKey: 'sk_test_x', priceId: 'price_team', soloPriceId: 'price_solo', webhookSecret: WHSEC, portalConfig: 'bpc_shed', fetch: stripeFetch }, soloPrice: '$9 a month' });
   await shed.listen(port, '127.0.0.1');
   lead = await cliToken('lead@acme.com');
   ann = await cliToken('ann@acme.com');
@@ -87,10 +88,10 @@ test('Stripe signatures: right secret and fresh, or refused', () => {
 test('pricing sends people to /upgrade, which needs a sign-in', async () => {
   const pricing = await req('GET', '/pricing');
   assert.match(pricing.text, /href="\/upgrade"[^>]*>Start a team/);
-  assert.match(pricing.text, /by card/);
+  assert.match(pricing.text, /href="\/upgrade\?plan=solo"[^>]*>Go Solo/);
   const up = await req('GET', '/upgrade');
   assert.equal(up.status, 302);
-  assert.match(up.headers.location, /\/login\?next=\/upgrade/);
+  assert.match(up.headers.location, /\/login\?next=(\/|%2F)upgrade/);
 });
 
 test('checkout: a Stripe page for the price, with the team in its metadata; a taken address is refused first', async () => {
@@ -144,4 +145,27 @@ test('billing portal for team admins only; a cancelled plan switches nothing off
   assert.equal(shed.store.billing('acme').status, 'canceled');
   assert.ok(shed.store.team('acme'), 'the team and its apps stay');
   assert.equal((await req('GET', '/api/teams/acme', { headers: auth(lead) })).json().billing, 'canceled');
+});
+
+test('Solo: checkout at the Solo price, the webhook lifts the person\'s limits, the portal manages it, and cancelling goes back to Free', async () => {
+  const r = await req('POST', '/api/billing/checkout', { headers: auth(ann), body: { plan: 'solo' } });
+  assert.equal(r.status, 200, r.text);
+  const c = calls.filter((x) => x.path === '/v1/checkout/sessions').at(-1);
+  assert.equal(c.body['line_items[0][price]'], 'price_solo');
+  assert.equal(c.body['metadata[kind]'], 'solo');
+  const before = (await req('GET', '/api/me', { headers: auth(ann) })).json().plan;
+  assert.equal(before.name, 'free');
+  const session = [...sessions.values()].find((x) => x.metadata.kind === 'solo');
+  await webhook({ type: 'checkout.session.completed', data: { object: session } });
+  const after = (await req('GET', '/api/me', { headers: auth(ann) })).json().plan;
+  assert.equal(after.name, 'solo');
+  assert.equal(after.limits.apps, 20);
+  assert.equal((await req('POST', '/api/billing/checkout', { headers: auth(ann), body: { plan: 'solo' } })).status, 409, 'already Solo');
+  const portal = await req('POST', '/api/billing/portal', { headers: auth(ann), body: {} });
+  assert.equal(portal.status, 200, portal.text);
+  assert.equal(calls.at(-1).body.customer, 'cus_solo');
+  assert.equal((await req('POST', '/api/billing/portal', { headers: auth(lead), body: {} })).status, 404, 'no plan of their own');
+  await webhook({ type: 'customer.subscription.deleted', data: { object: { id: 'sub_solo', status: 'canceled' } } });
+  assert.equal((await req('GET', '/api/me', { headers: auth(ann) })).json().plan.name, 'free');
+  assert.ok(shed.store.team('acme'), 'teams are untouched');
 });

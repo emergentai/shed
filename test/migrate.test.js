@@ -207,7 +207,7 @@ test('deleting an app deletes its uploads', async () => {
 test('/migrate opens ChatGPT or Claude with the move written out, for this server', async () => {
   const r = await req('GET', base, '/migrate');
   assert.equal(r.status, 200);
-  assert.match(r.text, /Bring your app over from ChatGPT or Claude/);
+  assert.match(r.text, /Move your app to Shed/);
   const cfg = { proto: 'http:', baseHost: base, uploads: true };
   for (const p of [chatgptPrompt(cfg), claudePrompt(cfg)]) {
     assert.match(p, new RegExp(`http://${base}/connect`));
