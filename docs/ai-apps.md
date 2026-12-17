@@ -85,6 +85,10 @@ Anything that runs in a web page: an HTML page, or a React component like a Clau
 - **No secret keys and no AI inside the page.** A page can't call paid services that need a key, and artifacts that call Claude from inside the page won't do that on Shed.
 - **Claude's built-in components.** Artifacts that import from `@/components/ui` (shadcn/ui) need those parts rewritten as plain elements first. Claude does this when you ask it to put the artifact on Shed.
 
+## Move an app from ChatGPT Sites or a Claude artifact
+
+Open **Move to Shed** (`/migrate`) and click **Move it with ChatGPT** or **Move it with Claude**. A new chat opens with the steps written out: it asks which app, publishes it on Shed, brings over the data you paste, and shares it with the same people. For the best result, click **Copy the prompt** instead and paste it into the chat where you built the app, so the chat already has the code. Connect Shed to that chat app first.
+
 ## What the connection can do
 
 When you click **Allow**, the chat app can, as you: publish and update your apps, share them and change who can open them, restore earlier versions, delete an app you ask it to delete, read your apps' data to answer questions, and add, change or remove entries when you ask. It follows each app's rules: it can't add to an anonymous survey, and it can't change entries you couldn't change yourself. It can't see your email, your password, or apps nobody shared with you.
