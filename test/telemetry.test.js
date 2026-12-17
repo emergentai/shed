@@ -179,3 +179,41 @@ test('a server that had people before telemetry gets their sign-ups and deploys 
     store.db.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('/admin/people: each person\'s usage, for admins only', async () => {
+  const pamId = shed.store.db.prepare("SELECT id FROM users WHERE email = 'pam@startup.test'").get().id;
+  const pam = await webCookie('pam@startup.test');
+  const ops = await webCookie('ops@shed.test');
+  assert.equal((await req('GET', base, `/admin/people/${pamId}`, { headers: { cookie: pam } })).status, 404);
+  assert.equal((await req('GET', base, '/api/admin/people', { headers: { cookie: pam, 'x-shed-csrf': '1' } })).status, 404);
+  // The list: Pam made an app, shared it, and Lee opened it.
+  const list = (await req('GET', base, '/api/admin/people', { headers: { cookie: ops, 'x-shed-csrf': '1' } })).json();
+  const p = list.people.find((x) => x.email === 'pam@startup.test');
+  assert.equal(p.stage, 'reached');
+  assert.equal(p.apps, 1);
+  assert.equal(p.publishes, 1);
+  assert.equal(p.reach_people, 1);
+  assert.equal(p.limits, 1);
+  assert.equal(p.activity.length, 14);
+  const lee = list.people.find((x) => x.email === 'lee@startup.test');
+  assert.equal(lee.stage, 'visitor');
+  assert.equal(lee.opened, 1);
+  assert.equal(list.people.find((x) => x.email === 'ops@shed.test').admin, true);
+  // One person in full, by id or email.
+  const one = (await req('GET', base, '/api/admin/people/pam%40startup.test', { headers: { cookie: ops, 'x-shed-csrf': '1' } })).json();
+  assert.equal(one.id, pamId);
+  assert.deepEqual(one.own_apps.map((a) => a.slug), ['board']);
+  assert.deepEqual(one.audience.map((a) => a.email), ['lee@startup.test']);
+  assert.ok(one.timeline.some((e) => e.kind === 'share'));
+  assert.equal(one.daily.length, 30);
+  const page = await req('GET', base, `/admin/people/${pamId}`, { headers: { cookie: ops } });
+  assert.equal(page.status, 200);
+  assert.match(page.text, /pam@startup\.test/);
+  assert.match(page.text, /lee@startup\.test/);
+  assert.match(page.text, /Hit the apps limit/);
+  assert.equal((await req('GET', base, '/admin/people/nobody', { headers: { cookie: ops } })).status, 404);
+  // The admin page lists everyone in the People tab.
+  const admin = await req('GET', base, '/admin', { headers: { cookie: ops } });
+  assert.match(admin.text, new RegExp(`href="/admin/people/${pamId}"`));
+  assert.match(admin.text, /id="people-tbl"/);
+});

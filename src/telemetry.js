@@ -33,7 +33,7 @@ export function routeOf(host, baseHost, method, pathname, appsHost = baseHost) {
     if (p.startsWith('/api/admin')) return 'api_admin';
     if (p.startsWith('/api/')) return 'api_other';
     if (p.startsWith('/docs')) return 'docs';
-    if (p === '/admin') return 'admin';
+    if (p === '/admin' || p.startsWith('/admin/')) return 'admin';
     if (p.startsWith('/apps/')) return 'app_settings';
     if (['/start', '/start.md', '/skill.md', '/pricing'].includes(p)) return 'start';
     return 'platform_other';
@@ -241,8 +241,9 @@ export function createTelemetry({ db, cfg }) {
       recent_signups: q(`SELECT e.at, u.email, json_extract(e.meta, '$.via') AS via,
         (SELECT COUNT(*) FROM apps a WHERE a.owner_id = u.id) AS apps FROM events e JOIN users u ON u.id = e.user_id
         WHERE e.kind = 'signup' ORDER BY e.at DESC LIMIT 15`),
-      recent_errors: q(`SELECT at, app_slug AS app, json_extract(meta, '$.route') AS route, json_extract(meta, '$.status') AS status,
-        json_extract(meta, '$.message') AS message FROM events WHERE kind = 'error' ORDER BY at DESC LIMIT 15`),
+      recent_errors: q(`SELECT e.at, e.app_slug AS app, json_extract(e.meta, '$.route') AS route, json_extract(e.meta, '$.status') AS status,
+        json_extract(e.meta, '$.message') AS message, e.user_id, u.email FROM events e LEFT JOIN users u ON u.id = e.user_id
+        WHERE e.kind = 'error' ORDER BY e.at DESC LIMIT 30`),
       disk: disk && { used_ratio: Math.round(disk.ratio * 1000) / 1000, free_mb: Math.round(disk.freeBytes / 1048576) },
       uptime_seconds: Math.round((t - started) / 1000),
     };

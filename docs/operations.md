@@ -15,7 +15,14 @@ Shed watches itself and keeps everything on your own server.
 
 ## The admin page
 
-Sign-ups, active people, deploys, shares and errors for the last 14 days. It also shows how many new people deployed and shared an app, which apps are opened most, who hit a plan limit, and the feedback inbox. The same numbers are JSON at `/api/admin/usage?days=30`.
+Tabs, so each question fits on one screen:
+
+- **Overview:** people, activity, publishes, shares, opens by others and errors, each with a 14-day trend; how far new people get (signed up, published, shared, someone else opened it); who has been around lately; and a live feed of what people do.
+- **People:** everyone who has signed in, with how far they've got, when they were last seen, a square for each of the last 14 days they did something, their apps, publishes, shares, reach (who opened their apps), entries, and any limits or errors they hit. Search by email or app, filter by stage, sort by any column. Click a person for their page.
+- **A person** (`/admin/people/<id or email>`): their activity by day for 30 days, their apps with visitors and entries, who opened them, the apps shared with them, the AI apps they connected, how they sign in, their feedback, and everything they did, latest first.
+- **Apps, Feedback, Errors and Teams:** every app with its owner, sharing and visitors; the feedback inbox; recent server errors with who hit them; and the teams on the server.
+
+**Hide admins** leaves out the people in `SHED_ADMIN_EMAILS`, so you see your users and not yourself. The pages show counts and names, never what people put in their apps. The same numbers are JSON at `/api/admin/usage?days=30`, `/api/admin/people` and `/api/admin/people/<id or email>`.
 
 ## Alerts
 

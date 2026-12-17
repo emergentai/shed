@@ -19,7 +19,8 @@ import * as pages from './pages.js';
 import { docsPage, docsMarkdown, llmsTxt, DOCS_HOST, render as renderMarkdown } from './docs.js';
 import { startMarkdown, skillMarkdown } from './start.js';
 import { createTelemetry, routeOf } from './telemetry.js';
-import { adminPage } from './admin.js';
+import { adminPage, personPage } from './admin.js';
+import { createInsights } from './insights.js';
 import { HttpError } from './errors.js';
 import { createOAuth } from './oauth.js';
 import { createRemoteMcp } from './remote.js';
@@ -202,6 +203,7 @@ export function createShed(opts = {}) {
   const google = () => (googleSignIn ??= createGoogleSignIn({ ...cfg.google, baseUrl: `${base.protocol}//${base.host}`, dataDir: cfg.dataDir, secure: cfg.secure, quiet: !!opts.log }));
   if (cfg.google) google().catch((e) => cfg.log(`Google sign-in is off: ${e.message}`));
   const tel = createTelemetry({ db: store.db, cfg });
+  const insights = createInsights({ db: store.db, now: cfg.now || Date.now, isAdmin: (email) => !!cfg.admins?.(email) });
   tel.checkDisk();
   const subscribers = new Map(); // slug -> Map<res, anonymous?>
   const hits = new Map(); // rate-limit key -> [timestamps]
@@ -761,7 +763,16 @@ export function createShed(opts = {}) {
     if (p === '/admin' && req.method === 'GET') {
       if (!webUser) return redirect(res, '/login?next=/admin');
       if (!cfg.admins?.(webUser.email)) return html(res, 404, pages.message('Not found.'));
-      return html(res, 200, adminPage(tel.usage({ days: 14 }), webUser, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() }));
+      return html(res, 200, adminPage(tel.usage({ days: 14 }), webUser, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() },
+        { people: insights.people(), apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s) }));
+    }
+    const adminPerson = p.match(/^\/admin\/people\/([^/]+)$/);
+    if (adminPerson && req.method === 'GET') {
+      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(p));
+      if (!cfg.admins?.(webUser.email)) return html(res, 404, pages.message('Not found.'));
+      const person = insights.person(decodeURIComponent(adminPerson[1]));
+      if (!person) return html(res, 404, pages.message('Nobody by that name.', '/admin#people', { linkText: 'All people' }));
+      return html(res, 200, personPage(person, webUser, { appUrl: (s) => appUrl(s) }));
     }
     // Feedback: anyone may send it, signed in or not. A plain form, so it works without JavaScript.
     // /abuse: the address to give anyone who needs to report an app (a stable link for abuse desks and lists).
@@ -885,6 +896,17 @@ export function createShed(opts = {}) {
     if (p === '/api/admin/usage' && m === 'GET') {
       if (!cfg.admins?.(user.email)) throw new HttpError(404, 'Not found.');
       return json(res, 200, tel.usage({ days: Number(url.searchParams.get('days')) || 14 }));
+    }
+    if (p === '/api/admin/people' && m === 'GET') {
+      if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
+      return json(res, 200, insights.people({ days: Math.min(90, Number(url.searchParams.get('days')) || 14) }));
+    }
+    const apiPerson = p.match(/^\/api\/admin\/people\/([^/]+)$/);
+    if (apiPerson && m === 'GET') {
+      if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
+      const person = insights.person(decodeURIComponent(apiPerson[1]));
+      if (!person) throw new HttpError(404, 'Nobody by that name.');
+      return json(res, 200, person);
     }
     if (p === '/api/feedback' && m === 'POST') {
       const body = await readJson(req, 24 * 1024);

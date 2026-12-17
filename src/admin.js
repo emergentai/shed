@@ -1,86 +1,377 @@
-// /admin: how Shed is being used and what's going wrong, for the people in SHED_ADMIN_EMAILS.
-// Server-rendered from telemetry.usage(); the same numbers are at /api/admin/usage as JSON.
+// /admin: how Shed is being used, person by person, for the people in SHED_ADMIN_EMAILS.
+// One screen per question, in tabs: Overview (what's happening), People (who's doing what),
+// Apps, Feedback, Errors and Teams. /admin/people/<id> is one person in full.
+// Server-rendered from telemetry.usage() and insights.js; the same numbers are JSON at
+// /api/admin/usage, /api/admin/people and /api/admin/people/<id>.
 import { esc, layout, FEEDBACK_KINDS } from './pages.js';
+import { STAGES, describe, groupOf } from './insights.js';
 
 const CSS = `
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); margin-top: 28px }
-.kpis > div { padding: 18px 16px 20px; border-left: 1px solid var(--hair) } .kpis > div:first-child { border-left: 0; padding-left: 0 }
-.kpis .n { font: 800 40px/1 var(--sans); font-stretch: 115%; margin: 10px 0 6px; font-variant-numeric: tabular-nums }
-.kpis .s { font: 400 13px/1.4 var(--mono); color: var(--mute) }
-.kpis .bad { color: var(--stop) }
-@media (max-width: 760px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) } .kpis > div:nth-child(3) { border-left: 0; padding-left: 0 } }
-.adm h2 { margin: 56px 0 14px }
-.funnel { display: grid; gap: 10px; max-width: 760px }
-.funnel .row { display: grid; grid-template-columns: 220px minmax(0, 1fr) 90px; gap: 14px; align-items: center }
-.funnel .bar { height: 22px; background: var(--paper-2) } .funnel .bar i { display: block; height: 100%; background: var(--ink) }
-.funnel .pct { font: 500 14px/1 var(--mono); text-align: right; font-variant-numeric: tabular-nums }
-@media (max-width: 600px) { .funnel .row { grid-template-columns: 1fr 70px } .funnel .bar { grid-column: 1 / -1; grid-row: 2 } }
-.adm table.sh-ledger td, .adm table.sh-ledger th { font-variant-numeric: tabular-nums }
-.adm td.num, .adm th.num { text-align: right }
-.spark { display: flex; align-items: flex-end; gap: 2px; height: 28px } .spark i { flex: 1; background: var(--ink); min-height: 1px }
-.adm .err td { font-size: 14px } .adm .err .msg { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere }
-.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px } @media (max-width: 860px) { .two { grid-template-columns: 1fr; gap: 0 } }
-.scroll { overflow-x: auto }
+main.page:has(.adm) { padding-top: 0 }
+.adm { --row: 1px solid var(--hair); font-size: 14.5px; padding-bottom: 32px }
+.adm a { text-underline-offset: 2px }
+.adm .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap }
+.adm .mono { font-family: var(--mono); font-size: 13px }
+.adm .mute { color: var(--mute) }
+.adm .bad { color: var(--stop) }
+.adm h2 { font: 700 13px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; margin: 0 0 12px; display: flex; justify-content: space-between; gap: 12px; align-items: baseline }
+.adm h2 a, .adm h2 small { font: 400 12.5px/1 var(--mono); text-transform: none; letter-spacing: 0; color: var(--mute) }
+
+/* Header: title, tabs and the team toggle stay in view. */
+.adm-head { position: sticky; top: 0; z-index: 5; background: var(--paper); display: flex; align-items: center; gap: 8px 28px; flex-wrap: wrap; padding: 14px 0 0; border-bottom: 2px solid var(--ink); margin-bottom: 22px }
+.adm-head h1 { font: 800 22px/1 var(--sans); font-stretch: 112%; margin: 0 0 12px }
+.adm-tabs { display: flex; gap: 2px; flex-wrap: wrap; align-self: flex-end }
+.adm-tabs a { display: inline-flex; gap: 7px; align-items: baseline; padding: 9px 12px 10px; text-decoration: none; color: var(--ink-2); font-weight: 600; border-bottom: 3px solid transparent; margin-bottom: -2px }
+.adm-tabs a:hover { color: var(--ink); background: var(--paper-2) }
+.adm-tabs a[aria-current] { color: var(--ink); border-bottom-color: var(--signal) }
+.adm-tabs b { font: 500 12px/1 var(--mono); color: var(--mute) } .adm-tabs b.hot { color: var(--paper); background: var(--stop); padding: 2px 5px }
+.adm-tools { margin-left: auto; display: flex; gap: 16px; align-items: center; padding-bottom: 12px; font: 400 12.5px/1.2 var(--mono); color: var(--mute) }
+.adm-tools label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; color: var(--ink-2) }
+.adm-tools input { width: auto; accent-color: var(--ink) }
+.js .tab:not(.is-on) { display: none }
+.hide-admins .is-admin { display: none !important }
+
+/* KPI strip with a 14-day trend under each number. */
+.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 2px solid var(--ink); border-bottom: 1px solid var(--ink); margin-bottom: 26px }
+.kpis > div { padding: 12px 14px 12px; border-left: var(--row); display: grid; gap: 4px; align-content: start }
+.kpis > div:first-child { border-left: 0; padding-left: 0 }
+.kpis .n { font: 800 32px/1 var(--sans); font-stretch: 112%; font-variant-numeric: tabular-nums; display: flex; align-items: end; justify-content: space-between; gap: 10px }
+.kpis .s { font: 400 12px/1.35 var(--mono); color: var(--mute) }
+.kpis .spark { width: 84px; height: 24px; flex: none }
+@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) } .kpis > div:nth-child(4) { border-left: 0; padding-left: 0 } .kpis > div:nth-child(n+4) { border-top: var(--row) } }
+@media (max-width: 620px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) } .kpis > div { border-left: 0 !important; padding-left: 0 } }
+.spark { display: flex; align-items: flex-end; gap: 1.5px } .spark i { flex: 1; background: var(--ink); min-height: 1px; opacity: .85 } .spark i.z { background: var(--hair) }
+.spark.is-bad i:not(.z) { background: var(--stop) }
+
+/* Overview: three columns that fit one screen. */
+.ov { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1.25fr); gap: 32px; align-items: start }
+@media (max-width: 1180px) { .ov { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) } .ov > :last-child { grid-column: 1 / -1 } }
+@media (max-width: 760px) { .ov { grid-template-columns: 1fr } }
+.funnel { display: grid; gap: 9px; margin-bottom: 10px }
+.funnel .row { display: grid; grid-template-columns: minmax(0, 1fr) 78px; gap: 4px 10px; align-items: center; font-size: 13.5px }
+.funnel .bar { grid-column: 1 / -1; height: 8px; background: var(--paper-2) } .funnel .bar i { display: block; height: 100%; background: var(--ink) }
+.funnel .pct { font: 500 12.5px/1 var(--mono); text-align: right }
+.note { font: 400 12.5px/1.45 var(--mono); color: var(--mute); margin: 0 0 26px }
+.mini { width: 100%; border-collapse: collapse; border-top: 1px solid var(--ink); table-layout: fixed }
+.mini .w-strip { width: 168px } .mini .w-n { width: 64px } .mini .w-seen { width: 56px }
+.mini td, .mini th { padding: 7px 10px 7px 0; border-bottom: var(--row); vertical-align: middle; font-size: 13.5px }
+.mini th { font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--mute); text-align: left; padding: 8px 10px 7px 0 }
+.mini td:last-child, .mini th:last-child { padding-right: 0 }
+.mini .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.feed { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); max-height: min(560px, calc(100vh - 300px)); overflow-y: auto }
+.feed li { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: var(--row); font-size: 13.5px; line-height: 1.35 }
+.feed time { font: 400 12px/1.5 var(--mono); color: var(--mute) }
+.feed .cut { font: 400 12.5px/1.4 var(--mono); color: var(--mute); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.feed .g-trouble { color: var(--stop) }
+.adm details { margin-top: 30px; border-top: 1px solid var(--ink) }
+.adm summary { cursor: pointer; padding: 10px 0; font: 700 13px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em }
+
+/* 14 days of activity, one square a day. */
+.strip { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 9px; gap: 2px; vertical-align: middle }
+.strip i { height: 14px; background: var(--ink) } .strip i.l0 { background: transparent; box-shadow: inset 0 0 0 1px var(--hair) }
+.strip i.l1 { opacity: .22 } .strip i.l2 { opacity: .45 } .strip i.l3 { opacity: .7 } .strip i.l4 { opacity: 1 }
+
+.stage { display: inline-block; font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 4px 6px 3px; white-space: nowrap; box-shadow: inset 0 0 0 1.25px currentColor }
+.stage.s-reached { background: var(--go); color: var(--paper); box-shadow: none }
+.stage.s-shared { background: var(--signal); color: #15140f; box-shadow: none }
+.stage.s-published { background: var(--ink); color: var(--paper); box-shadow: none }
+.stage.s-visitor { color: var(--ink-2) } .stage.s-signed_up { color: var(--mute) }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; box-shadow: inset 0 0 0 1.25px var(--mute) }
+.dot.s-reached { background: var(--go); box-shadow: none } .dot.s-shared { background: var(--signal); box-shadow: none } .dot.s-published { background: var(--ink); box-shadow: none } .dot.s-visitor { box-shadow: inset 0 0 0 1.25px var(--ink-2) }
+.tag { display: inline-block; font: 500 11px/1 var(--mono); padding: 3px 5px; margin: 0 3px 0 0; background: var(--paper-2); color: var(--ink-2); white-space: nowrap }
+.tag.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--go); margin-right: 5px; vertical-align: 1px }
+
+/* Big tables: sticky header, sortable, rows open the person. */
+.bar-tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px }
+.bar-tools input[type=search] { width: 280px; padding: 8px 10px; font-size: 14px }
+.chips { display: flex; flex-wrap: wrap; gap: 4px }
+.chips button { padding: 6px 9px; font: 500 12.5px/1 var(--mono); background: transparent; color: var(--ink-2); border: 1px solid var(--hair) }
+.chips button[aria-pressed=true] { background: var(--ink); color: var(--paper); border-color: var(--ink) }
+.chips button b { font-weight: 500; opacity: .65; margin-left: 4px }
+.count { font: 400 12.5px/1 var(--mono); color: var(--mute); margin-left: auto }
+.tbl-wrap { overflow: auto; max-height: calc(100vh - 210px); border-top: 2px solid var(--ink); border-bottom: 1px solid var(--ink) }
+.tbl { width: 100%; border-collapse: separate; border-spacing: 0 }
+.tbl th { position: sticky; top: 0; z-index: 1; background: var(--paper); font: 500 11px/1.1 var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--mute); text-align: left; padding: 10px 12px 8px 0; border-bottom: 1px solid var(--ink); white-space: nowrap; vertical-align: bottom }
+.tbl th[data-sort] { cursor: pointer; user-select: none } .tbl th[data-sort]:hover { color: var(--ink) }
+.tbl th[aria-sort=ascending]::after { content: " ↑" } .tbl th[aria-sort=descending]::after { content: " ↓" }
+.tbl td { padding: 9px 12px 9px 0; border-bottom: var(--row); vertical-align: middle; font-size: 14px }
+.tbl tr[data-href] { cursor: pointer } .tbl tbody tr:hover td { background: var(--paper-2) }
+.tbl .sub { display: block; font: 400 12px/1.5 var(--mono); color: var(--mute); white-space: nowrap }
+.tbl .email { font-weight: 600; color: var(--ink); text-decoration: none } .tbl .email:hover { text-decoration: underline }
+.tbl .zero { color: var(--mute) }
+.tbl td.msg { font: 400 12.5px/1.45 var(--mono); overflow-wrap: anywhere; min-width: 280px }
+
+.two { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 32px; align-items: start } @media (max-width: 900px) { .two { grid-template-columns: 1fr } }
 .fb { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--ink) }
-.fb li { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--hair) }
-.fb li.is-done { opacity: .55 }
-.fb .msg { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; max-width: 80ch }
-.fb .meta { font: 400 13px/1.5 var(--mono); color: var(--mute); overflow-wrap: anywhere }
+.fb li { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 16px; padding: 11px 0; border-bottom: var(--row) }
+.fb li.is-done { opacity: .5 }
+.fb .msg { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; max-width: 90ch }
+.fb .meta { font: 400 12.5px/1.5 var(--mono); color: var(--mute); overflow-wrap: anywhere }
 @media (max-width: 700px) { .fb li { grid-template-columns: 1fr } }
+.stack-sm { display: grid; gap: 10px; max-width: 520px }
+.stack-sm label { display: grid; gap: 5px; font-size: 13.5px } .stack-sm input { padding: 8px 10px; font-size: 14.5px }
+
+/* One person. */
+.p-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 18px 0 14px; border-bottom: 2px solid var(--ink); margin-bottom: 18px }
+.p-head h1 { font: 800 26px/1.1 var(--sans); font-stretch: 110%; margin: 0; overflow-wrap: anywhere }
+.p-head > * { margin: 0 }
+.p-head .back { flex-basis: 100%; font: 400 12.5px/1 var(--mono) }
+.p-head .facts { flex-basis: 100%; font: 400 12.5px/1.5 var(--mono); color: var(--mute) }
+.p-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 32px; align-items: start }
+@media (max-width: 980px) { .p-grid { grid-template-columns: 1fr } }
+.p-grid section { margin-bottom: 26px }
+.p-side { position: sticky; top: 12px }
+.p-side .feed { max-height: calc(100vh - 330px) }
+.chart { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 3px; height: 110px; align-items: end; border-bottom: 1px solid var(--ink) }
+.chart > div { display: flex; flex-direction: column-reverse; height: 100%; justify-content: flex-start; min-width: 0 }
+.chart > div:hover { background: var(--paper-2) }
+.chart i { display: block; width: 100% }
+.c-build { background: var(--ink) } .c-share { background: var(--signal) } .c-use { background: var(--go) } .c-other { background: var(--mute); opacity: .55 } .c-trouble { background: var(--stop) }
+.axis { display: flex; justify-content: space-between; font: 400 11.5px/1 var(--mono); color: var(--mute); margin-top: 6px }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font: 400 12px/1 var(--mono); color: var(--mute); margin-top: 10px }
+.legend span[style*=transparent]::before { display: none }
+.legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px; vertical-align: -1px; background: var(--c) }
+.empty { font: 400 13px/1.5 var(--mono); color: var(--mute); padding: 10px 0; margin: 0; max-width: none; border-top: 1px solid var(--ink) }
+.kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); border-top: 1px solid var(--ink); margin: 0 }
+.kv dt, .kv dd { margin: 0; padding: 7px 0; border-bottom: var(--row); font-size: 13.5px } .kv dt { font: 500 11px/1.9 var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--mute) }
 `;
 
 const n = (x) => Number(x || 0).toLocaleString('en-US');
 const pct = (a, b) => (b ? Math.round((a / b) * 100) + '%' : '–');
-const when = (t) => new Date(t).toISOString().replace('T', ' ').slice(0, 16);
+const iso = (t) => new Date(t).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+const day = (t) => new Date(t).toISOString().slice(0, 10);
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// "4 min", "3 h", "2 d", or a date once it's more than a month ago; the exact time is in the tooltip.
+function ago(t, now = Date.now()) {
+  if (!t) return '<span class="mute">never</span>';
+  const s = Math.max(0, (now - t) / 1000);
+  const txt = s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + ' min' : s < 86400 ? Math.floor(s / 3600) + ' h' : s < 30 * 86400 ? Math.floor(s / 86400) + ' d'
+    : (() => { const d = new Date(t); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}${d.getUTCFullYear() !== new Date(now).getUTCFullYear() ? ' ' + d.getUTCFullYear() : ''}`; })();
+  return `<time datetime="${new Date(t).toISOString()}" title="${iso(t)}">${txt}</time>`;
+}
+const cell = (v, extra = '') => `<td class="num${v ? '' : ' zero'}${extra}" data-v="${Number(v) || 0}">${n(v)}</td>`;
 
-function spark(values) {
+function spark(values, bad = false) {
   const max = Math.max(1, ...values);
-  return `<div class="spark" aria-hidden="true">${values.map((v) => `<i style="height:${Math.round((v / max) * 100)}%"></i>`).join('')}</div>`;
+  return `<div class="spark${bad ? ' is-bad' : ''}" aria-hidden="true">${values.map((v) => `<i${v ? '' : ' class="z"'} style="height:${v ? Math.max(8, Math.round((v / max) * 100)) : 4}%"></i>`).join('')}</div>`;
+}
+function strip(values, firstDay) {
+  const lvl = (v) => (v <= 0 ? 0 : v < 2 ? 1 : v < 5 ? 2 : v < 15 ? 3 : 4);
+  const d0 = Date.parse(firstDay);
+  return `<span class="strip" role="img" aria-label="${values.filter(Boolean).length} active days of ${values.length}">${values.map((v, i) => `<i class="l${lvl(v)}" title="${day(d0 + i * 864e5)}: ${v} action${v === 1 ? '' : 's'}"></i>`).join('')}</span>`;
+}
+const STAGE = Object.fromEntries(STAGES.map(([k, label, help]) => [k, { label, help }]));
+const stage = (k) => `<span class="stage s-${esc(k)}" title="${esc(STAGE[k]?.help || '')}">${esc(STAGE[k]?.label || k)}</span>`;
+const personUrl = (p) => `/admin/people/${encodeURIComponent(p.id || p.user_id)}`;
+function tags(p) {
+  return [p.admin ? '<span class="tag" title="In SHED_ADMIN_EMAILS">admin</span>' : '',
+    ...(p.ai || []).map((a) => `<span class="tag${a.live ? ' live' : ''}" title="${a.live ? 'Connected now' : 'Connected once, not now'}">${esc(a.client)}</span>`),
+    ...(p.teams || []).map((t) => `<span class="tag" title="Team ${esc(t.role)}">team ${esc(t.team)}</span>`)].join('');
+}
+// An event in plain words, with its app as a link.
+function said(e, appUrl) {
+  return esc(describe(e)).replaceAll('{app}', e.app ? `<a class="mono" href="${esc(appUrl(e.app))}">${esc(e.app)}</a>` : '');
 }
 
-export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [], counts: [] }) {
+const SCRIPT = `
+document.documentElement.classList.add('js');
+// Tabs follow the address (#people), so links and the back button work.
+const tabs = [...document.querySelectorAll('.adm-tabs a')];
+function show() {
+  const id = (location.hash || '#overview').slice(1);
+  const on = document.querySelector('.tab#' + CSS.escape(id)) ? id : 'overview';
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('is-on', t.id === on));
+  tabs.forEach((a) => a.toggleAttribute('aria-current', a.hash === '#' + on));
+  window.scrollTo(0, 0);
+}
+history.scrollRestoration = 'manual';
+addEventListener('hashchange', show); show(); addEventListener('load', () => setTimeout(() => window.scrollTo(0, 0)));
+// Hide Shed's own admins everywhere, remembered in this browser.
+const team = document.getElementById('hide-admins');
+const applyTeam = () => { document.body.classList.toggle('hide-admins', team.checked); localStorage.setItem('shed-admin-hide', team.checked ? '1' : '0'); filter(); };
+team.checked = localStorage.getItem('shed-admin-hide') !== '0';
+team.addEventListener('change', applyTeam);
+// Sort any .tbl by clicking a header: numbers by data-v, text by what it says.
+document.querySelectorAll('.tbl th[data-sort]').forEach((th) => th.addEventListener('click', () => {
+  const tb = th.closest('table').tBodies[0], i = th.cellIndex;
+  const dir = th.getAttribute('aria-sort') === 'descending' ? 1 : -1;
+  th.closest('tr').querySelectorAll('th').forEach((h) => h.removeAttribute('aria-sort'));
+  th.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending');
+  const val = (r) => { const c = r.cells[i]; return c.dataset.v !== undefined ? Number(c.dataset.v) : c.textContent.trim().toLowerCase(); };
+  [...tb.rows].sort((a, b) => { const x = val(a), y = val(b); return (x > y ? 1 : x < y ? -1 : 0) * dir; }).forEach((r) => tb.appendChild(r));
+}));
+// Rows open what they're about, unless a link in them was clicked.
+document.querySelectorAll('tr[data-href]').forEach((r) => r.addEventListener('click', (e) => { if (!e.target.closest('a,button')) location.href = r.dataset.href; }));
+// Search and stage filters, with counts that follow the admin toggle.
+let stageOn = 'all';
+function filter() {
+  document.querySelectorAll('[data-filter]').forEach((tbl) => {
+    const qv = (document.getElementById(tbl.dataset.filter)?.value || '').trim().toLowerCase();
+    let shown = 0; const counts = {};
+    for (const r of tbl.tBodies[0].rows) {
+      const admin = team.checked && r.classList.contains('is-admin');
+      const hitQ = !qv || r.dataset.q.includes(qv);
+      if (!admin && hitQ) counts[r.dataset.stage] = (counts[r.dataset.stage] || 0) + 1;
+      const ok = !admin && hitQ && (tbl.id !== 'people-tbl' || stageOn === 'all' || r.dataset.stage === stageOn);
+      r.hidden = !ok; if (ok) shown++;
+    }
+    const c = document.querySelector('[data-count="' + tbl.id + '"]'); if (c) c.textContent = shown + ' shown';
+    if (tbl.id === 'people-tbl') document.querySelectorAll('#stages button').forEach((b) => {
+      const k = b.dataset.stage; b.querySelector('b').textContent = k === 'all' ? Object.values(counts).reduce((a, x) => a + x, 0) : counts[k] || 0;
+    });
+  });
+}
+document.querySelectorAll('input[type=search]').forEach((i) => i.addEventListener('input', filter));
+document.querySelectorAll('#stages button').forEach((b) => b.addEventListener('click', () => {
+  stageOn = b.dataset.stage; document.querySelectorAll('#stages button').forEach((x) => x.setAttribute('aria-pressed', x === b)); filter();
+}));
+applyTeam();
+`;
+
+export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [], counts: [] }, x = {}) {
+  const now = Date.parse(u.generated_at);
+  const people = x.people?.people || [];
+  const firstDay = x.people?.first_day || u.daily[0]?.day;
+  const apps = x.apps || [];
+  const feed = x.feed || [];
+  const appUrl = x.appUrl || ((slug) => `/apps/${encodeURIComponent(slug)}`);
   const f = u.funnel;
-  const steps = [['Signed up (last 30 days)', f.signed_up], ['Deployed an app', f.deployed], ['Shared it', f.shared], ['Someone else opened it', f.opened_by_someone_else]];
   const col = (k) => u.daily.map((d) => d[k]);
-  const body = `<div class="adm">
-<span class="sh-label">Admin · ${esc(u.generated_at.replace('T', ' ').slice(0, 16))} UTC · <a href="/api/admin/usage">JSON</a></span>
-<h1 class="h-msg" style="margin-top:12px">Usage</h1>
+  const last7 = (k) => u.daily.slice(-7).reduce((a, d) => a + (d[k] || 0), 0);
+  const openFb = feedback.counts.reduce((a, c) => a + (c.open || 0), 0);
+  const adminIds = new Set(people.filter((p) => p.admin).map((p) => p.id));
+  const slugsBy = new Map(); for (const a of apps) slugsBy.set(a.owner_id, [...(slugsBy.get(a.owner_id) || []), a.slug]);
 
+  const head = `<div class="adm-head"><h1>Admin</h1>
+<nav class="adm-tabs" aria-label="Admin sections">
+  <a href="#overview">Overview</a>
+  <a href="#people">People <b>${n(people.length || u.totals.users)}</b></a>
+  <a href="#apps">Apps <b>${n(u.totals.apps)}</b></a>
+  <a href="#feedback">Feedback <b${openFb ? ' class="hot" title="Open"' : ''}>${n(openFb)}</b></a>
+  <a href="#errors">Errors <b${u.errors.day ? ' class="hot" title="Last 24 hours"' : ''}>${n(u.errors.day)}</b></a>
+  <a href="#teams">Teams <b>${n(teams.length)}</b></a>
+</nav>
+<div class="adm-tools"><label title="Leave out the people in SHED_ADMIN_EMAILS"><input type="checkbox" id="hide-admins" checked> Hide admins</label><span>${esc(u.generated_at.replace('T', ' ').slice(0, 16))} UTC</span></div>
+</div>`;
+
+  // ---------------------------------------------------------------- overview
+  const steps = [['Signed up, last 30 days', f.signed_up], ['Published an app', f.deployed], ['Shared it', f.shared], ['Someone else opened it', f.opened_by_someone_else]];
+  const kpi = (label, value, sub, values, bad) => `<div><span class="sh-label">${label}</span><div class="n${bad ? ' bad' : ''}"><span>${value}</span>${spark(values, bad)}</div><div class="s">${sub}</div></div>`;
+  const active = [...people].sort((a, b) => b.last_seen - a.last_seen).slice(0, 16);
+  const overview = `<section class="tab" id="overview">
 <div class="kpis">
-  <div><span class="sh-label">People</span><div class="n">${n(u.totals.users)}</div><div class="s">+${n(u.signups.day)} today · +${n(u.signups.week)} this week</div></div>
-  <div><span class="sh-label">Active, 7 days</span><div class="n">${n(u.active_users.week)}</div><div class="s">${n(u.active_users.day)} today · ${n(u.active_users.month)} in 30 days</div></div>
-  <div><span class="sh-label">Apps</span><div class="n">${n(u.totals.apps)}</div><div class="s">by ${n(u.totals.publishers)} ${u.totals.publishers === 1 ? 'person' : 'people'} · ${n(u.deploys.week)} deploys this week</div></div>
-  <div><span class="sh-label">Errors, 24 h</span><div class="n${u.errors.day ? ' bad' : ''}">${n(u.errors.day)}</div><div class="s">${n(u.errors.week)} this week${u.disk ? ` · disk ${Math.round(u.disk.used_ratio * 100)}% full` : ''}</div></div>
+  ${kpi('People', n(u.totals.users), `+${n(u.signups.day)} today · +${n(u.signups.week)} this week`, col('signups'))}
+  ${kpi('Active, 7 days', n(u.active_users.week), `${n(u.active_users.day)} today · ${n(u.active_users.month)} in 30 d`, col('active'))}
+  ${kpi('Publishes, 7 days', n(u.deploys.week), `${n(u.totals.apps)} apps by ${n(u.totals.publishers)} ${u.totals.publishers === 1 ? 'person' : 'people'}`, col('deploys'))}
+  ${kpi('Shares, 7 days', n(last7('shares')), `${n(f.shared)} of ${n(f.signed_up)} new people shared`, col('shares'))}
+  ${kpi('Opened by others, 7 d', n(last7('opens')), `${n(f.opened_by_someone_else)} new people reached someone`, col('opens'))}
+  ${kpi('Errors, 24 h', n(u.errors.day), `${n(u.errors.week)} this week${u.disk ? ` · disk ${Math.round(u.disk.used_ratio * 100)}%` : ''}`, col('errors'), u.errors.day > 0)}
 </div>
-
-<h2>Activation</h2>
-<div class="funnel">${steps.map(([label, v]) => `<div class="row"><span>${esc(label)}</span><div class="bar"><i style="width:${f.signed_up ? Math.round((v / f.signed_up) * 100) : 0}%"></i></div><span class="pct">${n(v)} · ${pct(v, f.signed_up)}</span></div>`).join('')}</div>
-<p class="sh-mute" style="margin-top:14px;font-size:14px">Median time from sign-up to first deploy: ${u.median_minutes_to_first_deploy === null ? 'no deploys yet' : esc(u.median_minutes_to_first_deploy) + ' min'}. The plan's target is first shared app within 5 minutes.</p>
-
-<h2>Last ${u.daily.length} days</h2>
-<div class="scroll"><table class="sh-ledger"><thead><tr><th>Day</th>${['Sign-ups', 'Active', 'Deploys', 'Shares', 'Opens by others', 'Limits hit', 'Errors'].map((h) => `<th class="num">${h}</th>`).join('')}</tr></thead><tbody>
-<tr><td class="sh-mute">trend</td>${['signups', 'active', 'deploys', 'shares', 'opens', 'limits', 'errors'].map((k) => `<td>${spark(col(k))}</td>`).join('')}</tr>
-${[...u.daily].reverse().map((d) => `<tr><td class="sh-mono">${esc(d.day)}</td>${['signups', 'active', 'deploys', 'shares', 'opens', 'limits', 'errors'].map((k) => `<td class="num${k === 'errors' && d[k] ? ' sh-bad' : ''}">${n(d[k])}</td>`).join('')}</tr>`).join('')}
-</tbody></table></div>
-
-<div class="two">
-<div><h2>Most opened apps, 7 days</h2>
-${u.top_apps.length ? `<table class="sh-ledger"><thead><tr><th>App</th><th class="num">People</th><th class="num">Opens</th></tr></thead><tbody>${u.top_apps.map((a) => `<tr><td class="sh-mono">${esc(a.app)}</td><td class="num">${n(a.people)}</td><td class="num">${n(a.opens)}</td></tr>`).join('')}</tbody></table>` : '<p class="sh-mute">Nobody has opened an app someone shared with them yet.</p>'}</div>
-<div><h2>Limits hit, 7 days</h2>
-${u.limits_hit.length ? `<table class="sh-ledger"><thead><tr><th>Limit</th><th class="num">Times</th><th class="num">People</th></tr></thead><tbody>${u.limits_hit.map((l) => `<tr><td>${esc(l.limit_name)}</td><td class="num">${n(l.n)}</td><td class="num">${n(l.people)}</td></tr>`).join('')}</tbody></table>` : '<p class="sh-mute">Nobody hit a plan limit.</p>'}</div>
+<div class="ov">
+<div>
+  <h2>Activation <small>new people, 30 days</small></h2>
+  <div class="funnel">${steps.map(([label, v]) => `<div class="row"><span>${esc(label)}</span><span class="pct">${n(v)} · ${pct(v, f.signed_up)}</span><div class="bar"><i style="width:${f.signed_up ? Math.round((v / f.signed_up) * 100) : 0}%"></i></div></div>`).join('')}</div>
+  <p class="note">Median sign-up to first publish: ${u.median_minutes_to_first_deploy === null ? 'no publishes yet' : esc(u.median_minutes_to_first_deploy) + ' min'}.</p>
+  <h2>Most opened apps <small>7 days</small></h2>
+  ${u.top_apps.length ? `<table class="mini"><thead><tr><th>App</th><th class="num w-n">People</th><th class="num w-n">Opens</th></tr></thead><tbody>${u.top_apps.slice(0, 6).map((a) => `<tr><td class="cut mono"><a href="${esc(appUrl(a.app))}">${esc(a.app)}</a></td><td class="num">${n(a.people)}</td><td class="num">${n(a.opens)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody has opened an app someone shared with them yet.</p>'}
 </div>
+<div>
+  <h2>Who's been around <a href="#people">all people →</a></h2>
+  ${active.length ? `<table class="mini"><thead><tr><th>Person</th><th class="w-strip">Last 14 days</th><th class="num w-seen">Seen</th></tr></thead><tbody>${active.map((p) => `<tr class="${p.admin ? 'is-admin' : ''}"><td class="cut"><span class="dot s-${esc(p.stage)}" title="${esc(STAGE[p.stage]?.label || '')}"></span><a href="${personUrl(p)}">${esc(p.email)}</a></td><td>${strip(p.activity, firstDay)}</td><td class="num mono">${ago(p.last_seen, now)}</td></tr>`).join('')}</tbody></table>` + `<p class="legend" style="margin-top:8px">${STAGES.map(([k, label]) => `<span style="--c:transparent"><i class="dot s-${k}"></i>${esc(label)}</span>`).join('')}</p>` : '<p class="empty">Nobody yet.</p>'}
+</div>
+<div>
+  <h2>Live <small>latest first</small></h2>
+  ${feed.length ? `<ul class="feed">${feed.map((e) => `<li class="${adminIds.has(e.user_id) ? 'is-admin' : ''}"><span class="mono mute">${ago(e.at, now)}</span><div><span class="g-${groupOf(e.kind)}">${said(e, appUrl)}</span>${e.email ? `<a class="cut" href="${personUrl(e)}">${esc(e.email)}</a>` : '<span class="cut">someone not signed in</span>'}</div></li>`).join('')}</ul>` : '<p class="empty">Nothing has happened yet.</p>'}
+</div>
+</div>
+<details><summary>Day by day, last ${u.daily.length} days</summary>
+<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Day</th>${['Sign-ups', 'Active', 'Publishes', 'Shares', 'Opens by others', 'Limits hit', 'Errors'].map((h) => `<th class="num">${h}</th>`).join('')}</tr></thead><tbody>
+${[...u.daily].reverse().map((d) => `<tr><td class="mono">${esc(d.day)}</td>${['signups', 'active', 'deploys', 'shares', 'opens', 'limits', 'errors'].map((k) => cell(d[k], k === 'errors' && d[k] ? ' bad' : '')).join('')}</tr>`).join('')}
+</tbody></table></div></details>
+</section>`;
 
+  // ------------------------------------------------------------------ people
+  const peopleTab = `<section class="tab" id="people">
+<div class="bar-tools">
+  <input type="search" id="people-q" placeholder="Find a person or app" aria-label="Find a person or app">
+  <div class="chips" id="stages" role="group" aria-label="Stage"><button type="button" data-stage="all" aria-pressed="true">All<b></b></button>${STAGES.map(([k, label, help]) => `<button type="button" data-stage="${k}" aria-pressed="false" title="${esc(help)}">${esc(label)}<b></b></button>`).join('')}</div>
+  <span class="count" data-count="people-tbl"></span>
+</div>
+${people.length ? `<div class="tbl-wrap"><table class="tbl" id="people-tbl" data-filter="people-q"><thead><tr>
+<th data-sort>Person</th><th data-sort title="How far they've got">Stage</th><th data-sort class="num" aria-sort="descending">Last seen</th><th data-sort title="Each square is a day: publishing, sharing, opening apps, adding entries">Last ${x.people.days} days</th>
+<th data-sort class="num" title="Apps they made · how many are shared">Apps</th><th data-sort class="num" title="Publishes (new versions) · from a chat">Publishes</th><th data-sort class="num" title="Times they changed sharing · invites emailed">Shares</th>
+<th data-sort class="num" title="Other signed-in people who opened their apps, 30 days · visitors not signed in · page views">Reach</th>
+<th data-sort class="num" title="Apps others shared with them that they opened">Opened</th><th data-sort class="num" title="Entries they added to any app · entries in their own apps">Entries</th><th data-sort class="num" title="Limits hit · errors">Trouble</th>
+<th data-sort class="num">Joined</th></tr></thead><tbody>
+${[...people].sort((a, b) => b.last_seen - a.last_seen).map((p) => `<tr data-href="${personUrl(p)}" data-stage="${esc(p.stage)}" class="${p.admin ? 'is-admin' : ''}" data-q="${esc([p.email, ...(slugsBy.get(p.id) || []), ...(p.ai || []).map((a) => a.client), ...(p.teams || []).map((t) => t.team)].join(' ').toLowerCase())}">
+<td><a class="email" href="${personUrl(p)}">${esc(p.email)}</a><span class="sub">${p.via ? esc(p.via.replace('_', ' ')) : 'signed up'}${p.plan ? ' · ' + esc(p.plan) : ''}${p.passkeys ? ' · passkey' : ''} ${tags(p)}</span></td>
+<td data-v="${STAGES.length - STAGES.findIndex(([k]) => k === p.stage)}">${stage(p.stage)}</td>
+<td class="num mono" data-v="${p.last_seen || 0}">${ago(p.last_seen, now)}</td>
+<td data-v="${p.activity.reduce((a, v) => a + v, 0)}">${strip(p.activity, firstDay)}</td>
+<td class="num${p.apps ? '' : ' zero'}" data-v="${p.apps}">${n(p.apps)}${p.apps ? `<span class="sub">${n(p.shared_apps)} shared</span>` : ''}</td>
+<td class="num${p.publishes ? '' : ' zero'}" data-v="${p.publishes}">${n(p.publishes)}${p.via_ai ? `<span class="sub">${n(p.via_ai)} from chat</span>` : p.last_publish ? `<span class="sub">${ago(p.last_publish, now)}</span>` : ''}</td>
+<td class="num${p.shares ? '' : ' zero'}" data-v="${p.shares}">${n(p.shares)}${p.invited ? `<span class="sub">${n(p.invited)} invited</span>` : ''}</td>
+<td class="num${p.reach_people ? '' : ' zero'}" data-v="${p.reach_people * 1000 + p.reach_anon}">${n(p.reach_people)}${p.reach_anon || p.views ? `<span class="sub">${[p.reach_anon ? `+${n(p.reach_anon)} anon` : '', p.views ? `${n(p.views)} views` : ''].filter(Boolean).join(' · ')}</span>` : ''}</td>
+<td class="num${p.opened ? '' : ' zero'}" data-v="${p.opened}">${n(p.opened)}${p.shared_with ? `<span class="sub">of ${n(p.shared_with)} shared</span>` : ''}</td>
+<td class="num${p.entries ? '' : ' zero'}" data-v="${p.entries}">${n(p.entries)}${p.entries_in_apps ? `<span class="sub">${n(p.entries_in_apps)} in theirs</span>` : ''}</td>
+<td class="num${p.limits + p.errors ? ' bad' : ' zero'}" data-v="${p.limits + p.errors}">${p.limits + p.errors ? `${n(p.limits)} · ${n(p.errors)}` : '0'}</td>
+<td class="num mono" data-v="${p.created_at}">${ago(p.created_at, now)}</td></tr>`).join('')}
+</tbody></table></div>` : '<p class="empty">Nobody has signed up yet.</p>'}
+</section>`;
+
+  // -------------------------------------------------------------------- apps
+  const appsTab = `<section class="tab" id="apps">
+<div class="bar-tools"><input type="search" id="apps-q" placeholder="Find an app or owner" aria-label="Find an app or owner"><span class="count" data-count="apps-tbl"></span></div>
+${apps.length ? `<div class="tbl-wrap"><table class="tbl" id="apps-tbl" data-filter="apps-q"><thead><tr>
+<th data-sort>App</th><th data-sort>Owner</th><th data-sort>Who can open it</th><th data-sort class="num">Version</th><th data-sort class="num">Updated</th>
+<th data-sort class="num" title="Signed-in people other than the owner, 30 days">People</th><th data-sort class="num" title="All visitors, 30 days">Visitors</th><th data-sort class="num" title="Page views, 30 days">Views</th>
+<th data-sort class="num">Entries</th><th data-sort class="num">Last visit</th><th data-sort class="num">Made</th></tr></thead><tbody>
+${apps.map((a) => `<tr data-href="/admin/people/${encodeURIComponent(a.owner_id)}" data-stage="" class="${adminIds.has(a.owner_id) ? 'is-admin' : ''}" data-q="${esc([a.slug, a.name, a.owner, a.team || ''].join(' ').toLowerCase())}">
+<td><a class="email" href="${esc(appUrl(a.slug))}">${esc(a.name)}</a><span class="sub">${esc(a.slug)}${a.team ? ' · team ' + esc(a.team) : ''}</span></td>
+<td class="mono"><a href="/admin/people/${encodeURIComponent(a.owner_id)}">${esc(a.owner)}</a></td>
+<td>${esc(a.access)}</td>
+<td class="num mono" data-v="${a.version}">v${n(a.version)}</td>
+<td class="num mono" data-v="${a.updated_at}">${ago(a.updated_at, now)}</td>
+${cell(a.people)}${cell(a.visitors)}${cell(a.views)}${cell(a.entries)}
+<td class="num mono" data-v="${a.last_visit || 0}">${ago(a.last_visit, now)}</td>
+<td class="num mono" data-v="${a.created_at}">${ago(a.created_at, now)}</td></tr>`).join('')}
+</tbody></table></div>` : '<p class="empty">No apps yet.</p>'}
+</section>`;
+
+  // ---------------------------------------------------------------- feedback
+  const fbTab = `<section class="tab" id="feedback">
+<p class="note" style="max-width:none">${Object.entries(FEEDBACK_KINDS).map(([k, [t]]) => { const c = feedback.counts.find((y) => y.kind === k); return `${esc(t)}: <b>${n(c?.open)}</b> open of ${n(c?.n)}`; }).join(' · ')}. New messages also go to the alert inboxes and webhook.</p>
+${feedback.items.length ? `<ul class="fb">${feedback.items.map((fb) => `<li class="${fb.done_at ? 'is-done' : ''}"><div><span class="sh-tape${fb.kind === 'problem' || fb.kind === 'abuse' ? '' : ' is-ghost'}">${esc(FEEDBACK_KINDS[fb.kind]?.[0] || fb.kind)}</span><div class="meta" style="margin-top:6px">${ago(fb.created_at, now)} · via ${esc(fb.via)}</div></div>
+<div><div class="meta">${fb.email ? `${people.find((p) => p.email === fb.email) ? `<a href="${personUrl(people.find((p) => p.email === fb.email))}">${esc(fb.email)}</a>` : esc(fb.email)} · <a href="mailto:${esc(fb.email)}?subject=${encodeURIComponent('Your Shed feedback')}">reply</a>` : 'anonymous'}${fb.page ? ` · on ${esc(fb.page)}` : ''}</div><p class="msg">${esc(fb.message)}</p></div>
+<div><button class="is-quiet is-small" data-fb="${esc(fb.id)}" data-done="${fb.done_at ? '0' : '1'}">${fb.done_at ? 'Reopen' : 'Done'}</button></div></li>`).join('')}</ul>` : '<p class="empty">No feedback yet. The link is in every page\'s footer, at /feedback, and in the CLI as shed feedback.</p>'}
+</section>`;
+
+  // ------------------------------------------------------------------ errors
+  const errTab = `<section class="tab" id="errors"><div class="two">
+<div><h2>Recent server errors <small>stack traces are in the server's logs</small></h2>
+${u.recent_errors.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Status</th><th>Route</th><th>Who</th><th>App</th><th>Message</th></tr></thead><tbody>${u.recent_errors.map((e) => `<tr class="${adminIds.has(e.user_id) ? 'is-admin' : ''}"><td class="mono">${ago(e.at, now)}</td><td class="mono bad">${esc(e.status)}</td><td class="mono">${esc(e.route)}</td><td class="mono">${e.email ? `<a href="${personUrl(e)}">${esc(e.email)}</a>` : ''}</td><td class="mono">${e.app ? `<a href="${esc(appUrl(e.app))}">${esc(e.app)}</a>` : ''}</td><td class="msg">${esc(e.message)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No server errors recorded.</p>'}</div>
+<div><h2>Plan limits hit <small>7 days</small></h2>
+${u.limits_hit.length ? `<table class="mini"><thead><tr><th>Limit</th><th class="num w-n">Times</th><th class="num w-n">People</th></tr></thead><tbody>${u.limits_hit.map((l) => `<tr><td>${esc(l.limit_name)}</td><td class="num">${n(l.n)}</td><td class="num">${n(l.people)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody hit a plan limit.</p>'}
+<h2 style="margin-top:26px">People with trouble</h2>
+${people.some((p) => p.limits + p.errors) ? `<table class="mini"><thead><tr><th>Person</th><th class="num w-n">Limits</th><th class="num w-n">Errors</th></tr></thead><tbody>${people.filter((p) => p.limits + p.errors).sort((a, b) => b.limits + b.errors - a.limits - a.errors).slice(0, 15).map((p) => `<tr class="${p.admin ? 'is-admin' : ''}"><td class="cut"><a href="${personUrl(p)}">${esc(p.email)}</a></td><td class="num">${n(p.limits)}</td><td class="num">${n(p.errors)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody.</p>'}
+</div></div></section>`;
+
+  // ------------------------------------------------------------------- teams
+  const teamsTab = `<section class="tab" id="teams"><div class="two"><div>
 <h2>Teams</h2>
-<p class="sh-mute" style="max-width:70ch">Teams are switched on here, for organizations that asked. The admin you name manages the team's people${cfg.freePlan ? `; the team's apps get ${esc(cfg.planNames?.team || 'Team plan')} limits${cfg.teamPrice ? ` (${esc(cfg.teamPrice)})` : ''}` : ''}.</p>
-${teams.length ? `<div class="scroll"><table class="sh-ledger"><thead><tr><th>Team</th><th>Address</th><th class="num">Apps</th><th class="num">People</th><th>Since</th></tr></thead><tbody>${teams.map((t) => `<tr><td><a href="/teams/${esc(t.slug)}">${esc(t.name)}</a></td><td class="sh-mono"><a href="${esc(t.url)}">${esc(t.url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a></td><td class="num">${n(t.usage.apps)}${t.limits.apps ? ' / ' + n(t.limits.apps) : ''}</td><td class="num">${n(t.usage.members)}</td><td class="sh-mono">${t.created_at ? when(t.created_at).slice(0, 10) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sh-mute">No teams yet.</p>'}
-<form id="new-team" class="stack" style="max-width:560px;margin-top:22px">
+${teams.length ? `<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Team</th><th>Address</th><th class="num">Apps</th><th class="num">People</th><th class="num">Since</th></tr></thead><tbody>${teams.map((t) => `<tr><td><a href="/teams/${esc(t.slug)}">${esc(t.name)}</a></td><td class="mono"><a href="${esc(t.url)}">${esc(t.url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a></td><td class="num">${n(t.usage.apps)}${t.limits.apps ? ' / ' + n(t.limits.apps) : ''}</td><td class="num">${n(t.usage.members)}</td><td class="num mono">${t.created_at ? day(t.created_at) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No teams yet.</p>'}
+</div><div>
+<h2>Switch on a team</h2>
+<p class="note">For organizations that asked. The admin you name manages the team's people${cfg.freePlan ? `; the team's apps get ${esc(cfg.planNames?.team || 'Team plan')} limits${cfg.teamPrice ? ` (${esc(cfg.teamPrice)})` : ''}` : ''}.</p>
+<form id="new-team" class="stack-sm">
   <label>Team name<input name="name" placeholder="Acme" required></label>
-  <label>Address<span style="display:flex;align-items:center;gap:8px"><input name="slug" placeholder="acme" pattern="[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?" required style="flex:1"><span class="sh-mono sh-mute">.${esc(cfg.baseHost || '')}</span></span></label>
+  <label>Address<span style="display:flex;align-items:center;gap:8px"><input name="slug" placeholder="acme" pattern="[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?" required style="flex:1"><span class="mono mute">.${esc(cfg.baseHost || '')}</span></span></label>
   <label>Team admin's email<input type="email" name="admin" placeholder="lead@acme.com" required></label>
   <div><button>Switch on the team</button></div>
   <p class="form-error" id="team-error" role="alert" hidden></p>
-</form>
-<script>
+</form></div></div></section>`;
+
+  const actions = `<script>
 document.getElementById('new-team').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target, err = document.getElementById('team-error');
@@ -89,25 +380,71 @@ document.getElementById('new-team').addEventListener('submit', async (e) => {
   if (!r.ok) { err.textContent = j.error; err.hidden = false; return; }
   location.href = '/teams/' + j.slug;
 });
-</script>
-
-<h2 id="feedback">Feedback</h2>
-<p class="sh-mute" style="max-width:70ch">${Object.entries(FEEDBACK_KINDS).map(([k, [t]]) => { const c = feedback.counts.find((x) => x.kind === k); return `${esc(t)}: <b>${n(c?.open)}</b> open of ${n(c?.n)}`; }).join(' · ')}. New messages also go to the alert inboxes and webhook.</p>
-${feedback.items.length ? `<ul class="fb">${feedback.items.map((f) => `<li class="${f.done_at ? 'is-done' : ''}"><div><span class="sh-tape${f.kind === 'problem' || f.kind === 'abuse' ? '' : ' is-ghost'}">${esc(FEEDBACK_KINDS[f.kind]?.[0] || f.kind)}</span><div class="meta" style="margin-top:8px">${when(f.created_at)}<br>via ${esc(f.via)}</div></div>
-<div><div class="meta">${f.email ? `<a href="mailto:${esc(f.email)}?subject=${encodeURIComponent('Your Shed feedback')}">${esc(f.email)}</a>` : 'anonymous'}${f.page ? ` · on ${esc(f.page)}` : ''}</div><p class="msg">${esc(f.message)}</p></div>
-<div><button class="is-quiet is-small" data-fb="${esc(f.id)}" data-done="${f.done_at ? '0' : '1'}">${f.done_at ? 'Reopen' : 'Done'}</button></div></li>`).join('')}</ul>` : '<p class="sh-mute">No feedback yet. The link is in every page\'s footer, at /feedback, and in the CLI as shed feedback.</p>'}
-<script>
 document.querySelectorAll('[data-fb]').forEach((b) => b.addEventListener('click', async () => {
   const r = await fetch('/api/admin/feedback/' + b.dataset.fb, { method: 'POST', headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: JSON.stringify({ done: b.dataset.done === '1' }) });
   if (r.ok) location.reload();
 }));
-</script>
+${SCRIPT}</script>`;
 
-<h2>Recent sign-ups</h2>
-${u.recent_signups.length ? `<div class="scroll"><table class="sh-ledger"><thead><tr><th>When (UTC)</th><th>Email</th><th>From</th><th class="num">Apps</th></tr></thead><tbody>${u.recent_signups.map((s) => `<tr><td class="sh-mono">${when(s.at)}</td><td class="sh-mono">${esc(s.email)}</td><td>${esc(s.via || '')}</td><td class="num">${n(s.apps)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sh-mute">No sign-ups recorded yet.</p>'}
-
-<h2>Recent errors</h2>
-${u.recent_errors.length ? `<div class="scroll"><table class="sh-ledger err"><thead><tr><th>When (UTC)</th><th>Status</th><th>Route</th><th>App</th><th>Message</th></tr></thead><tbody>${u.recent_errors.map((e) => `<tr><td class="sh-mono">${when(e.at)}</td><td>${esc(e.status)}</td><td class="sh-mono">${esc(e.route)}</td><td class="sh-mono">${esc(e.app || '')}</td><td class="msg">${esc(e.message)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sh-mute">No server errors recorded. Stack traces are in the logs: fly logs -a shed-emergentai.</p>'}
-</div>`;
+  const body = `<div class="adm">${head}${overview}${peopleTab}${appsTab}${fbTab}${errTab}${teamsTab}</div>${actions}`;
   return layout('Admin', `<style>${CSS}</style>${body}`, user, { wide: true });
+}
+
+// /admin/people/<id>: everything one person has done, on one screen.
+export function personPage(p, user, { appUrl = (s) => `/apps/${encodeURIComponent(s)}`, now = Date.now() } = {}) {
+  const max = Math.max(1, ...p.daily.map((d) => d.build + d.share + d.use + d.other + d.trouble));
+  const GROUPS = [['build', 'Published or changed an app'], ['share', 'Shared or invited'], ['use', 'Opened apps, added entries'], ['other', 'Signed in, settings'], ['trouble', 'Errors and limits']];
+  const activeDays = p.daily.filter((d) => d.build + d.share + d.use + d.other).length;
+  const appLink = (s) => `<a class="mono" href="${esc(appUrl(s))}">${esc(s)}</a>`;
+  const kpi = (label, value, sub) => `<div><span class="sh-label">${label}</span><div class="n"><span>${value}</span></div><div class="s">${sub}</div></div>`;
+  const body = `<div class="adm">
+<div class="p-head"><a class="back" href="/admin#people">← All people</a><h1>${esc(p.email)}</h1>${stage(p.stage)}${tags(p)}
+<div class="facts">Joined ${esc(day(p.created_at))}${p.via ? ' via ' + esc(p.via.replace('_', ' ')) : ''} · last seen ${ago(p.last_seen, now)} · ${n(p.logins)} sign-ins${p.plan ? ' · plan ' + esc(p.plan) : ''}${p.passkeys ? ` · ${n(p.passkeys)} passkey${p.passkeys === 1 ? '' : 's'}` : ''} · <a href="mailto:${esc(p.email)}">email them</a></div></div>
+<div class="kpis">
+  ${kpi('Apps', n(p.apps), `${n(p.shared_apps)} shared with someone`)}
+  ${kpi('Publishes', n(p.publishes), p.via_ai ? `${n(p.via_ai)} from a chat` : p.last_publish ? `last ${ago(p.last_publish, now)}` : 'none yet')}
+  ${kpi('Reach, 30 d', n(p.reach_people), [p.reach_people === 1 ? 'person' : 'people', p.reach_anon ? `+${n(p.reach_anon)} anon` : '', p.views ? `${n(p.views)} views` : ''].filter(Boolean).join(' · '))}
+  ${kpi('Opened', n(p.opened), `apps others shared${p.shared_with ? ` (of ${n(p.shared_with)})` : ''}`)}
+  ${kpi('Entries', n(p.entries), `added by them · ${n(p.entries_in_apps)} in their apps`)}
+  ${kpi('Active days', `${n(activeDays)}<small class="mute" style="font-size:15px"> / ${p.daily.length}</small>`, `${n(p.limits)} limits · ${n(p.errors)} errors`)}
+</div>
+<div class="p-grid"><div>
+<section><h2>Activity <small>last ${p.daily.length} days, by day</small></h2>
+<div class="chart" style="--n:${p.daily.length}">${p.daily.map((d) => { return `<div title="${esc(d.date)}: ${GROUPS.filter(([k]) => d[k]).map(([k, l]) => `${d[k]} ${l.toLowerCase()}`).join(', ') || 'nothing'}">${GROUPS.map(([k]) => d[k] ? `<i class="c-${k}" style="height:${(d[k] / max) * 100}%"></i>` : '').join('')}</div>`; }).join('')}</div>
+<div class="axis"><span>${esc(p.daily[0].date)}</span><span>${esc(p.daily[Math.floor(p.daily.length / 2)].date)}</span><span>today</span></div>
+<div class="legend">${GROUPS.map(([k, l]) => `<span style="--c:var(--${{ build: 'ink', share: 'signal', use: 'go', other: 'mute', trouble: 'stop' }[k]})">${l}</span>`).join('')}</div></section>
+
+<section><h2>Their apps <small>${n(p.own_apps.length)}</small></h2>
+${p.own_apps.length ? `<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th data-sort>App</th><th data-sort>Who can open it</th><th data-sort class="num">Version</th><th data-sort class="num">Last publish</th><th data-sort class="num" title="Visitors, 30 days">Visitors</th><th data-sort class="num" title="Page views, 30 days">Views</th><th data-sort class="num">Entries</th><th data-sort class="num" title="Other people who added entries">Contributors</th></tr></thead><tbody>
+${p.own_apps.map((a) => `<tr><td><a class="email" href="${esc(appUrl(a.slug))}">${esc(a.name)}</a><span class="sub">${esc(a.slug)}${a.team ? ' · team ' + esc(a.team) : ''} · made ${esc(day(a.created_at))}</span></td><td>${esc(a.access)}</td><td class="num mono" data-v="${a.version}">v${n(a.version)}<span class="sub">${n(a.versions)} kept</span></td><td class="num mono" data-v="${a.last_deploy || 0}">${ago(a.last_deploy, now)}</td>${cell(a.visitors)}${cell(a.views)}${cell(a.entries)}${cell(a.contributors)}</tr>`).join('')}
+</tbody></table></div>` : '<p class="empty">They haven\'t made an app.</p>'}</section>
+
+<section><h2>Who opened their apps <small>signed in${p.anonymous.visitors ? ` · plus ${n(p.anonymous.visitors)} anonymous visits, ${n(p.anonymous.views)} views` : ''}</small></h2>
+${p.audience.length ? `<table class="mini"><thead><tr><th>Person</th><th>Apps</th><th class="num">Days</th><th class="num">Views</th><th class="num">Last</th></tr></thead><tbody>${p.audience.map((a) => `<tr><td class="cut mono"><a href="${personUrl({ id: a.email })}">${esc(a.email)}</a></td><td>${a.apps.map(appLink).join(', ')}</td><td class="num">${n(a.days)}</td><td class="num">${n(a.views)}</td><td class="num mono">${ago(a.last_at, now)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody signed in has opened their apps yet.</p>'}</section>
+
+<section><h2>Apps they can open <small>shared with them, or visited</small></h2>
+${p.shared_with_them.length || p.other_visits.length ? `<table class="mini"><thead><tr><th>App</th><th>Owner</th><th>Access</th><th class="num">Views</th><th class="num">Last</th></tr></thead><tbody>
+${p.shared_with_them.map((a) => `<tr><td>${appLink(a.slug)}</td><td class="cut mono"><a href="${personUrl({ id: a.owner })}">${esc(a.owner)}</a></td><td>${esc(a.role)}</td>${cell(a.views)}<td class="num mono">${ago(a.last_at, now)}</td></tr>`).join('')}
+${p.other_visits.map((a) => `<tr><td>${appLink(a.slug)}</td><td class="cut mono"><a href="${personUrl({ id: a.owner })}">${esc(a.owner)}</a></td><td class="mute">by link</td>${cell(a.views)}<td class="num mono">${ago(a.last_at, now)}</td></tr>`).join('')}
+</tbody></table>` : '<p class="empty">Nobody has shared an app with them.</p>'}</section>
+</div>
+
+<aside class="p-side">
+<section><h2>How they use Shed</h2><dl class="kv">
+<dt>AI apps</dt><dd>${p.ai.length ? p.ai.map((a) => `<span class="tag${a.live ? ' live' : ''}">${esc(a.client)}</span>${a.live ? '' : '<span class="mute mono"> not now</span>'}`).join(' ') : '<span class="mute">none connected</span>'}</dd>
+<dt>Signs in</dt><dd>${p.sign_ins.length ? p.sign_ins.map((l) => `${esc((l.via || 'unknown').replace('_', ' '))} <span class="mute mono">×${n(l.n)}</span>`).join(' · ') : '<span class="mute">no sign-ins recorded</span>'}</dd>
+<dt>Teams</dt><dd>${p.teams.length ? p.teams.map((t) => `<a href="/teams/${esc(t.team)}">${esc(t.team)}</a> <span class="mute mono">${esc(t.role)}</span>`).join(' · ') : '<span class="mute">none</span>'}</dd>
+<dt>Feedback</dt><dd>${p.feedback_items.length ? `${n(p.feedback_items.length)} sent, <a href="/admin#feedback">${n(p.feedback_items.filter((f) => !f.done_at).length)} open</a>` : '<span class="mute">none</span>'}</dd>
+</dl></section>
+${p.feedback_items.length ? `<section><h2>What they told us</h2><ul class="feed" style="max-height:220px">${p.feedback_items.map((f) => `<li><span class="mono mute">${ago(f.created_at, now)}</span><div>${esc(f.message.slice(0, 400))}<span class="cut">${esc(FEEDBACK_KINDS[f.kind]?.[0] || f.kind)}${f.page ? ' · on ' + esc(f.page) : ''}${f.done_at ? ' · done' : ''}</span></div></li>`).join('')}</ul></section>` : ''}
+<section><h2>Everything they did <small>${n(p.timeline.length)}${p.timeline.length >= 300 ? '+' : ''}</small></h2>
+${p.timeline.length ? `<ul class="feed">${p.timeline.map((e) => `<li><span class="mono mute">${ago(e.at, now)}</span><div class="g-${groupOf(e.kind)}">${said(e, appUrl)}</div></li>`).join('')}</ul>` : '<p class="empty">Nothing recorded.</p>'}</section>
+</aside></div></div>
+<script>document.querySelectorAll('.tbl th[data-sort]').forEach((th) => th.addEventListener('click', () => {
+  const tb = th.closest('table').tBodies[0], i = th.cellIndex, dir = th.getAttribute('aria-sort') === 'descending' ? 1 : -1;
+  th.closest('tr').querySelectorAll('th').forEach((h) => h.removeAttribute('aria-sort')); th.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending');
+  const val = (r) => { const c = r.cells[i]; return c.dataset.v !== undefined ? Number(c.dataset.v) : c.textContent.trim().toLowerCase(); };
+  [...tb.rows].sort((a, b) => { const x = val(a), y = val(b); return (x > y ? 1 : x < y ? -1 : 0) * dir; }).forEach((r) => tb.appendChild(r));
+}));</script>`;
+  return layout(p.email + ' · Admin', `<style>${CSS}</style>${body}`, user, { wide: true });
 }
