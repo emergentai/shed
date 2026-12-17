@@ -501,3 +501,12 @@ test('teams from a chat: publish or copy into a team the user is on, and the who
   assert.match(copy.text, /a copy in the team Crew/);
   assert.equal(store.app('crew-rota-two').team_slug, 'crew');
 });
+
+test('out of room in a chat: the AI hears which apps are there and what to offer, with no commands and no pricing', async () => {
+  const t = shed.store.createSession(shed.store.ensureUser('full@acme.com').id, 'mcp');
+  for (const title of ['One', 'Two', 'Three']) assert.ok(!(await tool(t, 'publish_app', { title, html: '<!doctype html><h1>hi</h1>' })).isError);
+  const r = await tool(t, 'publish_app', { title: 'Four', html: '<!doctype html><h1>hi</h1>' });
+  assert.ok(r.isError);
+  assert.match(r.text, /plan includes 3 apps, and they have 3: .*one/);
+  assert.doesNotMatch(r.text, /npx|https?:|upgrade|pricing|--/i);
+});

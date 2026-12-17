@@ -49,7 +49,7 @@ Who you're signed in as, to which Shed, and on Shed Cloud your plan and how much
 $ shed whoami
 you@example.com on https://shedcloud.dev
   plan: Free, 2 of 3 apps · 5 MB per deploy · 10 MB data per app
-  more: https://shedcloud.dev/pricing
+  more: https://shedcloud.dev/upgrade?plan=solo
 ```
 
 ### `shed logout`

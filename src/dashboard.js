@@ -1,6 +1,6 @@
 // "Your apps": the page people land on once they're signed in. One screen at a time: a tab for each place
 // an app can live (a team, your own, shared with you), and a grid instead of a list per place.
-import { esc, layout, clientBase, KEY_ICON, PASSKEY_JS } from './pages.js';
+import { esc, layout, clientBase, KEY_ICON, PASSKEY_JS, BILLING_JS } from './pages.js';
 import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
 import { SUN_CSS } from './home.js';
 
@@ -46,7 +46,19 @@ export const SEARCH_ICON = '<svg viewBox="0 0 18 18" aria-hidden="true" fill="no
 
 const CSS = `${PROMPT_CSS}${BAND_CSS}
 .meter { margin-top: 14px; display: flex; align-items: center; gap: 12px; font: 500 13px/1.2 var(--mono); color: var(--ink-2) }
-.meter i { display: block; width: 120px; height: 8px; border: 1.5px solid #15140f; background: linear-gradient(#15140f 0 0) left / var(--used) 100% no-repeat }
+.meter { flex-wrap: wrap; min-height: 30px }
+.meter i { display: block; width: 120px; height: 8px; border: 1.5px solid #15140f; background: linear-gradient(#15140f 0 0) left / var(--used) 100% no-repeat; transition: background-size 1.1s cubic-bezier(.3, .8, .3, 1) }
+.meter a:not(.sh-btn) { color: #15140f; font-weight: 600 } .meter .sh-btn { margin-left: 4px }
+/* Out of room: the next place in the grid is the way to get more */
+.app.is-slot { display: flex; justify-content: space-between; gap: 12px; padding: 16px; background: #f2c200; border-color: #f2c200; color: #15140f; --ink: #15140f; --paper: #fffdf3; --signal: #fffdf3 } .app.is-slot:hover, .app.is-slot:focus-within { border-color: #15140f; box-shadow: none }
+.is-slot b { display: block; font-size: 17px; line-height: 1.18; font-stretch: 108% } .is-slot p { margin: 5px 0 0; font-size: 14.5px; line-height: 1.4 } .is-slot .sh-btn { align-self: flex-start }
+/* Just paid: what changed, and the next thing to do */
+.paid { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 18px 40px; flex-wrap: wrap; margin: 4px 0 28px; padding: 26px 28px; background: var(--card); border: 2px solid var(--ink); box-shadow: 8px 8px 0 #f2c200; animation: paid .45s cubic-bezier(.2, .7, .2, 1) both }
+.paid h2 { font-size: clamp(26px, 3vw, 36px); font-stretch: 120%; letter-spacing: -.02em } .paid p { margin: 8px 0 0; color: var(--ink-2); max-width: 56ch }
+.late { display: flex; justify-content: space-between; align-items: center; gap: 10px 20px; flex-wrap: wrap; margin: 0 0 20px; padding: 12px 14px; background: var(--card); border: 1.5px solid var(--ink); border-left: 8px solid var(--stop) } .late > span { flex: 1 1 300px } .late .late-err { flex-basis: 100%; color: var(--stop); font-weight: 600 } .late .late-err:empty { display: none }
+@keyframes paid { from { opacity: 0; transform: translateY(12px) } } @media (prefers-reduced-motion: reduce) { .paid { animation: none } .meter i { transition: none } }
+@media (max-width: 600px) { .paid { padding: 20px 18px } .meter i { width: 72px } .app.is-slot { flex-direction: row; align-items: center } .app.is-slot .sh-btn { align-self: center; flex: none } }
+@media (min-width: 601px) { .app.is-slot { flex-direction: column } }
 .tools { display: flex; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap; min-height: 40px; margin-bottom: 18px }
 .place { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; margin: 0; max-width: none; font: 400 13.5px/1.4 var(--mono); color: var(--mute) } .place > a:not(.sh-btn) { color: var(--ink) }
 .find { display: flex; gap: 10px; flex: 0 1 400px } .find .search { flex: 1 } .find select { flex: none; padding: 9px 30px 9px 12px; font-size: 15px }
@@ -97,7 +109,10 @@ export function dashboard(user, cfg, initial = null) {
   <nav class="tabs" id="tabs" aria-label="Where your apps are"></nav>
 </div></header>
 <div class="w under">
-${initial?.welcome ? `<p class="sh-note" role="status">You're on ${esc(cfg.planNames.solo)}. Thank you.</p>` : ''}
+${initial?.welcome ? `<section class="paid" id="paid" role="status"><div><h2>You’re on ${esc(cfg.planNames.solo)}. Thank you.</h2>
+  <p>You have room for ${cfg.soloPlan.apps} apps now. Everything you’d already made is below, at the same links. ${initial.onboarding?.connected ? 'To add the next one, tell your AI <b>“Put this on Shed.”</b>' : 'Connect your AI to add the next one.'}</p></div>
+  <div class="row">${initial.onboarding?.connected ? '' : '<a class="sh-btn" href="/connect">Connect your AI</a>'}<a class="sh-btn is-quiet" href="/account">See your plan</a></div></section>` : ''}
+<div class="late" id="late" role="status" hidden><span><b>Your last payment didn’t go through.</b> Your apps still work. Update your card to keep your plan.</span><button class="is-small" id="late-go">Update card</button><span class="late-err" id="late-err" role="alert"></span></div>
 <div id="onboard" hidden>
   <div class="ob-head"><h2>Your first app</h2><span class="sh-mute">About two minutes</span></div>
   <ol class="ob">
@@ -122,15 +137,16 @@ ${initial?.welcome ? `<p class="sh-note" role="status">You're on ${esc(cfg.planN
 </div></section>
 </div>
 
-<script>${clientBase(user, cfg)}${CARD_JS}${PASSKEY_JS}
+<script>${clientBase(user, cfg)}${CARD_JS}${PASSKEY_JS}${BILLING_JS}
 let plan = null, all = [], open = false;
+let grow = ${initial?.welcome && cfg.freePlan ? cfg.freePlan.apps : 0}; // just paid: the free plan's app limit, which the meter grows from
 const $ = (id) => document.getElementById(id);
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 // Once someone is using Shed (an app in their list) and has no passkey, offer one, until they add it or say not now.
 function passkeyNudge(o, apps) {
   const box = $('pk-nudge');
   let dismissed = false; try { dismissed = localStorage.getItem('shed-pk-nudge') === 'no'; } catch {}
-  box.hidden = !(window.PublicKeyCredential && navigator.credentials) || dismissed || o.passkeys > 0 || !apps.length;
+  box.hidden = !(window.PublicKeyCredential && navigator.credentials) || dismissed || o.passkeys > 0 || !apps.length || !!$('paid');
 }
 $('pk-nudge-no').addEventListener('click', () => { try { localStorage.setItem('shed-pk-nudge', 'no'); } catch {} $('pk-nudge').hidden = true; });
 $('pk-nudge-add').addEventListener('click', async (e) => {
@@ -145,9 +161,10 @@ $('pk-nudge-add').addEventListener('click', async (e) => {
 });
 function onboarding(o) {
   plan = o.plan;
+  $('late').hidden = !(plan && plan.billing && /^(past_due|unpaid)$/.test(plan.billing.status));
   const box = $('onboard');
   const done = { deployed: o.deployed, shared: o.shared };
-  box.hidden = o.deployed && o.shared;
+  box.hidden = (o.deployed && o.shared) || !!$('paid'); // just paid: one thing at a time
   box.querySelectorAll('[data-step]').forEach((li) => li.classList.toggle('is-done', !!done[li.dataset.step]));
   box.querySelector('[data-connected]').hidden = !o.connected;
 }
@@ -166,7 +183,13 @@ function render() {
   const list = places(), want = location.hash.slice(1);
   const at = list.find((p) => p.id === want) || list[0];
   const lim = plan && (plan.name === 'free' || plan.name === 'solo');
-  $('meter').innerHTML = lim ? '<i style="--used:' + Math.min(100, Math.round(plan.usage.apps / plan.limits.apps * 100)) + '%"></i>' + esc(plan.label) + ' · ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : '';
+  const up = plan && plan.upgrade, full = lim && plan.usage.apps >= plan.limits.apps;
+  const pct = (n) => Math.min(100, Math.round(plan.usage.apps / n * 100)) + '%';
+  // Straight after paying, the bar starts where Free left it and makes room.
+  const from = grow && lim ? pct(grow) : null; grow = 0;
+  $('meter').innerHTML = lim ? '<i style="--used:' + (from || pct(plan.limits.apps)) + '"></i><span>' + esc(plan.label) + ' · ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps</span>' +
+    (up ? '<a ' + (full ? 'class="sh-btn is-small" ' : '') + 'href="/upgrade?plan=solo&from=meter">Upgrade</a>' : '') : '';
+  if (from) { const bar = $('meter').querySelector('i'); bar.getBoundingClientRect(); setTimeout(() => bar.style.setProperty('--used', pct(plan.limits.apps)), 350); }
   $('meter').hidden = !lim; // without a limit, the tabs already say how many
   $('tabs').innerHTML = list.length ? list.map((p) => '<a href="#' + esc(p.id) + '"' + (p === at ? ' aria-current="true"' : '') + '>' + esc(p.name) + '<b>' + p.apps.length + '</b></a>').join('') : '<a href="#all" aria-current="true">All<b>0</b></a>';
   $('tabs').querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -181,11 +204,17 @@ function render() {
   const apps = at.apps.filter(hit).sort($('sort').value === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.updated_at - a.updated_at);
   const tag = (a) => at.id === 'all' && a.team ? (list.find((p) => p.id === 'team/' + a.team) || { name: '' }).name : '';
   const shown = open || q ? apps : apps.slice(0, FIRST);
+  const slot = up && full && !q && (at.id === 'personal' || at.id === 'all') ? '<li class="app is-slot"><div><b>Make room for more.</b><p>' +
+    (plan.usage.apps > plan.limits.apps ? 'You have ' + plan.usage.apps + ' apps, and ' + esc(plan.label) + ' includes ' + plan.limits.apps + '. They all keep working. ' : 'You’ve used all ' + plan.limits.apps + ' apps on ' + esc(plan.label) + '. ') +
+    esc(up.name) + ' has room for ' + up.apps + (up.price ? ', for ' + esc(up.price) : '') + '.</p></div><a class="sh-btn is-small" href="/upgrade?plan=solo&from=slot">Go ' + esc(up.name) + '</a></li>' : '';
   const elsewhere = q && !apps.length ? all.filter(hit).length : 0;
-  $('apps').innerHTML = apps.length ? '<ul class="grid">' + shown.map((a) => card(a, at.team || tag(a), tag(a))).join('') + '</ul>' + (shown.length < apps.length ? '<p class="more"><button class="is-quiet" data-more>Show all ' + apps.length + '</button></p>' : '')
+  $('apps').innerHTML = apps.length ? '<ul class="grid">' + shown.map((a) => card(a, at.team || tag(a), tag(a))).join('') + slot + '</ul>' + (shown.length < apps.length ? '<p class="more"><button class="is-quiet" data-more>Show all ' + apps.length + '</button></p>' : '')
     : '<div class="none">' + (q ? '<p>No apps here match “' + esc($('q').value.trim()) + '”.</p>' + (elsewhere ? '<p><a class="sh-btn is-small" href="#all">See ' + plural(elsewhere, 'match').replace('matchs', 'matches') + ' in All</a></p>' : '') : '<p>No apps yet. Ask your AI to put one on Shed' + (t ? ' for ' + esc(t.name) : '') + '.</p>') + '</div>';
 }
 addEventListener('hashchange', () => { open = false; render(); });
+$('late-go').addEventListener('click', (e) => { $('late-err').textContent = ''; goBilling(e.currentTarget, '/api/billing/portal', {}, (m) => { $('late-err').textContent = m; }); });
+// The thank-you is for now, not for every reload.
+if ($('paid')) history.replaceState(null, '', location.pathname + location.hash);
 $('q').addEventListener('input', render);
 $('sort').addEventListener('change', render);
 document.addEventListener('click', (e) => { if (!e.target.closest('[data-more]')) return; open = true; render(); $('apps').querySelectorAll('.name')[FIRST]?.focus({ preventScroll: true }); });

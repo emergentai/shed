@@ -99,7 +99,8 @@ const EVERY = [
   ['Your code and data', 'Download both whenever you like.'],
 ];
 
-export function pricing(cfg, user) {
+// current: the plan the person reading is on, so their own card doesn't offer to start what they already have.
+export function pricing(cfg, user, current = null) {
   const f = cfg.freePlan || FREE_DEFAULTS;
   const t = cfg.teamPlan || TEAM_DEFAULTS;
   const list = plans(cfg);
@@ -109,7 +110,7 @@ export function pricing(cfg, user) {
     <div><div class="price">${esc(p.price)}</div><div class="per">${esc(p.per)}</div></div>
     <p class="for">${esc(p.for)}</p>
     <ul>${p.lines(f, t, cfg.baseHost).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
-    <a class="sh-btn${p.id === pick ? '' : ' is-quiet'}" href="${esc(p.href)}">${esc(p.cta)}</a>
+    ${p.id === current ? '<a class="sh-btn is-quiet" href="/account">Your plan now</a>' : current && p.id === 'free' ? '<a class="sh-btn is-quiet" href="/">Your apps</a>' : `<a class="sh-btn${p.id === pick ? '' : ' is-quiet'}" href="${esc(p.href)}">${esc(p.cta)}</a>`}
   </div>`).join('');
   const names = planNames(cfg);
   const solo = list.some((p) => p.id === 'solo');

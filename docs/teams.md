@@ -21,7 +21,7 @@ Custom domains (`tools.yourcompany.com`) and longer version history aren't part 
 
 ## Getting a team
 
-On Shed Cloud, choose **Start a team** on the [pricing page](https://shedcloud.dev/pricing). Name the team, pick its address (`acme` for `acme.shedcloud.dev`) and pay by card. You become the team's **admin** and add everyone else. **Billing** on the team's page changes the card, shows invoices and cancels. On your own Shed, see [Self-hosting](#self-hosting).
+On Shed Cloud, choose **Start a team** on the [pricing page](https://shedcloud.dev/pricing). Name the team, pick its address (`acme` for `acme.shedcloud.dev`) and pay by card. You become the team's **admin** and add everyone else. **Billing** on the team's page changes the card, shows invoices and cancels. If the plan ends, the team and its apps stay, and an admin can choose **Restart the plan** on the same page. On your own Shed, see [Self-hosting](#self-hosting).
 
 ## People
 

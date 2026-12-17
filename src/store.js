@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS feedback (
 CREATE TABLE IF NOT EXISTS billing (
   team_slug TEXT PRIMARY KEY, customer TEXT, subscription TEXT, status TEXT NOT NULL, email TEXT, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS billing_subscription ON billing(subscription);
+-- When a paid plan next renews, and when it ends if it's been cancelled. Its own table, so the version before this one still runs on the same database.
+CREATE TABLE IF NOT EXISTS billing_periods (team_slug TEXT PRIMARY KEY, renews_at INTEGER, cancel_at INTEGER);
 CREATE TABLE IF NOT EXISTS passkeys (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, public_key TEXT NOT NULL, alg INTEGER NOT NULL,
   sign_count INTEGER NOT NULL DEFAULT 0, transports TEXT, name TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER);
@@ -426,12 +428,16 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
         FROM teams t JOIN team_members tm ON tm.team_slug = t.slug WHERE tm.email = ? ORDER BY t.name`).all(email);
     },
     teamRole(slug, email) { return slug && email ? q('SELECT role FROM team_members WHERE team_slug = ? AND email = ?').get(slug, email)?.role || null : null; },
-    billing(slug) { return q('SELECT * FROM billing WHERE team_slug = ?').get(slug) || null; },
+    billing(slug) { return q('SELECT b.*, p.renews_at, p.cancel_at FROM billing b LEFT JOIN billing_periods p USING (team_slug) WHERE b.team_slug = ?').get(slug) || null; },
     billingBySubscription(sub) { return sub ? q('SELECT * FROM billing WHERE subscription = ?').get(sub) || null : null; },
-    setBilling(slug, { customer = null, subscription = null, status, email = null }) {
+    // renews_at and cancel_at: leave both out to keep what's there; null clears them.
+    setBilling(slug, { customer = null, subscription = null, status, email = null, renews_at, cancel_at }) {
       q(`INSERT INTO billing VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET customer = COALESCE(excluded.customer, customer),
          subscription = COALESCE(excluded.subscription, subscription), status = excluded.status, email = COALESCE(excluded.email, email), updated_at = excluded.updated_at`)
         .run(slug, customer, subscription, status, email, now());
+      if (renews_at !== undefined || cancel_at !== undefined) {
+        q('INSERT INTO billing_periods VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET renews_at = excluded.renews_at, cancel_at = excluded.cancel_at').run(slug, renews_at ?? null, cancel_at ?? null);
+      }
     },
     allBilling() { return q('SELECT * FROM billing ORDER BY updated_at DESC').all(); },
     teamMembers(slug) { return q("SELECT email, role, added_at FROM team_members WHERE team_slug = ? ORDER BY role = 'admin' DESC, email").all(slug); },

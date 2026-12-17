@@ -1,6 +1,6 @@
 // Team pages: a team's settings on the platform (/teams/<team>), and the team's
 // own address (<team>.<server>), where members find every app the team has.
-import { esc, layout, clientBase } from './pages.js';
+import { esc, layout, clientBase, BILLING_JS } from './pages.js';
 import { CARD_JS, SEARCH_ICON } from './dashboard.js';
 import { BOX_CSS } from './app-page.js';
 
@@ -10,6 +10,9 @@ const CSS = `${BOX_CSS}
 .scroll.is-team { max-height: 460px }
 .status { margin: 0 0 18px; padding: 11px 14px; max-width: none; background: var(--card); border: 1.5px solid var(--hair); border-left: 5px solid #f2c200 }
 @media (max-width: 600px) { .head .search { flex: 1 0 100% } }
+.status { display: flex; justify-content: space-between; align-items: center; gap: 10px 20px; flex-wrap: wrap } .status > span { flex: 1 1 300px } .status.is-bad { border-left-color: var(--stop) } .status .bill-err { flex-basis: 100%; color: var(--stop); font-weight: 600 } .status .bill-err:empty { display: none }
+.ready { margin: 0 0 24px; padding: 26px 28px; background: var(--card); border: 2px solid var(--ink); box-shadow: 8px 8px 0 #f2c200; animation: ready .45s cubic-bezier(.2, .7, .2, 1) both } .ready h2 { font-size: clamp(26px, 3vw, 36px); font-stretch: 120%; letter-spacing: -.02em } .ready p { margin: 8px 0 0; color: var(--ink-2); max-width: 64ch }
+@keyframes ready { from { opacity: 0; transform: translateY(12px) } } @media (prefers-reduced-motion: reduce) { .ready { animation: none } }
 `;
 const askFor = (name) => `“Put this on Shed for ${esc(name)}.”`;
 
@@ -17,9 +20,12 @@ const askFor = (name) => `“Put this on Shed for ${esc(name)}.”`;
 export function teamPage(user, cfg, slug) {
   return layout(slug, `
 <div id="team"><header class="sun bar is-plain"><div class="w"><a class="back" href="/">← Your apps</a><h1>${esc(slug)}</h1></div></header><div class="w under"><p class="sh-mute">Loading…</p></div></div>
-<script>${clientBase(user, cfg)}${CARD_JS}
+<script>${clientBase(user, cfg)}${CARD_JS}${BILLING_JS}
 const SLUG = ${JSON.stringify(slug)};
 let flash = '', team = null, q = '';
+// Back from paying: say so once, not on every reload.
+const CAME = new URLSearchParams(location.search), WELCOME = CAME.get('welcome'), ASKED = CAME.get('asked');
+if (WELCOME) history.replaceState(null, '', location.pathname + location.hash);
 const $ = (id) => document.getElementById(id);
 const roles = [['member', 'Member'], ['admin', 'Admin'], ['none', 'Remove']];
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
@@ -27,7 +33,7 @@ const people = (n) => n + (n === 1 ? ' person' : ' people');
 // Someone who just started the team lands on People: adding them is the next thing to do.
 function showTab() {
   if (!team) return;
-  const welcome = new URLSearchParams(location.search).has('welcome');
+  const welcome = WELCOME && WELCOME !== 'back';
   const id = ['apps', 'people'].includes(location.hash.slice(1)) ? location.hash.slice(1) : welcome ? 'people' : 'apps';
   document.querySelectorAll('.tabs a').forEach((t) => { if (t.hash === '#' + id) t.setAttribute('aria-current', 'true'); else t.removeAttribute('aria-current'); });
   document.querySelectorAll('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== id));
@@ -48,12 +54,18 @@ async function load() {
   const admin = t.role === 'admin' || IS_ADMIN;
   const note = flash; flash = '';
   const L = t.limits, U = t.usage;
+  const over = t.billing === 'canceled' || t.billing === 'incomplete_expired', late = t.billing === 'past_due' || t.billing === 'unpaid';
   const head = '<header class="sun bar"><div class="w"><a class="back" href="/">← Your apps</a><div class="bar-row"><div class="who-app"><h1>' + esc(t.name) + '</h1>' +
     '<div class="app-meta"><a href="' + esc(t.url) + '">' + esc(host(t.url)) + '</a><span>' + plural(U.apps, 'app') + (L.apps ? ' of ' + L.apps : '') + '</span><span>' + people(U.members) + (L.members ? ' of ' + L.members : '') + '</span><span>' + (t.role ? 'You’re ' + (t.role === 'admin' ? 'an admin' : 'a member') : 'You run this Shed') + '</span></div></div>' +
     '<div class="acts">' + (admin && t.billing ? '<button class="is-quiet is-small" id="billing">Billing</button>' : '') + '<a class="sh-btn is-small" href="' + esc(t.url) + '">Open team page</a></div></div>' +
     '<nav class="tabs" aria-label="About this team"><a href="#apps">Apps<b>' + t.apps.length + '</b></a><a href="#people">People<b>' + t.members.length + '</b></a></nav></div></header>';
-  const status = (t.billing && t.billing !== 'active' && t.billing !== 'trialing' ? '<p role="status" class="status">Payment for this team is ' + esc(t.billing.replace('_', ' ')) + '. Its apps still work. ' + (admin ? 'Update the card under Billing.' : 'Ask an admin to update the card.') + '</p>' : '') +
-    (new URLSearchParams(location.search).has('welcome') ? '<p role="status" class="status">Your team is ready. Add people below.</p>' : '');
+  const line = (bad, text, btn) => '<div role="status" class="status' + (bad ? ' is-bad' : '') + '"><span>' + text + '</span>' + (admin ? btn : '') + '<span class="bill-err" role="alert"></span></div>';
+  const status = (late ? line(true, '<b>The last payment for this team didn’t go through.</b> Its apps still work. ' + (admin ? 'Update the card to keep the plan.' : 'Ask an admin to update the card.'), '<button class="is-small" data-bill="portal">Update card</button>')
+    : over ? line(true, '<b>This team’s plan has ended.</b> Its apps still work, and nothing was deleted. ' + (admin ? 'Start it again to keep the team going.' : 'An admin can start it again.'), '<button class="is-small" data-bill="restart">Restart the plan</button>')
+    : t.plan_ends_at ? line(false, 'This team’s plan ends on <b>' + new Date(t.plan_ends_at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) + '</b>.', '<button class="is-quiet is-small" data-bill="portal">Keep the plan</button>') : '') +
+    (WELCOME ? '<section class="ready" role="status"><h2>' + (WELCOME === 'back' ? 'Welcome back, ' + esc(t.name) + '.' : esc(t.name) + ' is ready.') + '</h2><p>' +
+      (WELCOME === 'back' ? 'The team’s plan is on again, and everything is where you left it.' : (ASKED ? '<b>' + esc(ASKED) + '</b> was taken while you were paying, so your address is <b>' + esc(host(t.url)) + '</b>. ' : 'You’re its admin. ') +
+      'Add the people you work with below. Then tell your AI <b>“Put this on Shed for ' + esc(t.name) + '.”</b>') + '</p></section>' : '');
   const apps = '<div class="head"><p class="say">To add an app, tell your AI <b>“Put this on Shed for ' + esc(t.name) + '.”</b></p>' +
     (t.apps.length > 8 ? '<label class="search">${SEARCH_ICON}<input type="search" id="q" placeholder="Find an app" aria-label="Find an app" autocomplete="off"></label>' : '') + '</div><div id="cards"></div>';
   const list = '<div class="people scroll is-team">' + t.members.map((m) => '<div><span class="sh-mono cut" title="' + esc(m.email) + '">' + esc(m.email) + '</span>' +
@@ -71,10 +83,10 @@ async function load() {
   el.querySelector('.people').scrollTop = was;
   if ($('q')) { $('q').value = q; $('q').addEventListener('input', (e) => { q = e.target.value; drawApps(); }); }
 }
-document.addEventListener('click', async (e) => {
-  if (e.target.id !== 'billing') return;
-  e.target.disabled = true;
-  try { location.href = (await api('/api/teams/' + SLUG + '/billing', {})).url; } catch (err) { alert(err.message); e.target.disabled = false; }
+document.addEventListener('click', (e) => {
+  const b = e.target, kind = b.id === 'billing' ? 'portal' : b.dataset.bill; if (!kind) return;
+  const out = b.closest('.status') && b.closest('.status').querySelector('.bill-err'); if (out) out.textContent = '';
+  goBilling(b, kind === 'restart' ? '/api/billing/checkout' : '/api/teams/' + SLUG + '/billing', kind === 'restart' ? { team: SLUG } : {}, (m) => { if (out) out.textContent = m; else alert(m); });
 });
 const change = async (members, invite) => {
   try {
