@@ -25,7 +25,7 @@ On Shed Cloud, choose **Start a team** on the [pricing page](https://shedcloud.d
 
 ## People
 
-Admins add and remove people on the team's page (**Your apps → Your teams → the team**) or from a terminal:
+Admins add and remove people on the team's page (**Your apps → the team's tab → Manage team**) or from a terminal:
 
 ```sh
 npx shedcloud team add acme ann@acme.com bob@acme.com --invite   # --invite emails each a sign-in link

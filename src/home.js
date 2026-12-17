@@ -5,14 +5,17 @@ import { plans, FREE_DEFAULTS, TEAM_DEFAULTS } from './plans.js';
 import { USE_CASES } from './usecases-data.js';
 import { worksWith } from './logos.js';
 
-/** The landing page's styles, shared with the use case pages. */
-export const LANDING_CSS = `
-main.page { max-width: none; padding: 0 } body > .sh-foot { margin-top: 0; border-top: 0 }
+/** The yellow top bar and full-width bands: the landing page, /connect, the dashboard and an app's page. */
+export const SUN_CSS = `main.page { max-width: none; padding: 0 } body > .sh-foot { margin-top: 0; border-top: 0 }
 .sh-top .sh-frame, .sh-foot .sh-frame, .w { max-width: 1240px }
 .w { margin: 0 auto; padding: 0 28px }
 .sun { --ink: #15140f; --ink-2: #39331d; --paper: #f2c200; --paper-2: #e2b400; --mute: #5d4d0c; --hair: rgba(21, 20, 15, .22); --signal: #fffdf3; background: var(--paper); color: var(--ink) }
-.night { --ink: #f4f2ea; --ink-2: #c3bfb2; --paper: #15140f; --paper-2: #24221b; --mute: #948f81; --hair: rgba(244, 242, 234, .17); background: var(--paper); color: var(--ink) }
 body > .sh-top { --ink: #15140f; --ink-2: #39331d; --paper: #f2c200; --mute: #5d4d0c; --hair: rgba(21, 20, 15, .35); --signal: #fffdf3; background: #f2c200; color: #15140f; border-bottom: 0 }
+`;
+
+/** The landing page's styles, shared with the use case pages. */
+export const LANDING_CSS = `
+${SUN_CSS}.night { --ink: #f4f2ea; --ink-2: #c3bfb2; --paper: #15140f; --paper-2: #24221b; --mute: #948f81; --hair: rgba(244, 242, 234, .17); background: var(--paper); color: var(--ink) }
 .home h2 { font-size: clamp(34px, 4.7vw, 64px); line-height: .98; font-weight: 800; font-stretch: 122%; letter-spacing: -.03em; max-width: 18ch; text-wrap: balance }
 .home .sub { font-size: 19px; line-height: 1.5; color: var(--ink-2); max-width: 52ch; margin: 20px 0 0 }
 .home .band { padding: 128px 0 }

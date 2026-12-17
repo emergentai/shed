@@ -82,40 +82,6 @@ textarea { width: 100%; min-height: 180px; resize: vertical; line-height: 1.45 }
 }
 
 
-/* Dashboard */
-#apps { margin-top: 36px }
-.group + .group { margin-top: 64px }
-.group-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 16px }
-.group-head h2 { font-size: 26px; overflow-wrap: anywhere }
-.group-head h2 .sh-label { display: block; margin-bottom: 10px }
-.group-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font: 400 13px/1.5 var(--mono); color: var(--mute) }
-.group-meta a { color: var(--ink) }
-.group-empty { padding: 20px 18px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); color: var(--ink-2) }
-.apps { table-layout: fixed }
-.apps td { vertical-align: middle }
-.apps col.c-app { width: 32% } .apps col.c-access { width: 34% } .apps col.c-ver { width: 14% } .apps col.c-you { width: 10% } .apps col.c-act { width: 10% }
-.apps .ver { font: 400 14px/1.3 var(--mono) } .apps .ver span { color: var(--mute) }
-.apps .name, .apps .addr { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.apps .name { font-weight: 700; font-stretch: 110%; font-size: 17px }
-.apps .addr { font-family: var(--mono); font-size: 13px; color: var(--mute); text-decoration: none }
-.apps .addr:hover { color: #15140f }
-.apps .access { font-size: 14px; color: var(--ink-2) }
-.apps .access-m { display: none }
-.inv { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink-2); margin-top: 10px; text-transform: none; letter-spacing: 0; font-weight: 400 }
-.inv input { width: auto; margin: 0 }
-button.is-danger.is-quiet { color: var(--stop); border-color: var(--stop) }
-button.is-danger.is-quiet:hover { background: var(--stop); color: #fff }
-.apps tr.is-link { cursor: pointer }
-.apps tr.is-link:hover td { background: var(--paper-2) }
-.apps a.name { color: inherit; text-decoration: none } .apps a.name:hover { text-decoration: underline; background: none; color: inherit }
-/* Inset every row, so text never touches the edge of a hovered row's shaded band. */
-.apps th:first-child, .apps td:first-child { padding-left: 18px } .apps th:last-child, .apps td:last-child { padding-right: 18px }
-.people > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--hair) }
-.people .sh-mono { overflow: hidden; text-overflow: ellipsis }
-.people select { padding: 6px 28px 6px 8px; font-size: 14px }
-.add { display: grid; grid-template-columns: 1fr auto auto; gap: 8px }
-@media (max-width: 720px) { .apps .access-m { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; white-space: normal } .add { grid-template-columns: 1fr } .apps .name, .apps .addr { white-space: normal; overflow-wrap: anywhere } .apps col.c-access, .apps col.c-ver, .apps th:nth-child(2), .apps td:nth-child(2), .apps th:nth-child(3), .apps td:nth-child(3) { display: none } .apps col.c-app { width: 50% } .apps col.c-you { width: 24% } .apps col.c-act { width: 26% } .apps th:first-child, .apps td:first-child { padding-left: 12px } .apps th:last-child, .apps td:last-child { padding-right: 12px } }
-.entries + .entries { margin-top: 26px }
 .empty { padding: 34px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
 `;
 
@@ -173,10 +139,11 @@ export const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 export { home } from './home.js';
 export { start, pricing } from './onboard.js';
 export { useCases, useCasePage } from './usecases.js';
+export { dashboard } from './dashboard.js';
+export { appPage } from './app-page.js';
 export { connect } from './connect.js';
 export { migrate } from './migrate.js';
 export { teamPage, teamHome } from './teams.js';
-import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
 import { DEFAULT_SERVER } from './client.js';
 
 // A quiet way to report an app for abuse, on Shed's own pages about that app (Shed adds nothing to apps' pages).
@@ -244,10 +211,10 @@ export function login(next, { email = '', error = '', appName = '', google = fal
 </script>`, null, { signingIn: true });
 }
 
-const KEY_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4M18 5l2 2M15 8l2 2"/></svg>`;
+export const KEY_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4M18 5l2 2M15 8l2 2"/></svg>`;
 
 // Base64url both ways, and a JSON POST that throws the server's message. Shared by sign-in and the account page.
-const PASSKEY_JS = `
+export const PASSKEY_JS = `
 const fromB64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const toB64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
 const post = async (p, body, method) => {
@@ -401,25 +368,6 @@ export function noAccess(email, app, ownerEmail, home) {
 </div>`, null, { home });
 }
 
-const OB_CSS = `
-.nexts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 40px; margin-top: 22px } .nexts > div { border-top: 2px solid var(--ink); padding: 16px 0 22px } .nexts h3 { font-size: 18px } .nexts p { color: var(--ink-2); margin: 6px 0 0 } @media (max-width: 760px) { .nexts { grid-template-columns: 1fr } }
-#onboard { margin: 40px 0 56px }
-.ob-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 12px; border-bottom: 2px solid var(--ink) }
-.ob { list-style: none; margin: 0; padding: 0; counter-reset: ob }
-.ob > li { counter-increment: ob; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px 16px; padding: 20px 0; border-bottom: 1px solid var(--hair) }
-.ob > li::before { content: counter(ob, decimal-leading-zero); grid-row: span 4; font: 500 14px/1.4 var(--mono); color: var(--mute) }
-.ob > li > * { grid-column: 2 } .ob > li > b { font-size: 18px; font-stretch: 110% }
-.ob > li > span { color: var(--ink-2); max-width: 70ch }
-.ob .prompt { margin: 10px 0 6px; max-width: 760px }
-.ob > li.is-done::before { content: "✓"; color: var(--go); font-size: 18px }
-.ob > li.is-done > b { text-decoration: line-through; text-decoration-color: var(--mute) }
-.ob > li.is-done > :not(b) { display: none }
-.pk-nudge { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; margin: 0 0 36px; font-family: inherit; font-size: 15px }
-.pk-nudge svg { vertical-align: -3px; margin-right: 8px }
-.pk-acts { display: flex; gap: 8px } .pk-nudge .pk-err { flex-basis: 100%; margin: 0; background: var(--paper) }
-.ob-acts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px }
-`;
-
 // Client helpers shared by the dashboard and an app's settings page.
 export const clientBase = (user, cfg) => `
 const ORG = ${JSON.stringify(cfg.orgDomain)};
@@ -454,339 +402,6 @@ function access(a, inTeam) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 `;
-
-// initial: { onboarding, apps } from the server, so the first paint is the finished page.
-export function dashboard(user, cfg, initial = null) {
-  return layout('Your apps', `<style>${PROMPT_CSS}${OB_CSS}</style>
-<div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div><div class="head-acts" style="display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-quiet is-small" href="/migrate">Move an app</a><a class="sh-btn is-small" href="/connect">Connect your AI</a></div></div>
-${initial?.welcome ? `<p class="sh-note" role="status">You're on ${esc(cfg.planNames.solo)}. Thank you.</p>` : ''}
-<div id="onboard" hidden>
-  <div class="ob-head"><h2>Your first app</h2><span class="sh-mute">About two minutes</span></div>
-  <ol class="ob">
-    <li data-step="deployed"><b>Put something online</b><span>Connect Claude or ChatGPT once, then say “put this on Shed” about anything you’ve made there.</span>
-      <span class="ob-acts"><a class="sh-btn is-small" href="/connect">Connect your AI</a><span class="sh-mute" data-connected hidden>✓ Connected. Say “put this on Shed”.</span></span>
-      ${promptBox(agentPrompt(cfg), 'Or tell your coding agent')}</li>
-    <li data-step="shared"><b>Share it</b><span>Choose <b>Manage</b> next to your app and add people by email, or ask your AI to share it. They get a link to sign in with, and you decide who can edit.</span></li>
-  </ol>
-</div>
-<div class="sh-note pk-nudge" id="pk-nudge" hidden><span>${KEY_ICON}<b>Skip the email next time.</b></span>
-  <span class="pk-acts"><button class="is-small" id="pk-nudge-add">Add a passkey</button><button class="is-quiet is-small" id="pk-nudge-no" aria-label="Don't show this again">Not now</button></span></div>
-<div id="apps"><p class="sh-mute">Loading…</p></div>
-
-<section class="section"><h2>What to try next</h2>
-<div class="nexts">
-  <div><h3>Ask for a change</h3><p>Tell your AI what to fix or add. It updates the app and the link stays the same.</p></div>
-  <div><h3>Ask about your app</h3><p>“Who signed up this week?” “Did anyone hit an error?” Your AI can look it up for you.</p></div>
-  <div><h3>Make another</h3><p>A poll, a sign-up form, a tracker, a lunch order. ${cfg.site ? `<a href="/use-cases">See some examples</a> or <a href="/docs/build-an-app">build one step by step</a>.` : '<a href="/docs/build-an-app">Build one step by step</a>.'}</p></div>
-</div></section>
-
-<script>${clientBase(user, cfg)}${PASSKEY_JS}
-let plan = null;
-// Once someone is using Shed (an app in their list) and has no passkey, offer one, until they add it or say not now.
-function passkeyNudge(o, apps) {
-  const box = document.getElementById('pk-nudge');
-  let dismissed = false; try { dismissed = localStorage.getItem('shed-pk-nudge') === 'no'; } catch {}
-  box.hidden = !(window.PublicKeyCredential && navigator.credentials) || dismissed || o.passkeys > 0 || !apps.length;
-}
-document.getElementById('pk-nudge-no').addEventListener('click', () => { try { localStorage.setItem('shed-pk-nudge', 'no'); } catch {} document.getElementById('pk-nudge').hidden = true; });
-document.getElementById('pk-nudge-add').addEventListener('click', async (e) => {
-  const box = document.getElementById('pk-nudge'), btn = e.currentTarget;
-  btn.disabled = true;
-  try { await addPasskey(); box.innerHTML = '<span>✓ <b>Passkey added.</b></span>'; }
-  catch (x) {
-    if (x.name === 'AbortError' || x.name === 'NotAllowedError') return;
-    box.querySelector('.pk-err')?.remove();
-    box.insertAdjacentHTML('beforeend', '<span class="pk-err form-error">' + esc(x.name === 'InvalidStateError' ? 'This device already has a Shed passkey for you.' : x.message) + '</span>');
-  } finally { btn.disabled = false; }
-});
-function onboarding(o) {
-  plan = o.plan;
-  const box = document.getElementById('onboard');
-  const done = { deployed: o.deployed, shared: o.shared };
-  box.hidden = o.deployed && o.shared;
-  box.querySelectorAll('[data-step]').forEach((li) => li.classList.toggle('is-done', !!done[li.dataset.step]));
-  box.querySelector('[data-connected]').hidden = !o.connected;
-}
-function table(list, inTeam) {
-  // Owners manage an app on its own page; the row only says who can open it.
-  return '<table class="sh-ledger apps"><colgroup><col class="c-app"><col class="c-access"><col class="c-ver"><col class="c-you"><col class="c-act"></colgroup><thead><tr><th>App</th><th>Who can open it</th><th>Version</th><th>You</th><th></th></tr></thead><tbody>' +
-    list.map((a) => {
-      const manage = '/apps/' + encodeURIComponent(a.slug);
-      const owner = a.role === 'owner';
-      const who = esc(access(a, inTeam));
-      return '<tr' + (owner ? ' class="is-link" data-href="' + manage + '"' : '') + '><td>' + (owner ? '<a class="name" href="' + manage + '">' + esc(a.name) + '</a>' : '<span class="name">' + esc(a.name) + '</span>') +
-        '<a class="addr" href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span class="access-m">' + who + '</span></td>' +
-        '<td class="access">' + who + '</td>' +
-        '<td class="ver">v' + a.version + '<br><span>' + ago(a.updated_at) + '</span></td><td><span class="sh-tape' + (owner ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></td>' +
-        '<td style="text-align:right">' + (owner ? '<a class="sh-btn is-quiet is-small" href="' + manage + '">Manage</a>' : '<a class="sh-btn is-quiet is-small" href="' + esc(a.url) + '">Open</a>') + '</td></tr>';
-    }).join('') + '</tbody></table>';
-}
-const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
-const group = (title, meta, action, body) => '<section class="group"><div class="group-head"><div><h2>' + title + '</h2><p class="group-meta">' + meta + '</p></div>' + action + '</div>' + body + '</section>';
-function teamGroup(t, list) {
-  const page = '/teams/' + encodeURIComponent(t.slug);
-  const meta = '<a href="' + esc(t.url) + '">' + esc(host(t.url)) + '</a><span>' + (t.limits.apps ? t.usage.apps + ' of ' + t.limits.apps + ' apps' : plural(t.usage.apps, 'app')) +
-    '</span><span>' + (t.usage.members === 1 ? '1 person' : t.usage.members + ' people') + '</span>';
-  return group('<span class="sh-label">Team</span>' + esc(t.name), meta,
-    '<a class="sh-btn is-quiet is-small" href="' + page + '">' + (t.role === 'admin' ? 'Manage' : 'Details') + '</a>',
-    list.length ? table(list, true) : '<p class="group-empty">No apps yet.</p>');
-}
-// Every app is listed once, under whose it is: each team's, then your own, then what others shared with you.
-function render(apps) {
-  const lim = plan && (plan.name === 'free' || plan.name === 'solo') ? plan.label + ' · ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : '';
-  document.getElementById('count').textContent = lim || apps.length + (apps.length === 1 ? ' app' : ' apps');
-  const teams = (plan && plan.teams) || [];
-  const inMine = new Set(teams.map((t) => t.slug));
-  const rest = apps.filter((a) => !inMine.has(a.team));
-  const own = rest.filter((a) => a.role === 'owner');
-  const shared = rest.filter((a) => a.role !== 'owner');
-  let html = teams.map((t) => teamGroup(t, apps.filter((a) => a.team === t.slug))).join('');
-  // With no teams and nothing shared, the page title already says whose these are.
-  const alone = !teams.length && !shared.length;
-  if (own.length) html += alone ? table(own) : group('Personal', '<span>' + plural(own.length, 'app') + '</span>', '', table(own));
-  if (shared.length) html += group('Shared with you', '<span>' + plural(shared.length, 'app') + '</span>', '', table(shared));
-  document.getElementById('apps').innerHTML = html;
-}
-// The whole row opens an app's settings, except clicks on its own links.
-document.addEventListener('click', (e) => {
-  const tr = e.target.closest('tr[data-href]');
-  if (!tr || e.target.closest('a, button') || getSelection().toString()) return;
-  location.href = tr.dataset.href;
-});
-const INITIAL = ${JSON.stringify(initial).replace(/</g, '\\u003c')};
-const fail = (e) => { document.getElementById('apps').innerHTML = '<div class="sh-note is-bad">' + esc(e.message) + '</div>'; };
-if (INITIAL) { onboarding(INITIAL.onboarding); render(INITIAL.apps); passkeyNudge(INITIAL.onboarding, INITIAL.apps); }
-else api('/api/onboarding').then((o) => { onboarding(o); return o; }, () => null)
-  .then((o) => api('/api/apps').then((r) => { render(r.apps); if (o) passkeyNudge(o, r.apps); })).catch(fail);
-</script>`, user);
-}
-
-const APP_CSS = `
-.back { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--mute); text-decoration: none }
-.back:hover { color: var(--ink); background: none; text-decoration: underline }
-.app-head { padding: 26px 0 34px; border-bottom: 2px solid var(--ink) }
-.app-head h1 { margin-top: 12px; overflow-wrap: anywhere }
-.app-meta { font: 400 14px/1.7 var(--mono); color: var(--mute); margin-top: 14px; display: flex; flex-wrap: wrap; gap: 0 18px }
-.app-meta a { color: var(--ink) }
-.app-head .row { margin-top: 24px }
-.set { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 56px; padding: 40px 0; border-bottom: 1px solid var(--hair) }
-.set:last-child { border-bottom: 0 }
-.set-h h2 { font-size: 21px }
-.set-h p { margin-top: 10px; color: var(--ink-2); font-size: 15px; line-height: 1.5; max-width: 36ch }
-.set-h p b { color: var(--ink) }
-.set.is-danger h2 { color: var(--stop) }
-.grants { border-top: 1px solid var(--hair) }
-.grant { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 14px 0; border-bottom: 1px solid var(--hair);
-  font: 400 15.5px/1.35 var(--sans); text-transform: none; letter-spacing: 0; color: var(--ink) }
-.grant small { display: block; color: var(--mute); font-size: 13.5px; margin-top: 3px }
-.grant select { width: 140px; flex: none; padding: 8px 28px 8px 10px; font-size: 15px }
-.grant input { width: 240px; flex: none; padding: 8px 10px; font-size: 15px }
-.grant.is-sub { padding-left: 22px; position: relative }
-.grant.is-sub::before { content: ""; position: absolute; left: 6px; top: 0; height: 50%; width: 10px; border-left: 1.5px solid var(--hair); border-bottom: 1.5px solid var(--hair) }
-.grant.is-sub[hidden] { display: none }
-.versions .sh-mono { min-width: 0 }
-.stats { display: flex; gap: 40px; flex-wrap: wrap; align-items: flex-end }
-.stat b { display: block; font: 700 40px/1 var(--sans); font-stretch: 110% } .stat span { font-size: 14px; color: var(--ink-2) }
-.bars { display: flex; align-items: flex-end; gap: 2px; height: 56px; margin-top: 20px; border-bottom: 1px solid var(--hair) }
-.bars i { flex: 1; height: 100%; display: flex; align-items: flex-end; cursor: default }
-.bars i::after { content: ''; display: block; width: 100%; height: var(--h); min-height: 0; background: var(--ink); border-radius: 4px 4px 0 0 }
-.bars i.is-zero::after { height: 0 }
-.bars i:hover::after { background: var(--signal) }
-.bars-axis { display: flex; justify-content: space-between; font: 12px/1.6 var(--mono); color: var(--mute); margin-top: 4px }
-.opt { display: flex; gap: 12px; align-items: flex-start; text-transform: none; letter-spacing: 0; font: 600 16px/1.45 var(--sans); color: var(--ink) }
-.opt input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--ink) }
-.opt small { display: block; color: var(--ink-2); font: 400 14px/1.5 var(--sans); margin-top: 2px }
-.kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px 14px; align-items: center; margin-top: 16px }
-.kv > span { font-size: 14px; color: var(--ink-2) }
-@media (max-width: 560px) { .kv { grid-template-columns: 1fr } }
-.snippet { font: 13px/1.5 var(--mono); background: var(--paper-2); padding: 10px 12px; margin-top: 12px; overflow-x: auto; white-space: pre }
-@media (max-width: 860px) { .set { grid-template-columns: 1fr; gap: 20px; padding: 30px 0 } .set-h p { max-width: 60ch } }
-@media (max-width: 560px) { .grant { flex-wrap: wrap } .grant select, .grant input { width: 100% } }
-`;
-
-// One app's settings: who can open it, its versions, and deleting it.
-// Owners change things here; anyone else with access sees a read-only summary.
-export function appPage(user, cfg, slug) {
-  return layout(slug, `<style>${APP_CSS}</style>
-<a class="back" href="/">← Your apps</a>
-<div id="app"><p class="sh-mute" style="margin-top:26px">Loading…</p></div>
-<script>${clientBase(user, cfg)}
-const SLUG = ${JSON.stringify(slug)};
-let flash = '';
-const roles = [['viewer', 'Can view'], ['editor', 'Can edit'], ['owner', 'Owner'], ['none', 'Remove']];
-const grants = [['none', 'No access'], ['viewer', 'Can view'], ['editor', 'Can edit']];
-const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
-function section(title, blurb, body, cls) {
-  return '<section class="set' + (cls ? ' ' + cls : '') + '"><div class="set-h"><h2>' + title + '</h2>' + (blurb ? '<p>' + blurb + '</p>' : '') + '</div><div class="set-b">' + body + '</div></section>';
-}
-async function load() {
-  const el = document.getElementById('app');
-  let a;
-  try { a = await api('/api/apps/' + SLUG); }
-  catch (err) {
-    el.innerHTML = '<div class="app-head"><h1 class="h-msg">' + (err.status === 404 ? 'No app here.' : 'Something went wrong.') + '</h1><p class="lead" style="margin-top:14px">' + esc(err.message) + '</p></div>';
-    return;
-  }
-  document.title = a.name + ' — Shed';
-  const owner = a.role === 'owner';
-  const note = flash; flash = '';
-  const head = '<header class="app-head"><div class="row"><span class="sh-label">App</span><span class="sh-tape' + (owner ? '' : ' is-ghost') + '">' + esc(a.role) + '</span></div>' +
-    '<h1 class="h-msg">' + esc(a.name) + '</h1>' +
-    '<div class="app-meta"><a href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span>v' + a.version + ', ' + ago(a.updated_at) + '</span><span>' + plural(a.records, 'entry').replace('entrys', 'entries') + ' saved</span></div>' +
-    '<div class="row"><a class="sh-btn" href="' + esc(a.url) + '">Open app</a><button class="is-quiet" data-copy-link="' + esc(a.url) + '">Copy link</button></div></header>';
-  if (!owner) {
-    el.innerHTML = head + section('Who can open it', esc(access(a)) + '.', '<p class="sh-mute">To change this, ask ' + esc(a.owner) + '.</p>');
-    return;
-  }
-  const people = '<div class="people">' +
-    '<div><span class="sh-mono">' + esc(a.owner) + '</span><span class="sh-label">Creator</span></div>' +
-    a.members.map((m) => '<div><span class="sh-mono">' + esc(m.email) + '</span>' + sel(m.role, roles, 'data-member="' + esc(m.email) + '" aria-label="Role for ' + esc(m.email) + '"') + '</div>').join('') + '</div>' +
-    '<form data-act="add" style="margin-top:18px"><div class="add"><input type="email" name="email" placeholder="name@example.com" required aria-label="Email to add">' + sel('viewer', roles.slice(0, 3), 'name="role" aria-label="Role"') + '<button>Add</button></div>' +
-    '<label class="inv"><input type="checkbox" name="invite" checked> Email an invite</label></form>' +
-    (note ? '<p class="sh-note" role="status" style="margin-top:14px">' + esc(note) + '</p>' : '');
-  const signedIn = a.signin_role && a.signin_role !== 'none';
-  const general = '<div class="grants">' +
-    (ORG ? '<label class="grant"><span>Everyone at ' + esc(ORG) + '</span>' + sel(a.org_role, grants, 'data-k="org_role"') + '</label>' : '') +
-    '<label class="grant"><span>Anyone with the link, signed in</span>' + sel(a.signin_role || 'none', grants, 'data-k="signin_role"') + '</label>' +
-    '<label class="grant is-sub"' + (signedIn || a.signin_domain ? '' : ' hidden') + '><span>…only emails at</span><input data-domain value="' + esc(a.signin_domain || '') + '" placeholder="yourcompany.com" aria-label="Only emails at this domain"></label>' +
-    '<label class="grant"><span>Anyone with the link</span>' + sel(a.public_role, grants, 'data-k="public_role"') + '</label></div>';
-  const versions = '<div class="people versions">' +
-    a.versions.slice(0, 6).map((v) => '<div><span class="sh-mono">v' + v.version + ' <span class="sh-mute">' + ago(v.created_at) + ' · ' + esc(v.created_by) + '</span></span>' +
-      (v.version === a.version ? '<span class="sh-tape is-signal">Live</span>' : '<button class="is-quiet is-small" data-restore="' + v.version + '">Restore</button>') + '</div>').join('') + '</div>' +
-    (a.versions.length > 6 ? '<p class="sh-mute" style="font-size:14px;margin-top:10px">' + (a.versions.length - 6) + ' older versions: <code>npx shedcloud info ' + esc(SLUG) + '</code></p>' : '');
-  const v = a.visits, st = a.settings;
-  const peak = Math.max(1, ...v.daily.map((d) => d.visitors));
-  const visits = '<div class="stats"><div class="stat"><b>' + v.visitors + '</b><span>' + (v.visitors === 1 ? 'visitor' : 'visitors') + ', 30 days</span></div><div class="stat"><b>' + v.views + '</b><span>views</span></div></div>' +
-    '<div class="bars" role="img" aria-label="Visitors per day over the last 30 days">' + v.daily.map((d) => '<i class="' + (d.visitors ? '' : 'is-zero') + '" style="--h:' + Math.round(d.visitors / peak * 100) + '%" title="' + d.date + ': ' + d.visitors + ' visitor' + (d.visitors === 1 ? '' : 's') + ', ' + d.views + ' view' + (d.views === 1 ? '' : 's') + '"></i>').join('') + '</div>' +
-    '<div class="bars-axis"><span>' + v.daily[0].date + '</span><span>today</span></div>' +
-    (v.people.length ? '<p style="margin:22px 0 6px"><b>Who opened it</b></p><div class="people">' + v.people.map((x) => '<div><span class="sh-mono">' + esc(x.email) + '</span><span class="sh-mute" style="font-size:14px">' + ago(x.last_at) + ' · ' + x.views + (x.views === 1 ? ' view' : ' views') + '</span></div>').join('') + '</div>'
-      : '<p class="sh-mute" style="margin-top:18px;font-size:14px">' + (v.visitors ? 'Nobody signed in yet.' : 'Nobody yet. Share the link.') + '</p>');
-  const files = !a.files ? '' : a.files.count ? '<p class="sh-mute" style="font-size:14px">' + a.files.count + (a.files.count === 1 ? ' file, ' : ' files, ') + (a.files.bytes < 1048576 ? Math.max(1, Math.round(a.files.bytes / 1024)) + ' KB' : (a.files.bytes / 1048576).toFixed(1) + ' MB') + '</p><div class="people">' +
-      a.files.recent.map((f) => '<div><span class="sh-mono"><a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.name) + '</a> <span class="sh-mute">' + Math.max(1, Math.round(f.size / 1024)) + ' KB · ' + esc(f.created_by || 'anonymous') + ' · ' + ago(f.created_at) + '</span></span><button class="is-quiet is-small" data-file="' + esc(f.id) + '">Remove</button></div>').join('') + '</div>'
-    : '<p class="sh-mute">None yet.</p>';
-  const notify = '<label class="opt"><input type="checkbox" data-set="notify"' + (st.notify ? ' checked' : '') + '><span>Email ' + (a.owner === ME ? 'me' : esc(a.owner)) + ' new entries</span></label>';
-  const iframe = '<iframe src="' + a.url + '" style="width:100%;height:700px;border:0"></iframe>';
-  const embed = '<form data-act="embed"><div class="add" style="grid-template-columns:1fr auto"><input name="sites" value="' + esc(st.embed.join(', ')) + '" placeholder="acme.com, www.acme.com" aria-label="Websites that may show this app"><button>Save</button></div></form>' +
-    (st.embed.length ? '<p class="sh-mute" style="font-size:14px;margin-top:12px">Paste this into a page on ' + esc(st.embed.join(' or ')) + ':</p><div class="snippet">' + esc(iframe) + '</div>' +
-      (a.public_role === 'none' ? '<p class="sh-note" style="margin-top:12px">Sign-in is often blocked inside a frame. For a public form, turn on <b>Anyone with the link</b>.</p>' : '') : '');
-  el.innerHTML = head +
-    section('Visitors', '', visits) +
-    section('People', '', people) +
-    section('General access', 'Now: <b>' + esc(access(a)) + '</b>.', general) +
-    section('Entries', '', '<div id="entries"><p class="sh-mute">Loading…</p></div><p style="margin-top:16px"><button class="is-quiet is-small" data-export>Download all</button></p>') +
-    (a.files ? section('Uploads', '', files) : '') +
-    section('Emails', '', notify) +
-    section('On your website', 'Sites that may show this app.', embed) +
-    section('Versions', 'Restoring keeps your data.', versions) +
-    (a.owner === ME ? section('Delete app', 'Deletes ' + plural(a.records, 'entry').replace('entrys', 'entries') + ' too. No undo.',
-      '<button class="is-quiet is-danger" data-delete>Delete ' + esc(a.name) + '…</button>', 'is-danger') : '');
-  loadEntries();
-}
-const RULE = { private: 'Private: each person sees only their own', anonymous: 'Anonymous: only you see these, without names', author: 'Shared: people change only their own' };
-let entryData = [];
-const VIA = { ai: 'via a chat app', agent: 'via an agent', cli: 'via the command line' };
-async function loadEntries() {
-  const box = document.getElementById('entries'); if (!box) return;
-  try { entryData = (await api('/api/apps/' + SLUG + '/entries')).collections; } catch (err) { box.innerHTML = '<p class="sh-mute">' + esc(err.message) + '</p>'; return; }
-  if (!entryData.length) { box.innerHTML = '<p class="sh-mute">None yet.</p>'; return; }
-  const show = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v); return esc(t.length > 80 ? t.slice(0, 80) + '…' : t); };
-  box.innerHTML = entryData.map((c) => {
-    const keys = [...new Set(c.records.flatMap((r) => Object.keys(r).filter((k) => k !== 'id' && k !== '_meta')))].slice(0, 5);
-    const rows = c.records.slice().reverse();
-    return '<div class="entries"><div class="row" style="justify-content:space-between"><b>' + esc(c.name) + '</b><span class="sh-mute" style="font-size:14px">' + c.count + (c.count === 1 ? ' entry' : ' entries') + (c.rule ? ' · ' + esc(RULE[c.rule] || c.rule) : '') +
-      ' · <a href="#" data-csv="' + esc(c.name) + '">Download</a></span></div><div style="overflow-x:auto"><table class="sh-ledger" style="margin-top:8px;font-size:14px"><thead><tr>' + keys.map((k) => '<th>' + esc(k) + '</th>').join('') + '<th>By</th><th>When</th><th></th></tr></thead><tbody>' +
-      rows.slice(0, 50).map((r) => '<tr>' + keys.map((k) => '<td>' + (r[k] === undefined ? '' : show(r[k])) + '</td>').join('') + '<td class="sh-mono">' + esc(r._meta.created_by || (c.rule === 'anonymous' ? 'anonymous' : 'visitor')) + (r._meta.via ? '<br><span class="sh-mute" style="font-family:var(--sans);font-size:12px">' + esc(VIA[r._meta.via] || '') + '</span>' : '') + '</td><td>' + ago(r._meta.created_at) + '</td>' +
-        '<td><button class="is-quiet is-small" data-entry="' + esc(r.id) + '" data-col="' + esc(c.name) + '">Remove</button></td></tr>').join('') + '</tbody></table></div>' +
-      (rows.length > 50 ? '<p class="sh-mute" style="font-size:14px">Newest 50 shown.</p>' : '') + '</div>';
-  }).join('');
-}
-document.addEventListener('click', async (e) => {
-  const rm = e.target.closest('[data-entry]');
-  if (rm) {
-    if (!confirm('Remove this entry for good? Everyone with the app open sees it go.')) return;
-    rm.disabled = true;
-    try { await api('/api/apps/' + SLUG + '/entries/' + encodeURIComponent(rm.dataset.col) + '/' + encodeURIComponent(rm.dataset.entry), null, 'DELETE'); } catch (err) { alert(err.message); }
-    return loadEntries();
-  }
-  const dl = e.target.closest('[data-csv]');
-  if (dl) {
-    e.preventDefault();
-    const c = entryData.find((x) => x.name === dl.dataset.csv);
-    const keys = [...new Set(c.records.flatMap((r) => Object.keys(r).filter((k) => k !== 'id' && k !== '_meta')))];
-    const cell = (v) => { const t = v === undefined || v === null ? '' : typeof v === 'string' ? v : JSON.stringify(v); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-    const csv = [[...keys, 'by', 'when'].join(','), ...c.records.map((r) => [...keys.map((k) => cell(r[k])), cell(r._meta.created_by || ''), new Date(r._meta.created_at).toISOString()].join(','))].join('\\n');
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = SLUG + '-' + c.name + '.csv'; a.click();
-  }
-});
-const share = async (body) => {
-  try {
-    const r = await api('/api/apps/' + SLUG + '/share', body);
-    const can = (e) => { const m = (r.members || []).find((x) => x.email === e); return m ? e + (m.role === 'viewer' ? ' (can view)' : m.role === 'editor' ? ' (can edit)' : ' (owner)') : e; };
-    if (r.invited && r.invited.length) flash = 'Invite emailed to ' + r.invited.map(can).join(', ') + '. Its link signs them in and opens the app.';
-    else if (body.members && body.members.length) flash = 'Added ' + body.members.map((m) => can(String(m.email).trim().toLowerCase())).join(', ') + '.';
-    if (r.invite_failed && r.invite_failed.length) flash = "Couldn't email " + r.invite_failed.join(', ') + ': send them the link yourself (Copy link).';
-  } catch (err) { alert(err.message); }
-  await load();
-};
-const saveSettings = async (body) => { try { await api('/api/apps/' + SLUG + '/settings', body); } catch (err) { alert(err.message); } await load(); };
-document.addEventListener('click', async (e) => {
-  const fx = e.target.closest('[data-file]');
-  if (fx) {
-    if (!confirm('Remove this file for good? Entries that link to it will show a broken link.')) return;
-    fx.disabled = true;
-    try { await api('/api/apps/' + SLUG + '/files/' + encodeURIComponent(fx.dataset.file), null, 'DELETE'); } catch (err) { alert(err.message); }
-    return load();
-  }
-  const ex = e.target.closest('[data-export]');
-  if (ex) {
-    ex.disabled = true;
-    try {
-      const r = await fetch('/api/apps/' + SLUG + '/export', { headers: { 'x-shed-csrf': '1' } });
-      if (!r.ok) throw new Error((await r.json()).error);
-      const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = SLUG + '-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
-    } catch (err) { alert(err.message); }
-    ex.disabled = false;
-    return;
-  }
-  const c = e.target.closest('[data-copy-link]');
-  if (c) { await navigator.clipboard.writeText(c.dataset.copyLink); c.textContent = 'Copied'; setTimeout(() => (c.textContent = 'Copy link'), 1400); return; }
-  const del = e.target.closest('[data-delete]');
-  if (del) {
-    const typed = prompt('This deletes ' + SLUG + ', every version and all its data. There is no undo.\\n\\nType the app name to confirm:');
-    if (typed === null) return;
-    if (typed.trim() !== SLUG) { alert('That isn\\'t "' + SLUG + '", so nothing was deleted.'); return; }
-    del.disabled = true; del.textContent = 'Deleting…';
-    try { await api('/api/apps/' + SLUG, null, 'DELETE'); location.href = '/'; } catch (err) { alert(err.message); load(); }
-    return;
-  }
-  const r = e.target.closest('[data-restore]');
-  if (r) {
-    r.disabled = true; r.textContent = 'Restoring…';
-    try { await api('/api/apps/' + SLUG + '/rollback', { version: Number(r.dataset.restore) }); } catch (err) { alert(err.message); }
-    return load();
-  }
-});
-const outsideOwner = (email, role) => role === 'owner' && ORG && !email.trim().toLowerCase().endsWith('@' + ORG)
-  && !confirm(email + ' is outside ' + ORG + '. As an owner they can deploy, share and delete data. Make them an owner?');
-document.addEventListener('submit', (e) => {
-  const em = e.target.closest('[data-act=embed]');
-  if (em) { e.preventDefault(); return saveSettings({ embed: em.sites.value }); }
-  const f = e.target.closest('[data-act=add]'); if (!f) return; e.preventDefault();
-  if (outsideOwner(f.email.value, f.role.value)) return;
-  share({ members: [{ email: f.email.value, role: f.role.value }], invite: f.invite.checked });
-});
-document.addEventListener('change', (e) => {
-  const s = e.target;
-  if (s.dataset.set === 'notify') return saveSettings({ notify: s.checked });
-  if (s.dataset.k === 'public_role' && s.value === 'editor' && !confirm("Anyone with the link will be able to change this app's data, without signing in. Continue?")) return load();
-  if (s.dataset.member && outsideOwner(s.dataset.member, s.value)) return load();
-  if ('domain' in s.dataset) share({ signin_domain: s.value });
-  else if (s.dataset.k) share({ [s.dataset.k]: s.value });
-  else if (s.dataset.member) share({ members: [{ email: s.dataset.member, role: s.value }] });
-});
-load();
-</script>`, user);
-}
 
 // Feature requests, problems and anything else, from anyone, signed in or not. Read by the people who run this Shed.
 export const FEEDBACK_KINDS = {
