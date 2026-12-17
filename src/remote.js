@@ -264,7 +264,7 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
         const r = await orTeam(ops, user, team, () => ops.deploy(user, slug, { name: title, files, ...(team ? { team: team.slug } : {}), ...(rules !== undefined ? { rules } : {}) }));
         tel?.track('ai_publish', { user, app: slug, meta: { kind: a.react != null ? 'react' : 'html', update, team: !!team } });
         const said = r.rules && Object.keys(r.rules).length ? `\nEntries: ${Object.entries(r.rules).map(([c, v]) => `"${c}" ${v === 'private' ? 'is private: each person sees only their own; the user sees all' : v === 'anonymous' ? 'is anonymous: only the user sees answers, without names' : 'is shared; people change only their own'}`).join('; ')}.` : '';
-        const again = update ? [] : repeatedLists([a.html, a.react, ...(Array.isArray(a.files) ? a.files : []).map((f) => f?.content)].filter((x) => typeof x === 'string').join('\n'), ops.connectable(user, team).filter((x) => x.slug !== r.slug));
+        const again = update ? [] : repeatedLists([a.html, a.react, ...(Array.isArray(a.files) ? a.files : []).map((f) => f?.content)].filter((x) => typeof x === 'string').join('\n'), (await ops.connectable(user, team, { samples: false })).filter((x) => x.slug !== r.slug));
         const reuse = again.map((x) => `\n"${x.name}" starts empty here, but the user already has ${x.count} ${x.count === 1 ? 'entry' : 'entries'} in "${x.has}" in ${x.title}. Ask the user whether this app should use those. If yes, use update_app with shed.db('${x.has}', { app: '${x.app}' }) in place of shed.db('${x.name}'), and that list's field names (find_data shows them).`).join('');
         if (update) return `Updated "${r.name}": ${r.url}\nThis is version ${r.version}. Same link as before; the data people entered is unchanged. If the user wants the previous version back, use restore_version with version ${r.version - 1}. Once someone has opened it, app_problems shows any errors their browsers hit in this version.${said}`;
         if (team) return `Published "${r.name}" in the team ${team.name}: ${r.url}\nEveryone on ${team.name} ${teamOpen(r)} (they sign in with their work email); nobody else can yet. Give the user the link to send to the team. To also add people outside the team, or change what the team can do, use share_app.${said}${said ? '' : ' Everyone who can open it will see everything entered in it, with who entered it; for a survey or form, use update_app with privacy if that isn\'t what the user wants.'}${reuse}`;
@@ -283,18 +283,18 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
       }
       case 'add_entries': {
         const app = ops.app(user, a.app);
-        const r = ops.addEntries(user, app, a.collection, a.records, 'ai', { noReplace: true });
+        const r = await ops.addEntries(user, app, a.collection, a.records, 'ai', { noReplace: true });
         const n = r.added.length + r.replaced.length;
         return `Added ${r.added.length} entr${r.added.length === 1 ? 'y' : 'ies'} to "${r.collection}" in ${app.slug}${r.replaced.length ? ` and replaced ${r.replaced.length}` : ''}. Everyone with the app open sees ${n === 1 ? 'it' : 'them'} appear, as added by the user.${r.added.length ? `\nNew ids: ${r.added.slice(0, 50).join(', ')}${r.added.length > 50 ? ', …' : ''}` : ''}`;
       }
       case 'update_entry': {
         const app = ops.app(user, a.app);
-        const r = ops.updateEntry(user, app, a.collection, a.id, a.fields, 'ai');
+        const r = await ops.updateEntry(user, app, a.collection, a.id, a.fields, 'ai');
         return `Changed entry ${r.id} in "${a.collection}" in ${app.slug}. It now reads: ${JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => k !== '_meta')))}`;
       }
       case 'remove_entries': {
         const app = ops.app(user, a.app, { owner: true });
-        const r = ops.removeEntries(user, app, a.collection, Array.isArray(a.ids) ? a.ids : [], 'ai');
+        const r = await ops.removeEntries(user, app, a.collection, Array.isArray(a.ids) ? a.ids : [], 'ai');
         return `Removed ${r.removed.length} entr${r.removed.length === 1 ? 'y' : 'ies'} from ${app.slug}.${r.missing.length ? ` Not found: ${r.missing.join(', ')}.` : ''} Everyone with the app open sees it go.`;
       }
       case 'share_app': {
@@ -331,7 +331,7 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
       }
       case 'find_data': {
         const teams = ops.teams(user), team = pickTeam(teams, a.team);
-        const list = ops.connectable(user, team);
+        const list = await ops.connectable(user, team);
         const more = !team && teams.length ? `\nFor an app in a team, ask again with team: ${teams.map((t) => `"${t.slug}"`).join(', ')}.` : '';
         if (!list.length) return `${team ? `${team.name}'s apps and the user's own` : 'The user\'s own apps'} have no data yet, so a new app can start its own.${more}`;
         const line = (x, c) => {
@@ -350,12 +350,13 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
         const v = own ? ops.visits(app) : null;
         const st = own ? ops.settingsOf(app) : null;
         const f = ops.files(app);
+        const problemCounts = own ? await ops.problemCounts(app) : [];
         const ago = (t) => { const d = Math.floor((Date.now() - t) / 864e5); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
         return [`${r.name} (${r.slug}) ${r.url}`, own ? `Who can open it: ${accessSentence(r)}` : `Shared with the user by ${r.owner}; they ${CAN[r.role] || r.role}.`,
           r.members.length ? 'People: ' + r.members.map((m) => `${m.email} (${CAN[m.role] || m.role})`).join(', ') : '',
           `Data: ${r.records} record${r.records === 1 ? '' : 's'}${f.count ? `, ${f.count} uploaded file${f.count === 1 ? '' : 's'}` : ''}.`,
           v ? `Visitors, last 30 days (not counting owners): ${v.visitors} (${v.views} views).${v.people.length ? ' Signed-in people who opened it: ' + v.people.slice(0, 30).map((p) => `${p.email} (${ago(p.last_at)})`).join(', ') + '.' : ''}` : '',
-          own ? (() => { const c = ops.problemCounts(app).find((x) => x.version === r.version); return c ? `Problems in visitors' browsers on the live version: ${c.problems} (seen ${c.times} times). Call app_problems for details.` : 'No problems reported by visitors\' browsers on the live version.'; })() : '',
+          own ? (() => { const c = problemCounts.find((x) => x.version === r.version); return c ? `Problems in visitors' browsers on the live version: ${c.problems} (seen ${c.times} times). Call app_problems for details.` : 'No problems reported by visitors\' browsers on the live version.'; })() : '',
           st ? `Settings: new-entry emails ${st.notify ? 'on' : 'off'}; ${st.embed.length ? `can be shown inside ${st.embed.join(', ')}` : 'not embedded in other sites'}.` : '',
           `Versions (newest first): ${r.versions.map((v) => `v${v.version} ${new Date(v.created_at).toISOString().slice(0, 16).replace('T', ' ')} UTC${v.version === r.version ? ' (live)' : ''}`).join(', ')}`].filter(Boolean).join('\n');
       }
@@ -372,7 +373,7 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
       case 'get_app_data': {
         const app = ops.app(user, a.app);
         const limit = Math.max(1, Math.min(Number(a.limit) || 200, 1000));
-        const cols = ops.data(user, app, a.collection || null, limit);
+        const cols = await ops.data(user, app, a.collection || null, limit);
         if (!cols.length) return `${app.slug} has no data yet${a.collection ? ` in "${a.collection}"` : ''}.`;
         let out = cols.map((c) => `Collection "${c.name}"${c.rule && c.rule !== 'author' ? ` (${c.rule})` : ''}: ${c.hidden ? `${c.records.length} of them are the user's own; the rest are visible only to the app's owner` : `${c.count} entr${c.count === 1 ? 'y' : 'ies'}`}${!c.hidden && c.count > c.records.length ? ` (showing the newest ${c.records.length}; use query_app_data for counts and totals over all of them)` : ''}\n` +
           (c.records.length ? `Fields: ${shape(c.records)}\n` : '') +
@@ -394,8 +395,8 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
       case 'app_problems': {
         const app = ops.app(user, a.app, { owner: true });
         const live = app.current_version;
-        const list = ops.problems(app, a.all_versions ? { limit: 40 } : { version: live, limit: 30 });
-        const counts = ops.problemCounts(app);
+        const list = await ops.problems(app, a.all_versions ? { limit: 40 } : { version: live, limit: 30 });
+        const counts = await ops.problemCounts(app);
         const older = counts.filter((c) => c.version !== live).reduce((n, c) => n + c.problems, 0);
         if (!list.length) return `No problems reported in ${app.slug} v${live}${a.all_versions ? ' or earlier versions' : ''}.${older && !a.all_versions ? ` (${older} from earlier versions; all_versions shows them.)` : ''} Shed hears about script errors, failed loads and blank pages from every visitor's browser, so if people have opened it, it ran without errors for them. get_app shows how many have opened it.`;
         const ago = (t) => { const m = Math.round((Date.now() - t) / 60e3); return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
@@ -414,7 +415,7 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
         for (const k of ['sum', 'avg', 'min', 'max']) if (a[k]) qy[k] = a[k];
         if (a.group_by) qy.groupBy = a.group_by;
         if (a.count_only) qy.count = true;
-        const r = ops.query(user, app, a.collection, qy);
+        const r = await ops.query(user, app, a.collection, qy);
         const note = r.rule === 'private' ? ' (private collection: entries are each person\'s own; owners see all)' : r.rule === 'anonymous' ? ' (anonymous answers)' : '';
         if (r.groups) return `"${a.collection}" in ${app.slug}${note}, grouped by ${a.group_by}:\n` + (r.groups.length ? r.groups.map((g) => JSON.stringify(g)).join('\n') : '(no entries match)');
         if (r.count !== undefined && !r.records) return `"${a.collection}" in ${app.slug}${note}: ${JSON.stringify(r)}`;
@@ -425,7 +426,7 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
       }
       case 'app_data_changes': {
         const app = ops.app(user, a.app, { owner: true });
-        const list = ops.history(user, app, { collection: a.collection || undefined, by: a.by || undefined, via: a.from_chat ? 'ai' : undefined,
+        const list = await ops.history(user, app, { collection: a.collection || undefined, by: a.by || undefined, via: a.from_chat ? 'ai' : undefined,
           since: a.since_minutes ? Date.now() - Number(a.since_minutes) * 60e3 : undefined, limit: Math.max(1, Math.min(Number(a.limit) || 30, 200)) });
         if (!list.length) return `No changes to ${app.slug}'s data match, in the last 30 days.`;
         const from = { ai: 'an AI chat', agent: 'a local agent', cli: 'the command line' };
@@ -436,11 +437,11 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
       case 'undo_data_changes': {
         const app = ops.app(user, a.app, { owner: true });
         let list;
-        if (Array.isArray(a.changes) && a.changes.length) list = ops.history(user, app, { seqs: a.changes.map(Number).filter(Number.isSafeInteger).slice(0, 1000), limit: 1000 });
-        else if (a.from_chat_in_last_minutes) list = ops.history(user, app, { via: 'ai', since: Date.now() - Math.min(Number(a.from_chat_in_last_minutes), 1440) * 60e3, limit: 1000 });
+        if (Array.isArray(a.changes) && a.changes.length) list = await ops.history(user, app, { seqs: a.changes.map(Number).filter(Number.isSafeInteger).slice(0, 1000), limit: 1000 });
+        else if (a.from_chat_in_last_minutes) list = await ops.history(user, app, { via: 'ai', since: Date.now() - Math.min(Number(a.from_chat_in_last_minutes), 1440) * 60e3, limit: 1000 });
         else throw new HttpError(400, 'Say which changes to undo: changes (numbers from app_data_changes) or from_chat_in_last_minutes.');
         if (!list.length) return 'Nothing to undo: no changes match.';
-        const r = ops.undo(user, app, list, 'ai');
+        const r = await ops.undo(user, app, list, 'ai');
         const n = (k) => r.filter((x) => x.result === k).length;
         return `Undid ${r.length} change${r.length === 1 ? '' : 's'} in ${app.slug}: ${[['removed', 'removed (they had been added)'], ['restored', 'put back as they were'], ['recreated', 'brought back (they had been removed)'], ['gone', 'already gone']].filter(([k]) => n(k)).map(([k, t]) => `${n(k)} ${t}`).join(', ')}. Everyone with the app open sees it. To reverse this, undo the newest changes in app_data_changes.`;
       }

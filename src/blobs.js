@@ -11,6 +11,7 @@
 //   open(key) -> { stream, size } | null           (disk only)
 //   url(key, { name, type, inline }) -> string|null  (s3: a signed link valid for a few minutes)
 //   remove(key) -> resolves
+//   get(key) -> a stream of the bytes | null     and     list(prefix) -> [{ key, size }]     (backups: replicate.js)
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -29,7 +30,7 @@ export function diskBlobs(root) {
     async put(key, stream) {
       const f = file(key), tmp = f + '.part';
       await fsp.mkdir(path.dirname(f), { recursive: true });
-      try { await pipeline(stream, fs.createWriteStream(tmp)); await fsp.rename(tmp, f); }
+      try { await pipeline(Buffer.isBuffer(stream) ? Readable.from([stream]) : stream, fs.createWriteStream(tmp)); await fsp.rename(tmp, f); }
       catch (e) { await fsp.rm(tmp, { force: true }); throw e; }
     },
     async open(key) {
@@ -39,6 +40,18 @@ export function diskBlobs(root) {
     },
     url: () => null,
     async remove(key) { await fsp.rm(file(key), { force: true }); },
+    async get(key) { return (await this.open(key))?.stream ?? null; },
+    async list(prefix = '') {
+      const at = prefix.slice(0, prefix.lastIndexOf('/') + 1), dir = path.join(root, at);
+      const all = await fsp.readdir(dir, { withFileTypes: true, recursive: true }).catch(() => []);
+      const out = [];
+      for (const e of all) {
+        if (!e.isFile() || e.name.endsWith('.part')) continue;
+        const f = path.join(e.parentPath, e.name), key = path.relative(root, f).split(path.sep).join('/');
+        if (key.startsWith(prefix)) out.push({ key, size: (await fsp.stat(f).catch(() => null))?.size ?? 0 });
+      }
+      return out.sort((a, b) => (a.key < b.key ? -1 : 1));
+    },
   };
 }
 
@@ -75,6 +88,9 @@ export function sign({ method, url, headers = {}, payloadHash = 'UNSIGNED-PAYLOA
   return { headers: { ...h, authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}` } };
 }
 
+const tag = (xml, name) => xml.match(new RegExp(`<${name}>([^<]*)</${name}>`))?.[1] ?? '';
+const unxml = (s) => s.replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"' }[e] || "'"));
+
 // opts: { endpoint, bucket, region, accessKey, secretKey, prefix, fetch, linkSeconds }. Path-style addressing
 // (endpoint/bucket/key), which every S3-compatible store accepts.
 export function s3Blobs(opts) {
@@ -85,7 +101,7 @@ export function s3Blobs(opts) {
     const url = objectUrl(key);
     const { headers: signed } = sign({ method, url, headers, accessKey, secretKey, region });
     delete signed.host;
-    const r = await doFetch(url, { method, headers: signed, body, ...(body ? { duplex: 'half' } : {}) });
+    const r = await doFetch(url, { method, headers: signed, body, ...(body ? { duplex: 'half' } : {}), signal: AbortSignal.timeout(10 * 60e3) });
     if (!ok.includes(r.status)) {
       const text = await r.text().catch(() => '');
       throw new Error(`Object storage ${method} ${r.status}: ${text.slice(0, 200)}`);
@@ -96,7 +112,7 @@ export function s3Blobs(opts) {
     kind: 's3',
     async put(key, stream, { size, type = 'application/octet-stream' } = {}) {
       // Streamed with its length known up front, so a 25 MB file never sits in the server's memory.
-      await call('PUT', key, { body: Readable.toWeb(stream), headers: { 'content-length': size, 'content-type': type } });
+      await call('PUT', key, { body: Buffer.isBuffer(stream) ? stream : Readable.toWeb(stream), headers: { 'content-length': size, 'content-type': type } });
     },
     open: async () => null,
     url(key, { name = 'file', type = 'application/octet-stream', inline = false } = {}) {
@@ -106,7 +122,30 @@ export function s3Blobs(opts) {
       const { query } = sign({ method: 'GET', url: u.toString(), accessKey, secretKey, region, presign: linkSeconds });
       return `${u.origin}${u.pathname}?${query}`;
     },
-    async remove(key) { await call('DELETE', key, { ok: [200, 204, 404] }); },
+    async remove(key) { await (await call('DELETE', key, { ok: [200, 204, 404] })).body?.cancel(); },
+    async get(key) {
+      const r = await call('GET', key, { ok: [200, 404] });
+      if (r.status === 404) { await r.body?.cancel(); return null; }
+      return Readable.fromWeb(r.body);
+    },
+    // Every key that starts with prefix, a thousand at a time (ListObjectsV2).
+    async list(under = '') {
+      const out = [];
+      for (let next = null; ;) {
+        const u = new URL(`${endpoint.replace(/\/$/, '')}/${enc(bucket)}`);
+        u.searchParams.set('list-type', '2'); u.searchParams.set('prefix', prefix + under); u.searchParams.set('encoding-type', 'url');
+        if (next) u.searchParams.set('continuation-token', next);
+        const { headers } = sign({ method: 'GET', url: u.toString(), accessKey, secretKey, region });
+        delete headers.host;
+        const r = await doFetch(u.toString(), { headers }), xml = await r.text();
+        if (r.status !== 200) throw new Error(`Object storage LIST ${r.status}: ${xml.slice(0, 200)}`);
+        for (const [, c] of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+          out.push({ key: decodeURIComponent(tag(c, 'Key').replace(/\+/g, ' ')).slice(prefix.length), size: Number(tag(c, 'Size')) });
+        }
+        next = tag(xml, 'IsTruncated') === 'true' ? unxml(tag(xml, 'NextContinuationToken')) : null;
+        if (!next) return out;
+      }
+    },
   };
 }
 
@@ -119,3 +158,15 @@ export function blobsFromEnv(env, dataDir) {
   }
   return diskBlobs(path.join(dataDir, 'apps'));
 }
+
+// Where backups go (replicate.js), as plain values so they can be handed to a cell's thread: a folder, or a bucket.
+// SHED_BACKUPS: off (the default), on (the uploads bucket, under _backup/), or a folder on another disk.
+export function backupTarget(env) {
+  const v = String(env.SHED_BACKUPS || 'off').trim();
+  if (['', 'off', '0', 'false', 'no'].includes(v.toLowerCase())) return null;
+  if (!['on', '1', 'true', 'yes'].includes(v.toLowerCase())) return { dir: path.resolve(v) };
+  const bucket = env.SHED_BACKUP_BUCKET || env.SHED_S3_BUCKET || env.BUCKET_NAME, endpoint = env.SHED_S3_ENDPOINT || env.AWS_ENDPOINT_URL_S3;
+  if (!bucket || !endpoint || !env.AWS_ACCESS_KEY_ID || !env.AWS_SECRET_ACCESS_KEY) throw new Error('SHED_BACKUPS=on needs object storage (SHED_S3_BUCKET, SHED_S3_ENDPOINT, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY). To back up to a folder instead, set SHED_BACKUPS to its path.');
+  return { s3: { bucket, endpoint, region: env.SHED_S3_REGION || env.AWS_REGION || 'auto', accessKey: env.AWS_ACCESS_KEY_ID, secretKey: env.AWS_SECRET_ACCESS_KEY, prefix: (env.SHED_S3_PREFIX || '') + '_backup/' } };
+}
+export const backupStore = (t) => (t.s3 ? s3Blobs(t.s3) : diskBlobs(t.dir));

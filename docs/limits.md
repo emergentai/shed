@@ -39,6 +39,9 @@ Limits follow the app: a [team](teams.md) app has Team's limits whoever made it,
 | Records per `list` | 1,000 by default, up to 5,000 with `{ limit }`. |
 | Records per `query` page | 100 by default, up to 1,000 with `limit`. Pages with `offset`. |
 | A query | Up to 40 conditions, 100 values in an `in` list, 5 sort fields. `group` returns up to 500 groups. |
+| A query's time | 2 seconds. After that Shed stops it and says how to narrow it. Self-hosters can change it with `SHED_QUERY_MS`. |
+| Undo history | 30 days, and as much room as the app's data limit (at least 10 MB). Past that the oldest changes go first. |
+| Requests waiting | 400 per app. Past that the app's visitors get "This app is very busy right now" (429) until it catches up; other apps don't notice. |
 | `addMany` | 500 records per call. |
 | Automatic indexes | Up to 16 per app, added once a collection passes 2,000 records. |
 | Sign-in emails | 5 per email address and 20 per visitor every 10 minutes. |

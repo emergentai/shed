@@ -135,6 +135,7 @@ export function createTelemetry({ db, cfg }) {
     for (const [k, v] of Object.entries(totals)) metric(`shed_${k}`, 'gauge', `Total ${k}.`, [`shed_${k} ${v}`]);
     const disk = diskUsage();
     if (disk) metric('shed_disk_used_ratio', 'gauge', 'Share of the data volume in use.', [`shed_disk_used_ratio ${disk.ratio.toFixed(4)}`]);
+    if (disk?.files) metric('shed_disk_files_ratio', 'gauge', 'Share of the data volume\'s file slots (inodes) in use.', [`shed_disk_files_ratio ${disk.files.toFixed(4)}`]);
     for (const [k, v] of Object.entries(extra)) metric(`shed_${k}`, 'gauge', k.replace(/_/g, ' ') + '.', [`shed_${k} ${v}`]);
     const mem = process.memoryUsage();
     metric('process_resident_memory_bytes', 'gauge', 'Resident memory.', [`process_resident_memory_bytes ${mem.rss}`]);
@@ -189,7 +190,8 @@ export function createTelemetry({ db, cfg }) {
     try {
       const s = fs.statfsSync(cfg.dataDir);
       const total = s.blocks * s.bsize;
-      return total ? { ratio: 1 - (s.bavail * s.bsize) / total, freeBytes: s.bavail * s.bsize, totalBytes: total } : null;
+      // Small files can use up a disk's file slots (inodes) long before its bytes.
+      return total ? { ratio: 1 - (s.bavail * s.bsize) / total, files: s.files ? 1 - s.ffree / s.files : 0, freeBytes: s.bavail * s.bsize, totalBytes: total } : null;
     } catch { return null; }
   }
   function checkDisk() {
@@ -323,7 +325,7 @@ export function createTelemetry({ db, cfg }) {
       process: { started_at: new Date(started).toISOString(), uptime_seconds: Math.round((t - started) / 1000), node: process.version, pid: process.pid,
         rss: mem.rss, heap_used: mem.heapUsed, heap_total: mem.heapTotal, external: mem.external, cpu_pct: latest.cpu, loop_p99_ms: latest.loop_p99_ms },
       host: { hostname: os.hostname(), platform: `${os.platform()} ${os.arch()}`, cpus: os.cpus().length, load: os.loadavg().map((x) => Math.round(x * 100) / 100), total_mem: os.totalmem(), free_mem: os.freemem() },
-      disk: disk && { used_ratio: Math.round(disk.ratio * 1000) / 1000, free_bytes: disk.freeBytes, total_bytes: disk.totalBytes },
+      disk: disk && { used_ratio: Math.round(disk.ratio * 1000) / 1000, files_ratio: Math.round((disk.files || 0) * 1000) / 1000, free_bytes: disk.freeBytes, total_bytes: disk.totalBytes },
       database: { file_bytes: fileSize(dbFile), wal_bytes: fileSize(dbFile + '-wal'), used_bytes: (pages - free) * page, free_pages_bytes: free * page, tables },
       storage: {
         deployed_bytes: one('SELECT COALESCE(SUM(bytes), 0) AS n FROM versions').n,

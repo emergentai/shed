@@ -13,6 +13,8 @@ Hosting
              (Google sign-in: set SHED_GOOGLE_CLIENT_ID and SHED_GOOGLE_CLIENT_SECRET)
              [--alert-emails "you@x.com"] [--alert-webhook URL] [--metrics-port 9091]
              [--apps-url https://example-apps.com] [--free-suffix on] [--legacy-hosts old.example.com]
+             [--cells auto|0-64]   (threads that hold apps' data; auto: one per spare core)
+  shed restore --data <empty folder> [--from backup-folder] [--at 2026-12-17T09:30:00Z] [--app app]   bring a Shed back from its backup
 
 Using a Shed
   shed login [--email you@company.com] [--no-wait] [--server URL]   (defaults to Shed Cloud, free)
@@ -52,7 +54,8 @@ SDK reference (sign-in, roles, data, live updates): https://github.com/emergenta
 // The options each command takes. Anything else is an error, so a typo never passes silently.
 const SIGN_IN = ['email', 'server', 'no-wait', 'wait', 'resend'];
 const OPTIONS = {
-  serve: ['port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts', 'apps-url', 'free-suffix', 'abuse-email', 'contact', 'site', 'free-name', 'team-name', 'team-price', 'legal-dir', 'claude-plugin-url', 'chatgpt-app-url'],
+  restore: ['data', 'from', 'at', 'app'],
+  serve: ['cells', 'port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts', 'apps-url', 'free-suffix', 'abuse-email', 'contact', 'site', 'free-name', 'team-name', 'team-price', 'legal-dir', 'claude-plugin-url', 'chatgpt-app-url'],
   login: SIGN_IN, deploy: ['name', 'team', ...SIGN_IN], team: ['name', 'admin', 'invite', 'personal'], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public', 'team'],
   rm: ['yes'], feedback: ['kind'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
 };
@@ -101,9 +104,19 @@ export async function main(argv) {
   switch (cmd) {
     case 'serve': {
       const { createShed } = await import('./server.js');
+      const { cellCount } = await import('./cells.js');
+      const { backupTarget } = await import('./blobs.js');
+      const { emptyButBackedUp, restoreShed } = await import('./restore.js');
+      const dataDir = path.resolve(args.data || process.env.SHED_DATA || './shed-data'), backups = backupTarget(process.env);
+      // An empty disk and a full backup: a lost disk, or the wrong one. Starting an empty Shed over it would be the worst answer.
+      if (backups && await emptyButBackedUp(backups, dataDir)) {
+        if (process.env.SHED_RESTORE !== 'auto') throw new Error(`${dataDir} is empty, but the backup has a Shed in it. To bring it back: shed restore --data ${dataDir}   (or set SHED_RESTORE=auto). To start a new, empty Shed, point SHED_BACKUPS somewhere else.`);
+        console.log('This disk is empty: restoring from the backup.');
+        await restoreShed({ target: backups, dataDir, quick: true });
+      }
       const port = Number(args.port || process.env.PORT || 8080);
       const shed = createShed({
-        port, dataDir: args.data || process.env.SHED_DATA, dev: !!args.dev || process.env.SHED_DEV === '1',
+        port, dataDir, cells: cellCount(args.cells ?? process.env.SHED_CELLS), backups, backupDays: Number(process.env.SHED_BACKUP_DAYS) || undefined, backupFlushMs: Number(process.env.SHED_BACKUP_FLUSH_MS) || undefined, offload: process.env.SHED_OFFLOAD ? process.env.SHED_OFFLOAD === 'on' : undefined, queryMs: process.env.SHED_QUERY_MS ? Number(process.env.SHED_QUERY_MS) : undefined, dev: !!args.dev || process.env.SHED_DEV === '1',
         baseUrl: args['base-url'] || process.env.SHED_BASE_URL || `http://localhost:${port}`,
         orgDomain: args['org-domain'] || process.env.SHED_ORG_DOMAIN,
         freeSuffix: ['1', 'on', 'true'].includes(String(args['free-suffix'] ?? process.env.SHED_FREE_SUFFIX ?? '').toLowerCase()) || args['free-suffix'] === true,
@@ -169,6 +182,19 @@ export async function main(argv) {
       if (shed.cfg.freePlan) console.log(`${shed.cfg.planNames.free} is on: anyone can sign up and publish ${shed.cfg.freePlan.apps} apps. The allow list gets the server's full limits. Teams (created by admins) get ${shed.cfg.teamPlan.apps} apps each.`);
       console.log(`Google sign-in: ${shed.cfg.google ? 'on' : 'off (set SHED_GOOGLE_CLIENT_ID and SHED_GOOGLE_CLIENT_SECRET)'}`);
       console.log(`Uploads: ${!shed.cfg.uploads ? 'off' : shed.blobs.kind === 's3' ? 'on, in object storage' : 'on, in the data folder (set an S3 bucket to keep them off this disk; see docs/self-host.md)'}`);
+      console.log(`App data: ${shed.cfg.cells ? `${shed.cfg.cells} cell${shed.cfg.cells === 1 ? '' : 's'} (threads)` : 'on the server\'s own thread'}`);
+      console.log(`Backups: ${backups ? `on, every few seconds, to ${backups.dir || 'object storage'}; kept ${shed.cfg.backupDays} days` : 'off (see "Backups" in docs/self-host.md)'}`);
+      return;
+    }
+    case 'restore': {
+      const { backupTarget } = await import('./blobs.js');
+      const { restoreShed } = await import('./restore.js');
+      const target = args.from ? { dir: path.resolve(String(args.from)) } : backupTarget(process.env);
+      if (!target) throw new Error('Where is the backup? Set SHED_BACKUPS as the server has it, or use --from <folder>.');
+      const at = args.at ? Date.parse(String(args.at)) : undefined;
+      if (Number.isNaN(at)) throw new Error('--at is a date and time, like 2026-12-17T09:30:00Z.');
+      const r = await restoreShed({ target, dataDir: path.resolve(args.data || process.env.SHED_DATA || './shed-data'), at, app: args.app ? String(args.app) : null });
+      if (r.problems?.length) process.exitCode = 1;
       return;
     }
     case 'login': {

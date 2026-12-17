@@ -13,8 +13,13 @@ import path from 'node:path';
 import { randomUUID, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openStore, rank, token, signinAllows, TEAM_ROLES } from './store.js';
-import { QueryError, fieldsOf, PEOPLE_FIELDS, applyOps } from './appdb.js';
-import { blobsFromEnv } from './blobs.js';
+import { fieldsOf, PEOPLE_FIELDS } from './appdb.js';
+import { recordRules, redactor } from './cell-ops.js';
+import { createCells, cellCount } from './cells.js';
+import { blobsFromEnv, backupStore } from './blobs.js';
+import { createReplicator, prune, needsLook } from './replicate.js';
+import { createSites, LETTERS } from './sites.js';
+import { noteOf } from './cold.js';
 import { Transform } from 'node:stream';
 import { TEAM_DEFAULTS, SOLO_DEFAULTS } from './plans.js';
 import { createGoogleSignIn, GOOGLE_PATH } from './google.js';
@@ -31,8 +36,6 @@ import { createRemoteMcp } from './remote.js';
 import { STORAGE_JS, SHARED_STORAGE_JS } from './wrap.js';
 import { clientLabel } from './oauth.js';
 import { verifyRegistration, verifyAssertion, PasskeyError, ALGS, b64u, deviceName } from './passkeys.js';
-// The record id Shed's window.storage (wrap.js STORAGE_JS) gives a shared key.
-const storageId = (key) => 'k' + createHash('sha256').update(String(key)).digest('hex').slice(0, 40);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = path.join(HERE, '..', 'sdk');
@@ -227,10 +230,57 @@ export function createShed(opts = {}) {
     alertEmails: opts.alertEmails || [],
     alertWebhook: opts.alertWebhook || null,
     requestLog: opts.requestLog ?? true,
+    // Threads that hold apps' data (cells.js). 0, the default here, does that work on the server's own thread;
+    // `shed serve` uses SHED_CELLS, or one per spare core.
+    cells: opts.cells ?? (process.env.SHED_CELLS ? cellCount(process.env.SHED_CELLS) : 0),
+    // The longest one query on an app's data may run.
+    queryMs: opts.queryMs ?? 2000,
+    // Where continuous backups go (blobs.js backupTarget), or null; how often they ship; how many days back they reach.
+    backups: opts.backups || null,
+    backupFlushMs: opts.backupFlushMs || 5000,
+    backupDays: opts.backupDays || 5,
+    // Apps nobody uses move off a filling disk, when storage has them (cold.js). On when backups go to object storage.
+    offload: opts.offload ?? (!!opts.backups && !opts.backups.dir),
+    diskHigh: opts.diskHigh ?? 0.7, diskLow: opts.diskLow ?? 0.6, coldAfterMs: opts.coldAfterMs ?? 24 * 3600e3,
   };
   fs.mkdirSync(path.join(cfg.dataDir, 'apps'), { recursive: true });
-  const store = openStore(path.join(cfg.dataDir, 'shed.db'));
+  // Continuous backups (replicate.js): shed.db from this thread, each app's database from the cell that holds it.
+  const backupBlobs = cfg.backups ? backupStore(cfg.backups) : null;
+  const replicator = backupBlobs ? createReplicator({ blobs: backupBlobs, flushMs: cfg.backupFlushMs, log: (...a) => tel.log(...a) }) : null;
+  const store = openStore(path.join(cfg.dataDir, 'shed.db'), { dataOpts: { queryMs: cfg.queryMs,
+    ...(replicator && !cfg.cells ? { onOpen: (slug, db, file) => replicator.attach('apps/' + slug, db, file), onClose: (slug) => replicator.detach('apps/' + slug) } : {}) } });
+  replicator?.attach('shed', store.db, path.join(cfg.dataDir, 'shed.db'), { always: true });
+  store.data.closeAll(); // opened by an upgrade, perhaps; from here on the cells hold them
   const blobs = opts.blobs || blobsFromEnv(opts.env || {}, cfg.dataDir);
+  // People's data is worked on in cells (cells.js), never here. Every call goes through onData.
+  const pseudoKey = randomBytes(32);
+  const cells = createCells({ count: cfg.cells, store, appsDir: path.join(cfg.dataDir, 'apps'), pseudoKey, queryMs: cfg.queryMs, log: (...a) => tel.log(...a), replicator, blobs: backupBlobs, backups: cfg.backups && { target: cfg.backups, flushMs: cfg.backupFlushMs }, ...opts.cellOpts });
+  const sites = createSites({ appsDir: path.join(cfg.dataDir, 'apps'), store, blobs: backupBlobs, log: (...a) => tel.log(...a), room: () => spaceGuard(true, false) });
+  const used = new Map(); // app -> when its data or pages were last asked for, since this server started
+  const GROWS = new Set(['write', 'writeMany', 'addEntries', 'undo', 'report']);
+  // Before anything that adds to the disk. Nearly full: make room first, and let whoever is adding wait for it. If that
+  // didn't help, say so, rather than let SQLite fail half way and leave the accounts database without room to work.
+  // Reading, and deleting to make room, go on regardless.
+  let diskAt = 0, diskLevel = 0;
+  async function spaceGuard(fresh = false, adding = true) {
+    const look = () => { const d = tel.diskUsage(); diskAt = Date.now(); diskLevel = d ? Math.max(d.ratio, d.files || 0) : 0; };
+    if (fresh || Date.now() - diskAt > (diskLevel > 0.8 ? 100 : 2000)) look();
+    if (diskLevel <= 0.9) return;
+    if (backupBlobs && cfg.offload) { await makeRoom().catch(() => { /* logged */ }); look(); }
+    if (diskLevel > 0.95) throw new HttpError(507, `This Shed is out of space right now, so ${adding ? 'this wasn\'t saved. Nothing already saved is lost' : 'this app can\'t be opened. Its data is safe'}. Try again later.`);
+  }
+  async function onData(user, app, op, args) {
+    if (op !== 'sample') used.set(app.slug, Date.now()); // a look at what someone has doesn't keep an app on the disk
+    if (op === 'remove' || op === 'undo') args = { ...args, lim: dataLimits(app) }; // how much history to keep
+    // An app that's off this disk is about to come back to it, so that needs room too.
+    if (GROWS.has(op)) await spaceGuard(); else if (backupBlobs && !fs.existsSync(path.join(appDir(app.slug), 'data.db')) && fs.existsSync(noteOf(path.join(appDir(app.slug), 'data.db')))) await spaceGuard(true, false);
+    try { return await cells.call(app, op, args); }
+    catch (e) { if (e.limit) throw limitHit(e.limit, user, app.slug, e.status, e.message); if (/disk is full/.test(e.message)) throw new HttpError(507, 'This Shed ran out of space, so this wasn\'t saved. Nothing already saved is lost. Try again later.'); throw e; }
+  }
+  // What a cell needs to know about the person and the app to check a request: never more than this.
+  const rulesOf = (app) => (app.rules ? JSON.parse(app.rules) : {});
+  const whoIs = (user, role) => ({ email: user?.email || null, role });
+  const dataLimits = (app) => { const l = limitsForApp(app); return { records: l.recordsPerApp, bytes: l.dataBytesPerApp }; };
   // Shed's own pages get the operator's privacy and terms links in their footer, when it has them.
   const legalLinks = Object.entries(cfg.legal).map(([slug, d]) => `<a href="/${slug}">${d.label}</a> · `).join('');
   const html = (res, status, body) => sendHtml(res, status, body.replace('<!--sh-legal-->', legalLinks));
@@ -252,11 +302,7 @@ export function createShed(opts = {}) {
   const hits = new Map(); // rate-limit key -> [timestamps]
   const streamsBy = new Map(); // who (an address, or a signed-in person) -> open live-update streams
   let streamCount = 0;
-  // Anonymous visitors to public apps never see members' emails: each becomes a stable pseudonym.
-  const pseudoKey = randomBytes(32);
-  const pseudonym = (email) => email ? 'person-' + createHmac('sha256', pseudoKey).update(email).digest('hex').slice(0, 8) : email;
-  const redactRecord = (r) => r && { ...r, _meta: { ...r._meta, created_by: pseudonym(r._meta.created_by), updated_by: pseudonym(r._meta.updated_by) } };
-  const redactEvent = (e) => ({ ...e, by: pseudonym(e.by), ...(e.record ? { record: redactRecord(e.record) } : {}) });
+  const redact = redactor(pseudoKey);
 
   // For rate limits: an IPv6 visitor is their /64, since anyone with one network has billions of addresses in it.
   const clientIp = (req) => {
@@ -282,7 +328,7 @@ export function createShed(opts = {}) {
   sweep.unref();
 
   // The Infra tab on /admin: the process, requests, database and storage, with the live-update streams open now.
-  const infraNow = () => tel.infra({ streams: { open: streamCount, max: cfg.maxStreams, apps: [...subscribers.values()].filter((x) => x.size).length } });
+  const infraNow = () => tel.infra({ streams: { open: streamCount, max: cfg.maxStreams, apps: [...subscribers.values()].filter((x) => x.size).length }, cells: cells.status().cells, slow_apps: cells.status().slow, room: { on: !!(backupBlobs && cfg.offload), ...moved }, backups: backupStatus(), pages_in_memory: sites.stats() });
   const limitHit = (limit, user, app, status, message) => { tel.track('limit_hit', { user, app, meta: { limit } }); return new HttpError(status, message); };
   const platformUrl = (p = '/') => `${cfg.proto}//${cfg.baseHost}${p}`;
   const appUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.appsHost}${p}`;
@@ -328,12 +374,13 @@ export function createShed(opts = {}) {
     appUrl: (slug) => appUrl(slug),
     visits: (app) => visitsFor(app),
     settingsOf: (app) => settingsOut(app),
-    problems: (app, opts) => store.problems(app.slug, opts),
-    problemCounts: (app) => store.problemCounts(app.slug),
+    problems: (app, opts) => onData(null, app, 'problems', opts),
+    problemCounts: (app) => onData(null, app, 'problemCounts'),
     files: (app) => { const f = store.fileBytes(app.slug); return { count: f.c, bytes: f.n }; },
     share: (user, app, body) => shareApp(user, app, body),
     info: (user, app) => ({ ...describe(app, user), members: store.members(app.slug), versions: store.versions(app.slug), records: store.countRecords(app.slug) }),
     async code(app) {
+      await sites.ensure(app);
       const root = path.join(appDir(app.slug), `v${app.current_version}`);
       const TEXT = /\.(html?|css|m?js|jsx|tsx?|json|svg|txt|md|csv)$/i;
       const files = [], skipped = [];
@@ -368,6 +415,7 @@ export function createShed(opts = {}) {
       const parts = decodeURIComponent(u.pathname).split('/').filter(Boolean);
       if (parts.length && /\.html?$/i.test(parts[parts.length - 1])) parts.pop();
       if (parts.some((s) => s === '..' || s.startsWith('.'))) throw new HttpError(400, 'That link points outside the app.');
+      await sites.ensure(app);
       const root = path.join(appDir(app.slug), `v${app.current_version}`);
       const dir = path.join(root, ...parts);
       const take = path.join(dir, 'app.html');
@@ -388,118 +436,86 @@ export function createShed(opts = {}) {
     },
     // What this person could read in the browser: private and anonymous collections follow their rules.
     data(user, app, collection, max) {
-      const rules = app.rules ? JSON.parse(app.rules) : {};
-      const owner = store.roleFor(app, user, cfg.orgDomain) === 'owner';
-      const cols = store.collections(app.slug).filter((c) => !collection || c.name === collection);
-      return cols.map((c) => {
-        const rule = rules[c.name] || null;
-        const records = owner || !rule || rule === 'author' ? store.listRecords(app.slug, c.name, 5000)
-          : rule === 'private' ? store.listRecordsBy(app.slug, c.name, user.email, 5000) : [];
-        return { ...c, rule, hidden: !owner && (rule === 'private' || rule === 'anonymous'), count: owner || !rule || rule === 'author' ? c.count : records.length, records: records.slice(-max) };
-      });
+      return onData(user, app, 'collections', { rules: rulesOf(app), who: whoIs(user, store.roleFor(app, user, cfg.orgDomain)), collection, max });
     },
     // The data a new app of theirs could use (dataSource's rule: same creator or same team): names, counts and a few
     // entries to tell the fields from, never more than this person could read in the app itself.
-    connectable(user, team = null) {
-      return store.appsFor(user, cfg.orgDomain).filter((x) => x.owner_id === user.id || (team && x.team_slug === team.slug))
-        .filter((x) => rank(store.roleFor(x, user, cfg.orgDomain)) >= rank('viewer')).map((x) => {
-          const rules = x.rules ? JSON.parse(x.rules) : {}, role = store.roleFor(x, user, cfg.orgDomain);
-          return { slug: x.slug, name: x.name, team: x.team_slug || null, role, collections: store.collections(x.slug).filter((c) => c.name !== 'kit_seeds').map((c) => {
-            const rule = rules[c.name] || null, hidden = role !== 'owner' && (rule === 'private' || rule === 'anonymous');
-            return { name: c.name, rule, hidden, count: hidden ? null : c.count, sample: hidden ? [] : store.queryRecords(x.slug, c.name, { limit: 50 }).records };
-          }) };
-        }).filter((x) => x.collections.length);
+    async connectable(user, team = null, { samples = true } = {}) {
+      const apps = store.appsFor(user, cfg.orgDomain).filter((x) => x.owner_id === user.id || (team && x.team_slug === team.slug))
+        .filter((x) => rank(store.roleFor(x, user, cfg.orgDomain)) >= rank('viewer'));
+      const away = (x) => !fs.existsSync(path.join(appDir(x.slug), 'data.db')) && fs.existsSync(noteOf(path.join(appDir(x.slug), 'data.db')));
+      // Publishing only checks for a repeated list: apps that have left the disk aren't fetched for that.
+      const out = await Promise.all(apps.filter((x) => samples || !away(x)).map(async (x) => {
+        const rules = x.rules ? JSON.parse(x.rules) : {}, role = store.roleFor(x, user, cfg.orgDomain);
+        const cols = await onData(user, x, 'sample', { limit: samples ? 50 : 0 });
+        return { slug: x.slug, name: x.name, team: x.team_slug || null, role, collections: cols.map((c) => {
+          const rule = rules[c.name] || null, hidden = role !== 'owner' && (rule === 'private' || rule === 'anonymous');
+          return { name: c.name, rule, hidden, count: hidden ? null : c.count, sample: hidden ? [] : c.sample };
+        }) };
+      }));
+      return out.filter((x) => x.collections.length);
     },
     // Agents and the CLI add entries for the person: fill an app from a list, or record what they're told.
     // The same checks as the app's own page, plus one: nobody adds answers to an anonymous collection
     // except the people answering, so an owner can't fill their own survey.
-    addEntries(user, app, collection, records, via, { noReplace = false } = {}) {
+    async addEntries(user, app, collection, records, via, { noReplace = false } = {}) {
       if (!NAME_RE.test(collection || '')) throw new HttpError(400, `A collection name is 1 to 64 letters, digits, _ or -, like "responses".`);
       if (!Array.isArray(records) || !records.length) throw new HttpError(400, 'records is a list of one or more JSON objects.');
       if (records.length > MAX_ENTRIES_PER_CALL) throw new HttpError(400, `That's ${records.length} entries. Send at most ${MAX_ENTRIES_PER_CALL} at a time.`);
-      // A Claude artifact's window.storage data, moved over as { key, value }: stored under the id window.storage looks it up by.
-      if (collection === 'storage') records = records.map((r) => (r && r.id === undefined && typeof r.key === 'string' ? { ...r, id: storageId(r.key), value: typeof r.value === 'string' ? r.value : JSON.stringify(r.value) } : r));
-      const role = store.roleFor(app, user, cfg.orgDomain);
-      const { rule, needEdit, needAuthor } = recordRules(app, user, role, collection);
+      const role = store.roleFor(app, user, cfg.orgDomain), rules = rulesOf(app), who = whoIs(user, role);
+      const { rule, needEdit } = recordRules(rules, who, collection);
       needEdit();
       if (rule === 'anonymous') throw new HttpError(403, `"${collection}" in ${app.slug} collects anonymous answers, so only the people answering can add to it. Entries can still be removed.`);
-      const lim = limitsForApp(app);
-      // Check everything before writing anything, so a refused list writes nothing.
-      let fresh = 0;
-      records.forEach((r, i) => {
-        if (!r || typeof r !== 'object' || Array.isArray(r)) throw new HttpError(400, `Entry ${i + 1} isn't a JSON object.`);
-        if (JSON.stringify(r).length > cfg.maxRecordBytes) throw new HttpError(413, `Entry ${i + 1} is over ${Math.round(cfg.maxRecordBytes / 1024)} KB.`);
-        if (r.id !== undefined && !ID_RE.test(String(r.id))) throw new HttpError(400, `Entry ${i + 1}'s id "${r.id}" isn't valid: use 1 to 128 letters, digits, _ or -.`);
-        const cur = r.id !== undefined ? store.getRecord(app.slug, collection, String(r.id)) : null;
-        if (cur && noReplace) throw new HttpError(409, `Entry ${i + 1}'s id "${r.id}" is already in "${collection}". To change that entry, use update_entry; to add a new one, leave out id.`);
-        needAuthor(cur);
-        if (!cur) fresh++;
-      });
-      if (store.countRecords(app.slug) + fresh > lim.recordsPerApp) throw limitHit('records', user, app.slug, 413, `That would take ${app.slug} past its record limit (${lim.recordsPerApp.toLocaleString('en-US')}).`);
-      const bytes = records.reduce((n, r) => n + JSON.stringify(r).length, 0);
-      if (store.dataBytes(app.slug) + bytes > lim.dataBytesPerApp) throw limitHit('data', user, app.slug, 413, `That would take ${app.slug} past its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB).`);
-      const added = [], replaced = [];
-      for (const r of records) {
-        const { id, ...fields } = r;
-        const had = id !== undefined && store.getRecord(app.slug, collection, String(id));
-        const rec = id !== undefined ? writeRecord({ app, user, role, collection, method: 'PUT', id: String(id), body: fields, via })
-          : writeRecord({ app, user, role, collection, method: 'POST', body: fields, via });
-        (had ? replaced : added).push(rec.id);
-      }
+      freeDiskGuard(limitsForApp(app), user, app.slug);
+      const done = await onData(user, app, 'addEntries', { rules, who, lim: dataLimits(app), collection, records, via, noReplace, maxRecordBytes: cfg.maxRecordBytes });
+      for (const w of done) wrote(app, user, role, collection, rule, w, via);
       tel.track('entries_added', { user, app: app.slug, meta: { count: records.length, via } });
-      return { collection, added, replaced };
+      const ids = (created) => done.filter((w) => w.created === created).map((w) => w.record.id);
+      return { collection, added: ids(true), replaced: ids(false) };
     },
     // Change some fields of one entry and keep the rest.
-    updateEntry(user, app, collection, id, fields, via) {
+    async updateEntry(user, app, collection, id, fields, via) {
       if (!NAME_RE.test(collection || '')) throw new HttpError(400, `"${collection}" isn't a collection in ${app.slug}.`);
       if (!ID_RE.test(String(id ?? ''))) throw new HttpError(400, 'id is the entry\'s id, as get_app_data shows it.');
-      const role = store.roleFor(app, user, cfg.orgDomain);
-      if (recordRules(app, user, role, collection).rule === 'anonymous') throw new HttpError(403, `"${collection}" in ${app.slug} collects anonymous answers, which can't be changed. They can be removed.`);
-      if (!store.getRecord(app.slug, collection, String(id))) throw new HttpError(404, `There's no entry "${id}" in "${collection}".`);
-      const rec = writeRecord({ app, user, role, collection, method: 'PATCH', id: String(id), body: fields, via });
+      const role = store.roleFor(app, user, cfg.orgDomain), rules = rulesOf(app), who = whoIs(user, role);
+      const { rule } = recordRules(rules, who, collection);
+      if (rule === 'anonymous') throw new HttpError(403, `"${collection}" in ${app.slug} collects anonymous answers, which can't be changed. They can be removed.`);
+      const w = await onData(user, app, 'write', { rules, who, lim: dataLimits(app), collection, method: 'PATCH', id: String(id), body: fields, via })
+        .catch((e) => { throw e.status === 404 && e.message === 'Not found.' ? new HttpError(404, `There's no entry "${id}" in "${collection}".`) : e; });
+      wrote(app, user, role, collection, rule, w, via);
       tel.track('entries_added', { user, app: app.slug, meta: { count: 1, via, update: true } });
-      return rec;
+      return w.record;
     },
     // Owners take entries out: a mistaken sign-up, a duplicate, something rude.
-    removeEntries(user, app, collection, ids, via = null) {
+    async removeEntries(user, app, collection, ids, via = null) {
       if (!NAME_RE.test(collection || '')) throw new HttpError(400, `"${collection}" isn't a collection in ${app.slug}.`);
-      const removed = [], missing = [];
-      for (const id of ids.map(String)) {
-        if (ID_RE.test(id) && store.deleteRecord(app.slug, collection, id, user.email, via)) { removed.push(id); broadcast(app.slug, { op: 'delete', collection, id, by: user.email, author: user.email }); }
-        else missing.push(id);
-      }
-      if (removed.length) tel.track('entries_removed', { user, app: app.slug, meta: { count: removed.length } });
-      return { removed, missing };
+      const r = await onData(user, app, 'remove', { who: whoIs(user, 'owner'), collection, ids: ids.map(String), via });
+      for (const id of r.removed) broadcast(app.slug, { op: 'delete', collection, id, by: user.email, author: user.email });
+      if (r.removed.length) tel.track('entries_removed', { user, app: app.slug, meta: { count: r.removed.length } });
+      return r;
     },
     // A query or totals for a chat: the same language as the page's c.query / c.group, under the same rules.
-    query(user, app, collection, qy) {
+    async query(user, app, collection, qy) {
       if (!NAME_RE.test(collection || '')) throw new HttpError(400, `"${collection}" isn't a collection name.`);
-      const role = store.roleFor(app, user, cfg.orgDomain);
-      const { rule, owner } = recordRules(app, user, role, collection);
+      const { rule, owner } = recordRules(rulesOf(app), whoIs(user, store.roleFor(app, user, cfg.orgDomain)), collection);
       if (rule === 'anonymous' && !owner) throw new HttpError(403, `"${collection}" collects anonymous answers: only the app's owners can read them.`);
-      const mine = rule === 'private' && !owner ? user.email : undefined;
-      try {
-        if (qy.groupBy !== undefined || ['sum', 'avg', 'min', 'max'].some((k) => qy[k] !== undefined) || qy.count) return { rule, ...store.aggregateRecords(app.slug, collection, qy, mine) };
-        return { rule, ...store.queryRecords(app.slug, collection, qy, mine) };
-      } catch (e) { if (e instanceof QueryError) throw new HttpError(400, e.message); throw e; }
+      const by = rule === 'private' && !owner ? user.email : undefined;
+      const totals = qy.groupBy !== undefined || ['sum', 'avg', 'min', 'max'].some((k) => qy[k] !== undefined) || qy.count;
+      return { rule, ...await onData(user, app, totals ? 'aggregate' : 'query', { collection, qy, by }) };
     },
     // The last 30 days of changes to an app's data, for its owners.
-    history(user, app, opts) { return store.history(app.slug, opts); },
+    history: (user, app, opts) => onData(user, app, 'history', opts),
     // Puts records back the way they were before the given changes (newest first), and tells open pages.
-    undo(user, app, changes, via = null) {
-      const rules = app.rules ? JSON.parse(app.rules) : {};
-      const out = [];
-      store.appTx(app.slug, () => {
-        for (const h of changes) {
-          const result = store.revert(app.slug, h, user.email, via);
-          out.push({ seq: h.seq, collection: h.collection, id: h.id, result });
-          const rule = rules[h.collection] || null;
-          if (result === 'removed') broadcast(app.slug, { op: 'delete', collection: h.collection, id: h.id, by: user.email, author: h.before?._meta?.created_by || user.email }, rule);
-          else if (result !== 'gone') { const rec = store.getRecord(app.slug, h.collection, h.id); broadcast(app.slug, { op: 'put', collection: h.collection, id: h.id, record: rec, by: rule === 'anonymous' ? null : user.email, author: rec._meta.created_by }, rule); }
-        }
-      });
-      tel.track('data_undo', { user, app: app.slug, meta: { count: out.length, via } });
-      return out;
+    async undo(user, app, changes, via = null) {
+      const rules = rulesOf(app);
+      const done = await onData(user, app, 'undo', { changes, email: user.email, via });
+      for (const { result, collection, id, author, record } of done) {
+        const rule = rules[collection] || null;
+        if (result === 'removed') broadcast(app.slug, { op: 'delete', collection, id, by: user.email, author }, rule);
+        else if (record) broadcast(app.slug, { op: 'put', collection, id, record, by: rule === 'anonymous' ? null : user.email, author: record._meta.created_by }, rule);
+      }
+      tel.track('data_undo', { user, app: app.slug, meta: { count: done.length, via } });
+      return done.map(({ seq, collection, id, result }) => ({ seq, collection, id, result }));
     },
     rollback(user, app, raw) {
       const version = Number(String(raw ?? '').replace(/^v/i, ''));
@@ -512,10 +528,8 @@ export function createShed(opts = {}) {
     async remove(user, app) {
       if (app.owner_id !== user.id && store.teamRole(app.team_slug, user.email) !== 'admin') throw new HttpError(403, 'Only the person who made an app (or a team admin) can delete it.');
       const out = { slug: app.slug, versions: store.versions(app.slug).length, records: store.countRecords(app.slug) };
-      await removeAppFiles(app.slug);
-      store.deleteApp(app.slug);
+      await deleteWholeApp(app.slug);
       tel.track('app_deleted', { user, app: app.slug, meta: { via: 'ai' } });
-      await fsp.rm(appDir(app.slug), { recursive: true, force: true });
       return out;
     },
   };
@@ -773,6 +787,19 @@ export function createShed(opts = {}) {
     'audio/mpeg', 'audio/mp4', 'audio/wav', 'audio/webm', 'audio/ogg', 'video/mp4', 'video/webm', 'video/quicktime']);
   // Each file's key in the blob store: <app>/files/<id>, which on disk is the app's own folder.
   const fileKey = (slug, id) => `${slug}/files/${id}`;
+  // Deletes an app: its data, versions, uploads and address. Its folder is moved aside in the same step that frees the
+  // name, so whoever takes the name next can never find the last app's data under it.
+  async function deleteWholeApp(slug) {
+    await removeAppFiles(slug);
+    await cells.drop(slug);
+    const aside = path.join(cfg.dataDir, 'apps', `.gone-${randomUUID()}`);
+    try {
+      try { fs.renameSync(appDir(slug), aside); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      store.deleteApp(slug);
+      sites.forget(slug);
+    } finally { cells.dropped(slug); }
+    await fsp.rm(aside, { recursive: true, force: true });
+  }
   async function removeAppFiles(slug) {
     if (blobs.kind === 'disk') return; // the app's folder goes, files and all
     for (const f of store.files(slug, undefined, 1e9)) await blobs.remove(fileKey(slug, f.id)).catch((e) => tel.log('warn', 'blob_remove', { app: slug, error: e.message }));
@@ -1109,13 +1136,14 @@ export function createShed(opts = {}) {
       const code = store.createAppCode(webUser.id, slug, webUser.actor?.id || null);
       return redirect(res, (app ? appUrl : teamUrl)(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
     }
+    if (p.startsWith('/admin') || p.startsWith('/api/admin')) store.settle(); // the counts they add up
     // For uptime checks and Fly: the database answers and the disk isn't full.
     if (p === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) {
       let ok = true, db = 'ok';
       try { store.db.prepare('SELECT 1').get(); } catch (e) { ok = false; db = e.message; }
       const disk = tel.diskUsage();
-      if (disk && disk.ratio > 0.97) ok = false;
-      return send(res, ok ? 200 : 503, JSON.stringify({ ok, db, disk_used: disk ? Math.round(disk.ratio * 100) / 100 : null }), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      const full = !!disk && disk.ratio > 0.97; // still worth keeping up: everything can be read, and a restart frees nothing
+      return send(res, ok ? 200 : 503, JSON.stringify({ ok, db, ...(full ? { disk_full: true } : {}), disk_used: disk ? Math.round(disk.ratio * 100) / 100 : null }), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     }
     if (p === '/admin' && req.method === 'GET') {
       // The admin pages are always the admin's own, even while viewing as someone.
@@ -1444,11 +1472,11 @@ export function createShed(opts = {}) {
       const app = ops.app(user, entries[1], { owner: m === 'DELETE' });
       const [col, id] = [entries[2], entries[3]].map((x) => x === undefined ? x : decodeSeg(x));
       const via = (b) => VIAS.includes(b?.via) ? b.via : 'cli';
-      if (m === 'GET' && !col) return json(res, 200, { collections: ops.data(user, app, null, 1000) });
-      if (m === 'GET' && col && !id) return json(res, 200, { collections: ops.data(user, app, col, 5000) });
-      if (m === 'DELETE' && id) return json(res, 200, ops.removeEntries(user, app, col, [id]));
-      if (m === 'POST' && col && !id) { const b = await readJson(req, ENTRIES_BODY_BYTES); return json(res, 200, ops.addEntries(user, app, col, b?.records, via(b))); }
-      if (m === 'PATCH' && id) { const b = await readJson(req, cfg.maxRecordBytes); return json(res, 200, ops.updateEntry(user, app, col, id, b?.fields, via(b))); }
+      if (m === 'GET' && !col) return json(res, 200, { collections: await ops.data(user, app, null, 1000) });
+      if (m === 'GET' && col && !id) return json(res, 200, { collections: await ops.data(user, app, col, 5000) });
+      if (m === 'DELETE' && id) return json(res, 200, await ops.removeEntries(user, app, col, [id]));
+      if (m === 'POST' && col && !id) { const b = await readJson(req, ENTRIES_BODY_BYTES); return json(res, 200, await ops.addEntries(user, app, col, b?.records, via(b))); }
+      if (m === 'PATCH' && id) { const b = await readJson(req, cfg.maxRecordBytes); return json(res, 200, await ops.updateEntry(user, app, col, id, b?.fields, via(b))); }
       throw new HttpError(405, 'Method not allowed.');
     }
     // An owner removes an upload from the app's page in Shed.
@@ -1482,11 +1510,10 @@ export function createShed(opts = {}) {
     // Everything people entered, and what they uploaded, as one file to keep or to move elsewhere.
     if (action === '/export' && m === 'GET') {
       if (role !== 'owner') throw new HttpError(403, 'Only an owner can download everything.');
-      const out = { app: { name: app.name, slug, url: appUrl(slug), exported_at: new Date().toISOString(), version: app.current_version, rules: app.rules ? JSON.parse(app.rules) : {} },
-        collections: Object.fromEntries(store.collections(slug).map((c) => [c.name, store.listRecords(slug, c.name, 1e9)])),
-        ...(cfg.uploads ? { files: store.files(slug, undefined, 1e9).map((x) => fileOut(app, x, true)) } : {}) };
+      const body = await onData(user, app, 'export', { app: { name: app.name, slug, url: appUrl(slug), exported_at: new Date().toISOString(), version: app.current_version, rules: rulesOf(app) },
+        files: cfg.uploads ? store.files(slug, undefined, 1e9).map((x) => fileOut(app, x, true)) : null });
       tel.track('export', { user, app: slug });
-      return send(res, 200, JSON.stringify(out, null, 2), { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${slug}-${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'no-store' });
+      return send(res, 200, body, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${slug}-${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'no-store' });
     }
     if (role !== 'owner' && !(action === '' && m === 'DELETE' && cfg.admins?.(user.email))) throw new HttpError(403, 'Only an owner can change this app.');
 
@@ -1508,10 +1535,8 @@ export function createShed(opts = {}) {
     if (action === '' && m === 'DELETE') {
       const teamAdmin = store.teamRole(app.team_slug, user.email) === 'admin';
       if (app.owner_id !== user.id && !teamAdmin && !cfg.admins?.(user.email)) throw new HttpError(403, 'Only the creator (or a team admin) can delete an app.');
-      await removeAppFiles(slug);
-      store.deleteApp(slug);
+      await deleteWholeApp(slug);
       tel.track('app_deleted', { user, app: slug, meta: { by_admin: app.owner_id !== user.id && !teamAdmin, by_team_admin: app.owner_id !== user.id && teamAdmin } });
-      await fsp.rm(appDir(slug), { recursive: true, force: true });
       return json(res, 200, { deleted: slug });
     }
     throw new HttpError(404, 'Not found.');
@@ -1881,6 +1906,7 @@ export function createShed(opts = {}) {
     }
 
     freeDiskGuard(lim, user, slug);
+    await spaceGuard(true);
     const tmp = path.join(cfg.dataDir, 'apps', `.tmp-${randomUUID()}`);
     try {
       for (const f of decoded) {
@@ -1902,7 +1928,10 @@ export function createShed(opts = {}) {
       for (const old of store.versions(slug).slice(lim.keepVersions)) {
         store.deleteVersion(slug, old.version);
         await fsp.rm(path.join(appDir(slug), `v${old.version}`), { recursive: true, force: true });
+        sites.removeCopy(app, old.version)?.catch(() => { /* tidied later */ });
       }
+      sites.save(app, version, decoded).catch((e) => tel.log('warn', 'code_backup', { app: slug, version, error: e.message })); // tried again by look()
+      makeRoom().catch(() => { /* logged; tried again in a minute */ });
       tel.track('deploy', { user, app: slug, meta: { version, files: decoded.length, bytes, first: version === 1 } });
       tel.log('info', 'deploy', { app: slug, version, files: decoded.length, bytes });
       return { ...describe(store.app(slug), user), files: decoded.length, bytes };
@@ -1984,10 +2013,8 @@ export function createShed(opts = {}) {
       if (kind && message && !user?.readOnly) {
         const day = Math.floor(Date.now() / DAY_MS);
         const visitor = user ? 'u:' + user.email : 'a:' + createHmac('sha256', visitKey).update(`${day}|${clientIp(req)}|${req.headers['user-agent'] || ''}`).digest('hex').slice(0, 16);
-        try {
-          store.reportProblem(slug, { version: app.current_version, kind, message, source: str(b.source, 300), line: Number.isSafeInteger(b.line) ? b.line : null,
-            col: Number.isSafeInteger(b.col) ? b.col : null, stack: str(b.stack, 1200), page: str(b.page, 200).split('?')[0], browser: str(b.browser, 40) }, visitor);
-        } catch { /* a report never breaks anything */ }
+        await onData(user, app, 'report', { visitor, problem: { version: app.current_version, kind, message, source: str(b.source, 300), line: Number.isSafeInteger(b.line) ? b.line : null,
+            col: Number.isSafeInteger(b.col) ? b.col : null, stack: str(b.stack, 1200), page: str(b.page, 200).split('?')[0], browser: str(b.browser, 40) } }).catch(() => { /* a report never breaks anything */ });
       }
       return send(res, 204, '');
     }
@@ -2056,9 +2083,9 @@ export function createShed(opts = {}) {
     const m = req.method;
     if (user?.readOnly && m !== 'GET' && m !== 'HEAD') throw new HttpError(403, READ_ONLY_MSG(user));
     const by = user?.email || null;
-    const show = user ? (r) => r : redactRecord; // what this person may see of _meta
-    const { rule, owner, mayRead, needEdit, needAuthor } = recordRules(app, user, role, collection);
-
+    const rules = rulesOf(app), who = whoIs(user, role);
+    const { rule, owner, needEdit } = recordRules(rules, who, collection);
+    const text = (body) => send(res, 200, body, { 'Content-Type': 'application/json' });
     if (m === 'GET' && !id && (url.searchParams.has('q') || url.searchParams.has('agg'))) {
       // A query or a count: the server filters, sorts and pages, inside this collection's rules.
       const agg = url.searchParams.has('agg');
@@ -2069,28 +2096,23 @@ export function createShed(opts = {}) {
       if (!user && [...fieldsOf(qy)].some((f) => PEOPLE_FIELDS.has(f))) throw new HttpError(403, 'Sign in to search by who added an entry.');
       if (rule === 'anonymous' && !owner) return json(res, 200, agg ? (qy.groupBy !== undefined ? { groups: [] } : { count: 0 }) : { records: [], next: null });
       if (rule === 'private' && !owner && !user) return json(res, 200, agg ? (qy.groupBy !== undefined ? { groups: [] } : { count: 0 }) : { records: [], next: null });
-      const mine = rule === 'private' && !owner ? user.email : undefined;
-      try {
-        if (agg) return json(res, 200, store.aggregateRecords(slug, collection, qy, mine));
-        const out = store.queryRecords(slug, collection, qy, mine);
-        return json(res, 200, { records: out.records.map(show), next: out.next });
-      } catch (e) { if (e instanceof QueryError) throw new HttpError(400, e.message); throw e; }
+      const by = rule === 'private' && !owner ? user.email : undefined;
+      if (agg) return json(res, 200, await onData(user, app, 'aggregate', { collection, qy, by }));
+      return text(await onData(user, app, 'query', { collection, qy, by, redact: !user, json: true }));
     }
     if (m === 'GET' && !id) {
       const n = Math.trunc(Number(url.searchParams.get('limit')) || 1000);
       if (rule === 'anonymous' && !owner) return json(res, 200, { records: [] });
-      const all = rule === 'private' && !owner ? (user ? store.listRecordsBy(slug, collection, user.email, Math.max(1, Math.min(n, 5000))) : [])
-        : store.listRecords(slug, collection, Math.max(1, Math.min(n, 5000)));
-      return json(res, 200, { records: all.map(show) });
+      if (rule === 'private' && !owner && !user) return json(res, 200, { records: [] });
+      return text(await onData(user, app, 'list', { collection, by: rule === 'private' && !owner ? user.email : undefined, limit: Math.max(1, Math.min(n, 5000)), redact: !user, json: true }));
     }
     if (m === 'GET') {
-      const r = store.getRecord(slug, collection, id);
-      return r && mayRead(r) ? json(res, 200, show(r)) : json(res, 404, { error: 'Not found.' });
+      const r = await onData(user, app, 'get', { rules, who, collection, id, redact: !user });
+      return r ? json(res, 200, r) : json(res, 404, { error: 'Not found.' });
     }
     needEdit();
     if (m === 'DELETE' && id) {
-      needAuthor(store.getRecord(slug, collection, id));
-      const ok = store.deleteRecord(slug, collection, id, by);
+      const ok = (await onData(user, app, 'remove', { rules, who, collection, ids: [id] })).removed.length > 0;
       if (ok) broadcast(slug, { op: 'delete', collection, id, by, author: by }, rule);
       return json(res, ok ? 200 : 404, ok ? { deleted: id } : { error: 'Not found.' });
     }
@@ -2102,75 +2124,23 @@ export function createShed(opts = {}) {
         if (!r || typeof r !== 'object' || Array.isArray(r)) throw new HttpError(400, `Record ${i + 1} isn't a JSON object.`);
         if (JSON.stringify(r).length > cfg.maxRecordBytes) throw new HttpError(413, `Record ${i + 1} is over ${Math.round(cfg.maxRecordBytes / 1024)} KB.`);
       });
-      const lim = limitsForApp(app);
-      if (store.countRecords(slug) + list.length > lim.recordsPerApp) throw limitHit('records', user, slug, 413, `That would take this app past its record limit (${lim.recordsPerApp.toLocaleString('en-US')}).`);
-      if (store.dataBytes(slug) + JSON.stringify(list).length > lim.dataBytesPerApp) throw limitHit('data', user, slug, 413, `That would take this app past its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB).`);
-      const recs = store.appTx(slug, () => list.map((body) => writeRecord({ app, user, role, collection, method: 'POST', body })));
-      return json(res, 201, { records: recs.map(show) });
+      freeDiskGuard(limitsForApp(app), user, slug);
+      const done = await onData(user, app, 'writeMany', { rules, who, lim: dataLimits(app), collection, list });
+      for (const w of done) wrote(app, user, role, collection, rule, w);
+      return json(res, 201, { records: done.map((w) => (user ? w.record : redact.record(w.record))) });
     }
     const body = await readJson(req, cfg.maxRecordBytes);
-    let rec;
-    try { rec = writeRecord({ app, user, role, collection, method: m, id, body }); }
-    catch (e) { if (e instanceof QueryError) throw new HttpError(400, e.message); throw e; }
-    return json(res, m === 'POST' ? 201 : 200, show(rec));
+    freeDiskGuard(limitsForApp(app), user, slug);
+    const w = await onData(user, app, 'write', { rules, who, lim: dataLimits(app), collection, method: m, id, body });
+    wrote(app, user, role, collection, rule, w);
+    return json(res, m === 'POST' ? 201 : 200, user ? w.record : redact.record(w.record));
   }
 
-  // The rules for one collection, as they apply to one person. Every route into an app's data uses these:
-  // the app's own page (SDK), the connector, local agents and the CLI.
-  function recordRules(app, user, role, collection) {
-    // "author" rule: editors add records; only whoever created one (or an owner) changes or deletes it.
-    const rule = app.rules ? JSON.parse(app.rules)[collection] : null;
-    const owner = role === 'owner';
-    // private: people only see what they added. anonymous: only owners see anything.
-    const mayRead = (rec) => owner || (rule === 'private' ? !!user && rec._meta.created_by === user.email : rule !== 'anonymous');
-    const needEdit = () => { if (rank(role) < rank('editor')) throw new HttpError(403, 'You can view this app but not change it.'); };
-    const needAuthor = (rec) => {
-      if (rule === 'anonymous' && !owner && rec) throw new HttpError(403, `In "${collection}", answers can't be changed once they're sent.`);
-      if ((rule !== 'author' && rule !== 'private') || !rec || owner) return;
-      if (!user || rec._meta.created_by !== user.email) throw new HttpError(403, `In "${collection}", only the person who added a record can change it.`);
-    };
-    return { rule, owner, mayRead, needEdit, needAuthor };
-  }
-
-  // Writes one record: POST adds (with or without an id), PUT creates or replaces by id, PATCH changes some fields.
-  // via: where the write came from when it isn't the app's own page ('ai', 'agent' or 'cli').
-  function writeRecord({ app, user, role, collection, method, id, body, via = null }) {
-    const slug = app.slug;
-    const by = user?.email || null;
-    const lim = limitsForApp(app);
-    const { rule, needEdit, needAuthor } = recordRules(app, user, role, collection);
-    needEdit();
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'A record is a JSON object.');
-    const { id: bodyId, _meta, ...fields } = body;
-    let recId = id, merged = fields;
-    if (method === 'POST' && !id) {
-      if (rule && bodyId && store.getRecord(slug, collection, String(bodyId))) throw new HttpError(409, `A record with id "${bodyId}" already exists in "${collection}".`);
-      if (store.countRecords(slug) >= lim.recordsPerApp) throw limitHit('records', user, slug, 413, `This app has reached its record limit (${lim.recordsPerApp.toLocaleString('en-US')}). Delete records it no longer needs.`);
-      recId = bodyId && ID_RE.test(String(bodyId)) ? String(bodyId) : randomUUID();
-    } else if (method === 'PATCH' && id) {
-      const cur = store.getRecord(slug, collection, id);
-      if (!cur) throw new HttpError(404, 'Not found.');
-      needAuthor(cur);
-      const { id: _i, _meta: _m, ...old } = cur;
-      // { votes: { $inc: 1 } } and friends change the stored value, so two people at once both count.
-      merged = applyOps(old, fields);
-    } else if (method === 'PUT' && id) {
-      const cur = store.getRecord(slug, collection, id);
-      needAuthor(cur);
-      if (!cur && store.countRecords(slug) >= lim.recordsPerApp) throw limitHit('records', user, slug, 413, `This app has reached its record limit (${lim.recordsPerApp.toLocaleString('en-US')}). Delete records it no longer needs.`);
-    } else {
-      throw new HttpError(405, 'Method not allowed.');
-    }
-    if (method !== 'PATCH') merged = applyOps({}, merged);
-    freeDiskGuard(lim, user, slug);
-    if (store.dataBytes(slug) + JSON.stringify(merged).length > lim.dataBytesPerApp) throw limitHit('data', user, slug, 413, `This app has reached its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB). Delete records it no longer needs.`);
-    // Anonymous answers are stored without anyone's email.
-    const created = method === 'POST' || (method === 'PUT' && !store.getRecord(slug, collection, recId));
-    const rec = store.putRecord(slug, collection, recId, merged, rule === 'anonymous' ? null : by, via);
-    broadcast(slug, { op: 'put', collection, id: recId, record: rec, by: rule === 'anonymous' ? null : by, author: by }, rule);
-    // New entries from the page itself, by someone other than an owner, can email the creator.
-    if (created && !via && role !== 'owner') queueNotify(app, collection, rec, rule, rule === 'anonymous' ? null : by);
-    return rec;
+  // After a write: tell open pages, and, for a new entry from the page itself by someone other than an owner, the creator.
+  function wrote(app, user, role, collection, rule, { record, created }, via = null) {
+    const author = user?.email || null, by = rule === 'anonymous' ? null : author;
+    broadcast(app.slug, { op: 'put', collection, id: record.id, record, by, author }, rule);
+    if (created && !via && role !== 'owner') queueNotify(app, collection, record, rule, by);
   }
 
   // Each open stream holds a connection, so a visitor gets a few and the server a fixed number.
@@ -2184,14 +2154,23 @@ export function createShed(opts = {}) {
     res.write(': connected\n\n');
     if (!subscribers.has(slug)) subscribers.set(slug, new Map());
     const subs = subscribers.get(slug);
-    subs.set(res, viewer);
-    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+    subs.set(res, { ...viewer, slot: nextSlot = (nextSlot + 1) % 25 });
     req.on('close', () => {
-      clearInterval(ping); subs.delete(res);
+      subs.delete(res);
+      if (!subs.size && subscribers.get(slug) === subs) subscribers.delete(slug);
       streamCount--;
       for (const [k] of limits) { const n = open(k) - 1; if (n > 0) streamsBy.set(k, n); else streamsBy.delete(k); }
     });
   }
+
+  // One clock keeps every stream open, a slice of them each second, so thousands of tabs don't mean thousands of timers
+  // or one big burst of writes.
+  let beat = 0, nextSlot = 0;
+  const pings = setInterval(() => {
+    beat = (beat + 1) % 25;
+    for (const subs of subscribers.values()) for (const res of subs.keys()) if (subs.get(res).slot === beat) res.write(': ping\n\n');
+  }, 1000);
+  pings.unref();
 
   // rule: the collection's rule. Private and anonymous records only go to owners (and, if private, their author).
   function broadcast(slug, event, rule = null) {
@@ -2207,41 +2186,106 @@ export function createShed(opts = {}) {
       // A viewer that isn't reading (a stalled tab, or someone doing it on purpose) would make the server
       // hold every update for it. Past 1 MB waiting, it's disconnected; its page reconnects and reloads.
       if (res.writableLength > STREAM_BACKLOG) { res.destroy(); subs.delete(res); continue; }
-      res.write(v.anonymous ? (anon ??= `data: ${JSON.stringify(redactEvent(out))}\n\n`) : full);
+      res.write(v.anonymous ? (anon ??= `data: ${JSON.stringify(redact.event(out))}\n\n`) : full);
     }
   }
 
   async function serveFile(req, res, app, pathname) {
     if (!app.current_version) return html(res, 404, pages.message('This app has not been deployed yet.', null, { home: platformUrl() }));
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
-    const root = path.join(appDir(app.slug), `v${app.current_version}`);
     let rel;
     try { rel = decodeURIComponent(pathname); } catch { throw new HttpError(400, 'Bad path.'); }
-    let file = path.resolve(root, '.' + path.posix.normalize('/' + rel));
-    if (file !== root && !file.startsWith(root + path.sep)) throw new HttpError(400, 'Bad path.');
-    let st = await fsp.stat(file).catch(() => null);
-    if (st?.isDirectory()) { file = path.join(file, 'index.html'); st = await fsp.stat(file).catch(() => null); }
-    if (!st && !path.extname(file)) { file = path.join(root, 'index.html'); st = await fsp.stat(file).catch(() => null); } // SPA fallback
-    if (!st?.isFile()) return html(res, 404, pages.message('Not found.', null, { home: platformUrl() }));
-    // HTML pages get Shed's error watcher first thing, on the same line, so line numbers in reports match the file.
-    let body = null;
-    if (/\.html?$/i.test(file) && st.size < 4 * 1024 * 1024) {
-      const text = await fsp.readFile(file, 'utf8');
-      const tag = '<script src="/_shed/watch.js"></script>';
-      // After <head>, else <html>, else the doctype (never before it: that would put the page in quirks mode).
-      const m = text.match(/<head(\s[^>]*)?>/i) || text.match(/<html(\s[^>]*)?>/i) || text.match(/^\s*<!doctype[^>]*>/i);
-      body = Buffer.from(m ? text.slice(0, m.index + m[0].length) + tag + text.slice(m.index + m[0].length) : tag + text);
-    }
-    res.writeHead(200, {
-      'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'Content-Length': body ? body.length : st.size, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+    used.set(app.slug, Date.now());
+    const f = await sites.read(app, rel);
+    if (!f) return html(res, 404, pages.message('Not found.', null, { home: platformUrl() }));
+    const { body, encoding } = f.body ? sites.pick(f, req.headers['accept-encoding']) : { body: null, encoding: null };
+    const headers = {
+      // no-cache: the browser keeps a copy and asks each time whether it's still the one (ETag), so a new version shows at once.
+      'Cache-Control': 'no-cache', ETag: f.etag, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+      ...(f.br ? { Vary: 'Accept-Encoding' } : {}),
       // Other sites can't frame an app to trick people into clicking its buttons, except the sites its owner named.
       'Content-Security-Policy': `frame-ancestors 'self'${appSettings(app).embed.map((h) => ` https://${h}`).join('')}`,
-    });
+    };
+    if (String(req.headers['if-none-match'] || '').split(',').some((t) => t.trim() === f.etag)) { res.writeHead(304, headers); return res.end(); }
+    res.writeHead(200, { 'Content-Type': TYPES[f.ext] || 'application/octet-stream', 'Content-Length': body ? body.length : f.size, ...(encoding ? { 'Content-Encoding': encoding } : {}), ...headers });
     if (req.method === 'HEAD') return res.end();
     if (body) return res.end(body);
-    fs.createReadStream(file).pipe(res);
+    fs.createReadStream(f.file).on('error', () => res.destroy()).pipe(res);
   }
+
+  // ------------------------------------------------------------------- backups
+  // How the backups are doing, across this thread and every cell.
+  function backupStatus() {
+    if (!cfg.backups) return { on: false };
+    const parts = [replicator.status(), ...(cells.count ? cells.status().backups : [])];
+    return { on: true, behind_ms: Math.max(...parts.map((b) => b.behind_ms)), failing: parts.reduce((n, b) => n + b.failing, 0),
+      last_error: parts.find((b) => b.last_error)?.last_error || null, shipped_bytes: parts.reduce((n, b) => n + b.shipped_bytes, 0), checked: lastLook };
+  }
+  // Soon after starting, then every six hours: give a backup to anything without one, and remove what's past its days.
+  let lastLook = null;
+  async function look() {
+    if (!cfg.backups) return;
+    try {
+      const missing = [];
+      for (const a of store.db.prepare('SELECT slug FROM apps').all()) if (await needsLook(path.join(appDir(a.slug), 'data.db'))) missing.push(a.slug);
+      await cells.back(missing);
+      let held = 0; const leaving = new Set(); // deleted apps whose backups are still within their days
+      const pruned = await prune(backupBlobs, { keepDays: cfg.backupDays, parts: ['shed/', ...LETTERS.map((l) => 'apps/' + l)], seen: (name, c) => { held++; if (c.deleted.length) leaving.add(name.slice(5)); } });
+      const code = await sites.tidy({ kept: (slug) => leaving.has(slug) });
+      lastLook = { at: new Date().toISOString(), databases: held, opened: missing.length, pruned, code_saved: code.saved, code_removed: code.removed };
+      tel.log('info', 'backup_look', lastLook);
+    } catch (e) { tel.log('error', 'backup_look', { error: e.message }); tel.alert('backup:look', 'Checking the backups failed', { error: e.message }).catch(() => {}); }
+  }
+  // Keeps the disk from filling up, however many apps there are. Past 70% of its bytes or its file slots, the apps
+  // used least recently move off it until it's under 60%: first their old versions, then their pages and data.
+  // Storage has all of it already, and each comes back when someone uses it (sites.js, cold.js).
+  let making = null, moved = { apps: 0, versions: 0, bytes: 0, at: null };
+  const makeRoom = (o) => (making ||= room(o).finally(() => { making = null; }));
+  async function room({ high = cfg.diskHigh, low = cfg.diskLow, idleMs = cfg.coldAfterMs } = {}) {
+    if (!backupBlobs || !cfg.offload) return moved;
+    const level = () => { const d = tel.diskUsage(); return d ? Math.max(d.ratio, d.files || 0) : 0; };
+    const full = level();
+    if (full <= high) return moved;
+    store.settle();
+    const was = { ...moved }, seen = new Map(store.db.prepare('SELECT app_slug, MAX(last_at) AS at FROM visits GROUP BY app_slug').all().map((r) => [r.app_slug, r.at]));
+    const list = store.db.prepare('SELECT slug, created_at, updated_at, current_version FROM apps').all()
+      .map((a) => ({ ...a, at: Math.max(a.updated_at || a.created_at, seen.get(a.slug) || 0, used.get(a.slug) || 0) })).sort((a, b) => a.at - b.at);
+    // A day unused is normal. When it's getting tight, a minute is enough, and then a second: the least recently used still go first.
+    const idle = (a) => Date.now() - Math.max(a.at, used.get(a.slug) || 0) > Math.min(idleMs, full > 0.9 ? 1000 : full > 0.85 ? 60e3 : Infinity);
+    const step = async (a, fn) => { try { await fn(); } catch (e) { tel.log('warn', 'make_room', { app: a.slug, error: e.message }); } };
+    const code = (a, v) => step(a, async () => { const n = await sites.cool(a, v); if (n) { moved.versions++; moved.bytes += n; } });
+    for (const a of list) {
+      if (level() <= low) break;
+      for (const { version } of store.versions(a.slug)) if (version !== a.current_version) await code(a, version);
+    }
+    for (const a of list) {
+      if (level() <= low) break;
+      if (!idle(a) || !store.app(a.slug)) continue;
+      await code(a, a.current_version);
+      if (fs.existsSync(path.join(appDir(a.slug), 'data.db'))) await step(a, async () => {
+        const r = await cells.cool(a.slug);
+        if (r.freed) { moved.apps++; moved.bytes += r.freed; } else if (r.wrong) tel.alert('backup:differs', `The backup of ${a.slug} isn't the same as its data`, { fix: 'Its data is safe on this disk and was left there. Look at its backup.' }).catch(() => {});
+      });
+    }
+    moved.at = new Date().toISOString();
+    tel.log('info', 'make_room', { apps: moved.apps - was.apps, versions: moved.versions - was.versions, bytes: moved.bytes - was.bytes, level: Math.round(level() * 100) / 100 });
+    return moved;
+  }
+  // Files that mostly hold the room of deleted entries are written out again, smaller.
+  async function compactAll() {
+    for (const a of store.db.prepare('SELECT slug FROM apps').all()) {
+      const st = await fsp.stat(path.join(appDir(a.slug), 'data.db')).catch(() => null);
+      if (st?.size > 16 * 1048576) await cells.compact(a.slug).catch((e) => tel.log('warn', 'compact', { app: a.slug, error: e.message }));
+    }
+  }
+  const timers = [setInterval(() => compactAll(), 24 * 3600e3), setInterval(() => makeRoom().catch((e) => tel.log('error', 'make_room', { error: e.message })), 60e3)];
+  if (cfg.backups) {
+    timers.push(setTimeout(look, 20e3), setInterval(look, 6 * 3600e3), setInterval(() => {
+      const b = backupStatus();
+      if (b.behind_ms > 10 * 60e3) tel.alert('backup:behind', `Backups are ${Math.round(b.behind_ms / 60e3)} minutes behind`, { error: b.last_error || 'slow', fix: 'Check object storage. People are still being served; this machine has the only copy of the newest changes.' }).catch(() => {});
+    }, 60e3));
+  }
+  for (const t of timers) t.unref();
 
   // -------------------------------------------------------------------- server
   async function handle(req, res) {
@@ -2296,21 +2340,33 @@ export function createShed(opts = {}) {
     }
   }
 
+  const gauges = () => {
+    const b = backupStatus(), c = cells.status().cells;
+    return { cells_busy_max: Math.max(0, ...c.map((x) => x.busy)), cells_waiting: c.reduce((n, x) => n + x.waiting, 0), cells_restarts: c.reduce((n, x) => n + x.restarts, 0),
+      ...(b.on ? { backup_behind_seconds: Math.round(b.behind_ms / 1000), backup_failing: b.failing } : {}) };
+  };
   const server = http.createServer(handle);
   let metricsServer = null;
   return {
-    server, store, blobs, cfg, platformUrl, appUrl, telemetry: tel,
+    server, store, blobs, cells, cfg, platformUrl, appUrl, telemetry: tel,
     rateLimitKeys: () => hits.size,
     // Prometheus metrics on their own port, so they're never public (Fly scrapes it privately).
     listenMetrics: (port, host) => new Promise((r) => {
       metricsServer = http.createServer((req, res) => {
         if (req.url !== '/metrics') return send(res, 404, 'Not found.');
-        send(res, 200, tel.prometheus({ live_streams: streamCount }), { 'Content-Type': 'text/plain; version=0.0.4' });
+        store.settle();
+        send(res, 200, tel.prometheus({ live_streams: streamCount, ...gauges() }), { 'Content-Type': 'text/plain; version=0.0.4' });
       });
       metricsServer.listen(port, host, () => r(metricsServer.address().port));
     }),
-    listen: (port = opts.port || 8080, host) => new Promise((r) => server.listen(port, host, () => r(server.address().port))),
-    close: () => new Promise((r) => { clearInterval(sweep); tel.stop(); googleSignIn?.then((g) => g.close(), () => {}); for (const s of subscribers.values()) for (const res of s.keys()) res.end(); metricsServer?.close(); server.closeAllConnections?.(); server.close(() => { store.appDbs.closeAll(); store.db.close(); r(); }); }),
+    listen: (port = opts.port || 8080, host) => new Promise((r, fail) => {
+      // Can't listen (the port is taken): the cells stop too, or the process would stay up, serving nobody.
+      const no = (e) => cells.close().catch(() => {}).then(() => fail(e));
+      server.once('error', no);
+      server.listen(port, host, () => { server.off('error', no); r(server.address().port); });
+    }),
+    close: () => new Promise((r) => { clearInterval(sweep); clearInterval(pings); timers.forEach(clearTimeout); tel.stop(); googleSignIn?.then((g) => g.close(), () => {}); for (const s of subscribers.values()) for (const res of s.keys()) res.end(); metricsServer?.close(); server.closeAllConnections?.(); server.close(async () => { await cells.close(); store.data.closeAll(); store.settle(); replicator?.detach('shed'); await replicator?.close(); store.db.close(); r(); }); }),
+    look, makeRoom, compactAll, backupStatus, sites,
   };
 }
 

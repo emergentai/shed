@@ -42,5 +42,6 @@ Sign-in links go out through [Resend](https://resend.com). Add `shed.example.com
 ## Operating it
 
 - Logs: `fly logs`
-- Backup: `fly ssh console -C "node -e \"new (require('node:sqlite').DatabaseSync)('/data/shed.db').exec(\\\"VACUUM INTO '/data/backup.db'\\\")\""` then `fly ssh sftp get /data/backup.db`, or snapshot the volume (`fly volumes snapshots list`). The image has no `sqlite3` binary; Node's built-in SQLite does the job. See [docs/self-host.md](../docs/self-host.md#backups).
+- Continuous backup (recommended): `fly storage create`, then set `SHED_BACKUPS = "on"` in `fly.toml` and deploy. See [docs/self-host.md](../docs/self-host.md#backups).
+- Backup by hand: `fly ssh console -C "node -e \"new (require('node:sqlite').DatabaseSync)('/data/shed.db').exec(\\\"VACUUM INTO '/data/backup.db'\\\")\""` then `fly ssh sftp get /data/backup.db`, or snapshot the volume (`fly volumes snapshots list`). The image has no `sqlite3` binary; Node's built-in SQLite does the job. See [docs/self-host.md](../docs/self-host.md#backups).
 - Deploy a new version of Shed: `fly deploy`
