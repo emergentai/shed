@@ -4,16 +4,15 @@ import { esc, layout, clientBase, KEY_ICON, PASSKEY_JS } from './pages.js';
 import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
 import { SUN_CSS } from './home.js';
 
-/** The yellow header with tabs along its bottom edge, and the shed-shaped tiles. Shared with an app's page. */
+/** The yellow header with tabs along its bottom edge, and the app cards. Shared with an app's page and a team's. */
 export const BAND_CSS = `${SUN_CSS}
-body { --page: var(--paper); --page-ink: var(--ink); --card: #fffdf3; --tile: #f2c200 }
+body { --page: var(--paper); --page-ink: var(--ink); --card: #fffdf3; --tint: color-mix(in srgb, #f2c200 26%, var(--paper)) }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) body { --card: var(--paper-2) } } :root[data-theme="dark"] body { --card: var(--paper-2) }
 body > .sh-foot { margin-top: 72px; border-top: 1px solid var(--hair) }
-/* The band's darker slope is the mark's lean-to roof. */
-.bar { padding: 30px 0 0; background: linear-gradient(to top left, #e9b800 49.9%, transparent 50%) right / 62% 100% no-repeat, #f2c200 }
+.bar { padding: 20px 0 0 }
 .bar-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px 32px; flex-wrap: wrap }
 .bar-row > :first-child { min-width: 0 }
-.bar h1 { font-size: clamp(38px, 4.9vw, 66px); line-height: .95; letter-spacing: -.035em; overflow-wrap: anywhere }
+.bar h1 { font-size: clamp(29px, 3.3vw, 42px); line-height: 1.02; font-stretch: 118%; letter-spacing: -.025em; overflow-wrap: anywhere }
 .bar .acts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center }
 .tabs { display: flex; gap: 4px; margin-top: 28px; overflow-x: auto; scrollbar-width: none } .tabs::-webkit-scrollbar { display: none }
 .tabs a { display: inline-flex; align-items: center; gap: 9px; flex: none; padding: 12px 18px 13px; border-top: 4px solid transparent; font: 650 15.5px/1 var(--sans); font-stretch: 106%; text-decoration: none; color: #15140f; white-space: nowrap }
@@ -22,12 +21,26 @@ body > .sh-foot { margin-top: 72px; border-top: 1px solid var(--hair) }
 :root[data-theme="dark"] .tabs a[aria-current] { border-top-color: #fffdf3 } @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tabs a[aria-current] { border-top-color: #fffdf3 } }
 .tabs b { font: 500 12.5px/1 var(--mono); opacity: .72 }
 .under { padding-top: 24px }
-/* Every app is a small shed: one sloping roof. Yellow when it's yours, ink when someone shared it with you. */
-.tile { flex: none; display: grid; place-items: center; width: 46px; height: 50px; padding-top: 8px; background: var(--tile); color: #15140f; font: 800 23px/1 var(--sans); font-stretch: 118%; clip-path: polygon(0 24%, 100% 0, 100% 100%, 0 100%) }
-.tile.is-theirs { background: var(--ink); color: var(--paper) }
-.bar .tile { background: #15140f; color: #f2c200 }
 .search { position: relative; display: block } .search input { width: 100%; padding: 9px 12px 9px 36px; font-size: 15px } .search svg { position: absolute; left: 11px; top: 11px; width: 17px; height: 17px; pointer-events: none }
 @media (max-width: 720px) { .w, .sh-top .sh-frame, .sh-foot .sh-frame { padding-left: 18px; padding-right: 18px } .bar { padding-top: 20px } .tabs { margin-top: 20px; margin-right: -18px } .tabs a { padding: 11px 14px 12px; font-size: 15px } .under { padding-top: 18px } }
+.grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 14px }
+.app { position: relative; display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 16px 16px 13px; background: var(--card); border: 1.5px solid var(--hair); transition: box-shadow .12s, border-color .12s }
+.app:hover, .app:focus-within { border-color: var(--ink); box-shadow: inset 0 3px 0 #f2c200 }
+.app-top { min-width: 0 }
+.app .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 700; font-stretch: 108%; font-size: 17px; line-height: 1.18; text-decoration: none; overflow-wrap: anywhere }
+.app .name:hover { background: none; color: inherit } .app .name::after { content: ""; position: absolute; inset: 0 } .app .name:focus-visible { outline: 0 } .app:has(.name:focus-visible) { outline: 3px solid var(--signal); outline-offset: 2px }
+.app .addr { display: block; margin-top: 3px; font: 400 12.5px/1.3 var(--mono); color: var(--mute) }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.app-end { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 11px; border-top: 1px solid var(--hair); font-size: 14px; line-height: 1.35; color: var(--ink-2) }
+.app-end small { display: block; font-size: 13px; margin-top: 1px }
+.app-end .sh-btn { position: relative; z-index: 1; flex: none; padding: 7px 10px; font-size: 13.5px; border-color: var(--hair) }
+.none { padding: 40px 24px; border: 1.5px dashed var(--hair); text-align: center; color: var(--ink-2) } .none p { margin: 0 auto 14px } .none p:last-child { margin-bottom: 0 }
+/* On a phone each app is one short row */
+@media (max-width: 600px) {
+  .grid { gap: 8px } .app { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 10px 12px } .app-top, .app-end { display: contents }
+  .app-top > div { align-self: end } .app .name { -webkit-line-clamp: 1; font-size: 16px } .app .addr, .app-end small { display: none }
+  .app-end > .cut { grid-column: 1; grid-row: 2; align-self: start; font-size: 13.5px; line-height: 1.35; color: var(--ink-2) } .app-end .sh-btn { grid-column: 2; grid-row: 1 / 3 }
+}
 `;
 export const SEARCH_ICON = '<svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7.5" cy="7.5" r="5"/><path d="m11.5 11.5 5 5"/></svg>';
 
@@ -37,35 +50,15 @@ const CSS = `${PROMPT_CSS}${BAND_CSS}
 .tools { display: flex; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap; min-height: 40px; margin-bottom: 18px }
 .place { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; margin: 0; max-width: none; font: 400 13.5px/1.4 var(--mono); color: var(--mute) } .place > a:not(.sh-btn) { color: var(--ink) }
 .find { display: flex; gap: 10px; flex: 0 1 400px } .find .search { flex: 1 } .find select { flex: none; padding: 9px 30px 9px 12px; font-size: 15px }
-.grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 14px }
-.app { position: relative; display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 16px 16px 13px; background: var(--card); border: 1.5px solid var(--hair); transition: transform .12s, box-shadow .12s, border-color .12s }
-.app:hover, .app:focus-within { border-color: var(--ink); box-shadow: 5px 5px 0 #f2c200; transform: translate(-2px, -2px) }
-@media (prefers-reduced-motion: reduce) { .app { transition: none } .app:hover, .app:focus-within { transform: none } }
-.app-top { display: flex; gap: 13px; align-items: center; min-width: 0 } .app-top > div { min-width: 0 }
-.app .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 700; font-stretch: 108%; font-size: 17px; line-height: 1.18; text-decoration: none; overflow-wrap: anywhere }
-.app .name:hover { background: none; color: inherit } .app .name::after { content: ""; position: absolute; inset: 0 } .app .name:focus-visible { outline: 0 } .app:has(.name:focus-visible) { outline: 3px solid var(--signal); outline-offset: 2px }
-.app .addr { display: block; margin-top: 3px; font: 400 12.5px/1.3 var(--mono); color: var(--mute) }
-.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
-.app-end { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 11px; border-top: 1px solid var(--hair); font-size: 14px; line-height: 1.35; color: var(--ink-2) }
-.app-end small { display: block; font-size: 13px; margin-top: 1px }
-.app-end .sh-btn { position: relative; z-index: 1; flex: none; padding: 7px 10px; font-size: 13.5px }
-.more { display: flex; justify-content: center; margin-top: 20px }
-.none { padding: 40px 24px; border: 1.5px dashed var(--hair); text-align: center; color: var(--ink-2) } .none p { margin: 0 auto 14px } .none p:last-child { margin-bottom: 0 }
+.more { display: flex; justify-content: center; max-width: none; margin: 20px 0 0 } .more button { padding: 10px 16px; font-size: 14.5px }
 .sh-note.pk-nudge { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin: 0 0 20px; padding: 8px 9px 8px 14px; font: 400 15px/1.4 var(--sans); border-left: 5px solid #f2c200 }
 .pk-nudge svg { vertical-align: -3px; margin-right: 8px } .pk-acts { display: flex; gap: 8px } .pk-nudge .pk-err { flex-basis: 100%; margin: 0; background: var(--paper) }
-
-/* On a phone each app is one short row */
-@media (max-width: 600px) {
-  .grid { gap: 8px } .app { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 10px 12px } .app-top, .app-end { display: contents }
-  .app .tile { grid-row: 1 / 3; width: 38px; height: 42px; font-size: 19px } .app-top > div { align-self: end } .app .name { -webkit-line-clamp: 1; font-size: 16px } .app .addr, .app-end small { display: none }
-  .app-end > .cut { grid-column: 2; grid-row: 2; align-self: start; font-size: 13.5px; line-height: 1.35; color: var(--ink-2) } .app-end .sh-btn { grid-column: 3; grid-row: 1 / 3 }
-}
 
 /* The first app: two steps, side by side */
 #onboard { margin: 4px 0 32px } .ob-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 16px }
 .ob { list-style: none; margin: 0; padding: 0; counter-reset: ob; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px }
 .ob > li { counter-increment: ob; display: flex; flex-direction: column; gap: 10px; padding: 24px; background: var(--card); border: 1.5px solid var(--hair) }
-.ob > li::before { content: counter(ob); display: grid; place-items: center; width: 46px; height: 50px; padding-top: 8px; background: #f2c200; color: #15140f; font: 800 23px/1 var(--sans); clip-path: polygon(0 24%, 100% 0, 100% 100%, 0 100%) }
+.ob > li::before { content: counter(ob); display: grid; place-items: center; width: 32px; height: 32px; background: var(--tint); font: 600 15px/1 var(--mono) }
 .ob > li > b { font-size: 21px; font-stretch: 112% } .ob > li > span { color: var(--ink-2); max-width: 60ch } .ob .prompt { margin: 14px 6px 6px 0 } .ob .prompt p { font-size: 16px }
 .ob-acts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
 .ob > li.is-done { justify-content: center; align-items: flex-start } .ob > li.is-done::before { content: "✓" } .ob > li.is-done > :not(b) { display: none }
@@ -75,10 +68,24 @@ const CSS = `${PROMPT_CSS}${BAND_CSS}
 /* Things to say to your AI, as the chat bubbles on the landing page */
 .tries { margin-top: 48px } .tries h2 { font-size: 22px }
 .tries > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 28px; margin-top: 16px }
-.bub { position: relative; display: inline-block; margin: 0 0 12px; padding: 11px 15px; background: #f2c200; color: #15140f; font-weight: 650; line-height: 1.35 }
-.bub::after { content: ""; position: absolute; left: 16px; top: 100%; border: 7px solid transparent; border-top-color: #f2c200; border-left-color: #f2c200; border-bottom-width: 0; border-right-width: 5px }
+.bub { position: relative; display: inline-block; margin: 0 0 12px; padding: 10px 14px; background: var(--tint); font-weight: 600; line-height: 1.35 }
+.bub::after { content: ""; position: absolute; left: 16px; top: 100%; width: 12px; height: 7px; background: var(--tint); clip-path: polygon(0 0, 100% 0, 0 100%) }
 .tries p:last-child { margin: 0; color: var(--ink-2); font-size: 15px }
 @media (max-width: 760px) { .tries > div { grid-template-columns: 1fr } .find { flex-basis: 100% } }
+`;
+
+/** One app as a card, for the dashboard and a team's page (after clientBase). inTeam: the team's name is on the page already. */
+export const CARD_JS = `
+function card(a, inTeam, tag) {
+  const owner = a.role === 'owner', who = a.role ? access(a, inTeam) : 'You can\\'t open this one';
+  // Open always opens the app. The rest of the card goes to the app's own page for its owners, who have things to manage there.
+  const href = owner ? '/apps/' + encodeURIComponent(a.slug) : a.url;
+  const name = 'class="name" title="' + esc(a.name) + '"';
+  return '<li class="app"><div class="app-top"><div>' + (a.role ? '<a ' + name + ' href="' + esc(href) + '">' + esc(a.name) + '</a>' : '<span ' + name + '>' + esc(a.name) + '</span>') +
+    '<span class="addr cut" title="' + esc(host(a.url)) + '">' + esc(host(a.url)) + '</span></div></div>' +
+    '<div class="app-end"><div class="cut"><div class="cut" title="' + esc(who) + '">' + esc(who) + '</div><small class="cut" title="Version ' + a.version + '">' + (tag ? esc(tag) + ' · ' : '') + (owner || !a.role ? '' : 'You can ' + (a.role === 'editor' ? 'edit' : 'view') + ' · ') + ago(a.updated_at) + '</small></div>' +
+    (a.role ? '<a class="sh-btn is-quiet" href="' + esc(a.url) + '" aria-label="Open ' + esc(a.name) + '">Open</a>' : '') + '</div></li>';
+}
 `;
 
 // initial: { onboarding, apps } from the server, so the first paint is the finished page.
@@ -86,7 +93,7 @@ export function dashboard(user, cfg, initial = null) {
   return layout('Your apps', `
 <header class="sun bar"><div class="w">
   <div class="bar-row"><div><h1>Your apps</h1><div class="meter" id="meter">&nbsp;</div></div>
-    <div class="acts"><a class="sh-btn is-quiet" href="/migrate">Move an app</a><a class="sh-btn" href="/connect">Connect your AI</a></div></div>
+    <div class="acts"><a class="sh-btn is-quiet is-small" href="/migrate">Move an app</a><a class="sh-btn is-small" href="/connect">Connect your AI</a></div></div>
   <nav class="tabs" id="tabs" aria-label="Where your apps are"></nav>
 </div></header>
 <div class="w under">
@@ -115,7 +122,7 @@ ${initial?.welcome ? `<p class="sh-note" role="status">You're on ${esc(cfg.planN
 </div></section>
 </div>
 
-<script>${clientBase(user, cfg)}${PASSKEY_JS}
+<script>${clientBase(user, cfg)}${CARD_JS}${PASSKEY_JS}
 let plan = null, all = [], open = false;
 const $ = (id) => document.getElementById(id);
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
@@ -155,20 +162,12 @@ function places() {
   return list.length > 1 ? [{ id: 'all', name: 'All', apps: all }, ...list] : list;
 }
 const FIRST = 12; // three rows of four; the rest are one click, one tab or a search away
-function card(a, at, tag) {
-  const owner = a.role === 'owner', who = access(a, at.team || tag); // the team's name is on the card already
-  // Owners manage an app on its own page, and open it with the button. For everyone else the card opens the app.
-  const href = owner ? '/apps/' + encodeURIComponent(a.slug) : a.url;
-  return '<li class="app"><div class="app-top"><span class="tile' + (owner ? '' : ' is-theirs') + '" aria-hidden="true">' + esc((Array.from(a.name.trim())[0] || '?').toUpperCase()) + '</span>' +
-    '<div><a class="name" href="' + esc(href) + '" title="' + esc(a.name) + '">' + esc(a.name) + '</a><span class="addr cut" title="' + esc(host(a.url)) + '">' + esc(host(a.url)) + '</span></div></div>' +
-    '<div class="app-end"><div class="cut"><div class="cut" title="' + esc(who) + '">' + esc(who) + '</div><small class="cut" title="Version ' + a.version + '">' + (tag ? esc(tag) + ' · ' : '') + (owner ? '' : 'You can ' + (a.role === 'editor' ? 'edit' : 'view') + ' · ') + ago(a.updated_at) + '</small></div>' +
-    (owner ? '<a class="sh-btn is-quiet" href="' + esc(a.url) + '" aria-label="Open ' + esc(a.name) + '">Open</a>' : '') + '</div></li>';
-}
 function render() {
   const list = places(), want = location.hash.slice(1);
   const at = list.find((p) => p.id === want) || list[0];
   const lim = plan && (plan.name === 'free' || plan.name === 'solo');
-  $('meter').innerHTML = lim ? '<i style="--used:' + Math.min(100, Math.round(plan.usage.apps / plan.limits.apps * 100)) + '%"></i>' + esc(plan.label) + ' · ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : plural(all.length, 'app');
+  $('meter').innerHTML = lim ? '<i style="--used:' + Math.min(100, Math.round(plan.usage.apps / plan.limits.apps * 100)) + '%"></i>' + esc(plan.label) + ' · ' + plan.usage.apps + ' of ' + plan.limits.apps + ' apps' : '';
+  $('meter').hidden = !lim; // without a limit, the tabs already say how many
   $('tabs').innerHTML = list.length ? list.map((p) => '<a href="#' + esc(p.id) + '"' + (p === at ? ' aria-current="true"' : '') + '>' + esc(p.name) + '<b>' + p.apps.length + '</b></a>').join('') : '<a href="#all" aria-current="true">All<b>0</b></a>';
   $('tabs').querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
   $('tools').hidden = !at;
@@ -183,7 +182,7 @@ function render() {
   const tag = (a) => at.id === 'all' && a.team ? (list.find((p) => p.id === 'team/' + a.team) || { name: '' }).name : '';
   const shown = open || q ? apps : apps.slice(0, FIRST);
   const elsewhere = q && !apps.length ? all.filter(hit).length : 0;
-  $('apps').innerHTML = apps.length ? '<ul class="grid">' + shown.map((a) => card(a, at, tag(a))).join('') + '</ul>' + (shown.length < apps.length ? '<p class="more"><button class="is-quiet" data-more>Show all ' + apps.length + '</button></p>' : '')
+  $('apps').innerHTML = apps.length ? '<ul class="grid">' + shown.map((a) => card(a, at.team || tag(a), tag(a))).join('') + '</ul>' + (shown.length < apps.length ? '<p class="more"><button class="is-quiet" data-more>Show all ' + apps.length + '</button></p>' : '')
     : '<div class="none">' + (q ? '<p>No apps here match “' + esc($('q').value.trim()) + '”.</p>' + (elsewhere ? '<p><a class="sh-btn is-small" href="#all">See ' + plural(elsewhere, 'match').replace('matchs', 'matches') + ' in All</a></p>' : '') : '<p>No apps yet. Ask your AI to put one on Shed' + (t ? ' for ' + esc(t.name) : '') + '.</p>') + '</div>';
 }
 addEventListener('hashchange', () => { open = false; render(); });
