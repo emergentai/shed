@@ -203,6 +203,9 @@ export function createShed(opts = {}) {
     soloPlan: opts.soloPlan || SOLO_DEFAULTS,
     soloPrice: opts.soloPrice || null,
     teamPrice: opts.teamPrice || null,
+    // What new teams pay for now, shown beside the usual price, and a line about it (SHED_TEAM_INTRO_PRICE, SHED_TEAM_INTRO_NOTE).
+    teamIntroPrice: opts.teamIntroPrice || null,
+    teamIntroNote: opts.teamIntroNote || null,
     // Paying for the team plan with Stripe (STRIPE_SECRET_KEY, STRIPE_PRICE_TEAM, STRIPE_WEBHOOK_SECRET).
     // Off when unset: the team plan is then switched on by an admin, as before.
     stripe: opts.stripe || null,
@@ -644,7 +647,7 @@ export function createShed(opts = {}) {
   const billingOut = (b) => b ? { status: b.status, renews_at: b.cancel_at ? null : b.renews_at, ends_at: b.cancel_at } : null;
   function teamSummary(t) {
     const l = teamLimits();
-    return { slug: t.slug, name: t.name, url: teamUrl(t.slug), role: t.role || null, plan: cfg.freePlan ? cfg.planNames.team : 'Self-hosted', price: cfg.freePlan ? cfg.teamPrice : null,
+    return { slug: t.slug, name: t.name, url: teamUrl(t.slug), role: t.role || null, plan: cfg.freePlan ? cfg.planNames.team : 'Self-hosted', price: cfg.freePlan ? cfg.teamIntroPrice || cfg.teamPrice : null,
       usage: { apps: t.apps, members: t.members }, billing: store.billing(t.slug)?.status || null, plan_ends_at: store.billing(t.slug)?.cancel_at || null,
       limits: { apps: fin(l.apps), members: fin(l.members), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions } };
   }
@@ -1666,7 +1669,7 @@ export function createShed(opts = {}) {
     tel.track('team_created', { user: store.userByEmail(email), meta: { team: slug, via: 'stripe' } });
     tel.notify(`[Shed] New paid team: ${team.name}`, `💳 ${email} started ${team.name} (${slug}) on ${cfg.planNames.team}.`).catch(() => {});
     const page = platformUrl(`/teams/${slug}`), l = cfg.teamPlan;
-    planEmail(email, `${team.name} is ready on Shed`, page, `${team.name} is on ${cfg.planNames.team}${cfg.teamPrice ? ` (${cfg.teamPrice})` : ''}, with room for ${l.apps} shared apps and ${l.members} people.\n\nYour team's address: ${teamUrl(slug)}\n\nWhat to do next:\n1. Add people: ${page}\n2. Tell your AI "Put this on Shed for ${team.name}."\n\nTo change your card, see invoices or cancel, choose Billing on your team's page.`);
+    planEmail(email, `${team.name} is ready on Shed`, page, `${team.name} is on ${cfg.planNames.team}${cfg.teamIntroPrice || cfg.teamPrice ? ` (${cfg.teamIntroPrice || cfg.teamPrice})` : ''}, with room for ${l.apps} shared apps and ${l.members} people.\n\nYour team's address: ${teamUrl(slug)}\n\nWhat to do next:\n1. Add people: ${page}\n2. Tell your AI "Put this on Shed for ${team.name}."\n\nTo change your card, see invoices or cancel, choose Billing on your team's page.`);
     return team;
   }
   // A paid Solo checkout: the person's own apps get Solo limits. Billing is kept under "solo:<email>".

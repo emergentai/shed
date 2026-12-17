@@ -34,7 +34,7 @@ export const parseTeamPlan = (spec) => parsePlan(spec, TEAM_DEFAULTS, 'SHED_TEAM
 export const parseSoloPlan = (spec) => parsePlan(spec, SOLO_DEFAULTS, 'SHED_SOLO_PLAN');
 
 // What the pricing page shows. Names and the team price come from the server's settings
-// (SHED_FREE_NAME, SHED_TEAM_NAME, SHED_TEAM_PRICE), so nothing here is Shed Cloud's own.
+// (SHED_FREE_NAME, SHED_TEAM_NAME, SHED_TEAM_PRICE, SHED_TEAM_INTRO_PRICE), so nothing here is Shed Cloud's own.
 // What plans are called on this server: neutral unless the operator names them.
 export const planNames = (cfg) => cfg?.planNames || { free: 'Free plan', team: 'Team plan' };
 
@@ -62,8 +62,12 @@ export function plans(cfg) {
     out.push({ id: 'solo', name: names.solo, ...s, for: 'For your own apps', cta: 'Go Solo', href: cfg.soloBilling ? '/upgrade?plan=solo' : cfg.contact || '/feedback',
       lines: () => { const p = cfg.soloPlan; return [`${p.apps} apps, your own names`, `${p.data_mb} MB data, ${gb(p.files_mb)} files per app`, `Last ${p.versions} versions`, 'Unlimited viewers']; } });
   }
-  const t = split(cfg.teamPrice, 'Ask');
-  out.push({ id: 'team', name: names.team, ...t, per: t.per || 'set up with you', for: 'For a group', cta: cfg.billing ? 'Start a team' : 'Reach out', href: cfg.billing ? '/upgrade' : cfg.contact || '/feedback',
-    lines: (f, tp, host) => [`${tp.apps} shared apps`, `Up to ${tp.members} members`, `A team address: you.${host}`, 'Everyone can open and edit'] });
+  // An introductory price (SHED_TEAM_INTRO_PRICE) is what new teams pay now; the usual price (SHED_TEAM_PRICE) shows beside it, struck out.
+  const list = split(cfg.teamPrice, 'Ask'), intro = cfg.teamIntroPrice ? split(cfg.teamIntroPrice) : null;
+  const t = intro ? { price: intro.price, per: intro.per || list.per, was: cfg.teamPrice ? list.price : null, note: cfg.teamIntroNote || null } : list;
+  out.push({ id: 'team', name: names.team, ...t, per: t.per || 'set up with you', for: 'For a business', cta: cfg.billing ? 'Start a team' : 'Reach out', href: cfg.billing ? '/upgrade' : cfg.contact || '/feedback',
+    // More people than the plan holds: the server's contact, when it has one.
+    bigger: cfg.billing && cfg.contact ? { text: (tp) => `More than ${tp.members} people? Talk to us.`, href: cfg.contact } : null,
+    lines: (f, tp, host) => ['Everyone’s apps share one set of records', 'Everyone builds, with their own AI', `${tp.apps} apps, up to ${tp.members} members`, `${gb(tp.files_mb ?? 1024)} files per app, last ${tp.versions} versions`, `A team address: you.${host}`] });
   return out;
 }

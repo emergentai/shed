@@ -9,15 +9,15 @@ On Shed Cloud, everyone starts on **Free**: $0, no card. **Solo** is for one per
 
 | | Free | Solo | Team | Self-hosted |
 |---|---|---|---|---|
-| Price | $0 | $9/month | $25/month per team, flat | Free |
+| Price | $0 | $9/month | $49/month per team, flat ($25 founding price for the first teams, kept for as long as they stay) | Free |
 | Apps | 3 you create | 20 you create | 20 per team | No limit |
 | Team members | | | 10 | No limit |
 | Viewers and editors | No limit | No limit | No limit | No limit |
 | Deploy size | 5 MB | 25 MB | 25 MB | 50 MB |
 | Records per app | 10,000 | 50,000 | 50,000 | 50,000 |
 | Data per app | 10 MB | 100 MB | 100 MB | 100 MB |
-| Versions kept | 5 | 10 | 10 | 20 |
-| Uploads per app | 100 MB, 10 MB a file | 1 GB, 25 MB a file | 1 GB, 25 MB a file | 1 GB, 25 MB a file |
+| Versions kept | 5 | 10 | 30 | 20 |
+| Uploads per app | 100 MB, 10 MB a file | 1 GB, 25 MB a file | 5 GB, 25 MB a file | 1 GB, 25 MB a file |
 
 To get more room, choose **Upgrade** on your dashboard or your [account page](https://shedcloud.dev/account), or start from the [pricing page](https://shedcloud.dev/pricing). Solo is on as soon as you've paid, and the apps you already have keep their links. Your account page shows when the plan renews, and **Billing** there changes your card, shows invoices and cancels. If you cancel, you keep Solo until the end of the month you've paid for. After that you're on Free: every app and its data stay, and new apps wait until you're under 3 or upgrade again.
 

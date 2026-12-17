@@ -47,6 +47,7 @@ Put any TLS-terminating proxy or load balancer in front that sends both `shed.ex
 | `SHED_SITE` | `--site` | `on` serves a public homepage at `/` and a pricing page at `/pricing`, as on Shed Cloud. Off by default: `/` opens on sign-in. |
 | `SHED_FREE_NAME`, `SHED_SOLO_NAME`, `SHED_TEAM_NAME` | `--free-name`, `--team-name` | With `SHED_FREE_PLAN`: what the plans are called. |
 | `SHED_SOLO_PRICE`, `SHED_TEAM_PRICE` | `--team-price` | With `SHED_FREE_PLAN`: the prices as people read them, such as `$25 per team / month`. Unset, no price is shown, and there is no Solo plan. |
+| `SHED_TEAM_INTRO_PRICE`, `SHED_TEAM_INTRO_NOTE` | | An introductory price for new teams, such as `$25 per team / month`, shown with `SHED_TEAM_PRICE` struck out, and a line about it. Charge it with `STRIPE_PRICE_TEAM`. Unset, the usual price shows alone. |
 | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_SOLO`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PORTAL_CONFIG` | | Optional: take payment by card for the Solo and team plans. Off unless the key and a price are set. |
 | `SHED_LEGACY_HOSTS` | `--legacy-hosts` | Domains this Shed used to live on, comma-separated. Pages and apps there redirect to the same path on `SHED_BASE_URL`; the API keeps answering, so CLIs signed in to the old address keep working. Keep their DNS and certificates. |
 | `SHED_ORG_DOMAIN` | `--org-domain` | Your company's email domain. Turns on "everyone at example.com" sharing. |
