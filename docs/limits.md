@@ -17,6 +17,7 @@ On Shed Cloud, everyone starts on **Cloud Free**: $0, no card. A self-hosted She
 | Records per app | 10,000 | 50,000 | 50,000 |
 | Data per app | 10 MB | 100 MB | 100 MB |
 | Versions kept | 5 | 10 | 20 |
+| Uploads per app | 100 MB, 10 MB a file | 1 GB, 25 MB a file | 1 GB, 25 MB a file |
 
 Limits follow the app: a [team](teams.md) app has Cloud Team's limits whoever made it, and any other app has its creator's. If you add an owner to your free app, the app keeps Cloud Free's limits. `shed whoami` shows your plan and how much of it you've used.
 
@@ -34,8 +35,15 @@ Limits follow the app: a [team](teams.md) app has Cloud Team's limits whoever ma
 | Collection name | 1 to 64 letters, digits, `_` or `-`. |
 | Record id | 1 to 128 letters, digits, `_` or `-`. |
 | Records per `list` | 1,000 by default, up to 5,000 with `{ limit }`. |
+| Records per `query` page | 100 by default, up to 1,000 with `limit`. Pages with `offset`. |
+| A query | Up to 40 conditions, 100 values in an `in` list, 5 sort fields. `group` returns up to 500 groups. |
+| `addMany` | 500 records per call. |
+| Automatic indexes | Up to 16 per app, added once a collection passes 2,000 records. |
 | Sign-in emails | 5 per email address and 20 per visitor every 10 minutes. |
-| Live-update connections | 8 per visitor, 150 per server. |
+| Live-update connections | 8 per visitor, 60 per app and 150 per server by default (`SHED_MAX_STREAMS_PER_APP`, `SHED_MAX_STREAMS`). |
+| Uploads | 25 MB a file and 1 GB per app (`SHED_MAX_UPLOAD_MB`, `SHED_MAX_UPLOADS_MB`), and 120 uploads per visitor every 10 minutes. A server can turn them off with `SHED_UPLOADS=off`. |
+| New-entry emails | One email every couple of minutes per app, at most 24 a day. |
+| Visitors | Kept for 90 days; owners see the last 30. |
 
 There are no limits on how many apps you have, how many people you share with, or how many requests apps make.
 

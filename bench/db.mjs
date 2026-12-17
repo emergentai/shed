@@ -1,0 +1,30 @@
+// A quick benchmark of the app database and the data API: node --no-warnings bench/db.mjs. Not part of the tests.
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
+const { createShed } = await import('../src/server.js');
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-bench-'));
+const port = 47811, base = `localhost:${port}`;
+const shed = createShed({ port, dataDir, baseUrl: `http://${base}`, log: () => {}, requestLog: false, sendEmail: () => {}, maxRecordsPerApp: 1e6, maxDataBytesPerApp: 1e9 });
+await shed.listen(port, '127.0.0.1');
+const s = shed.store, u = s.ensureUser('o@x.com');
+const agent = new http.Agent({ keepAlive: true, maxSockets: 64 });
+const req = (method, host, p, headers = {}, body) => new Promise((res, rej) => { const d = body && Buffer.from(JSON.stringify(body)); const r = http.request({ agent, host: '127.0.0.1', port, method, path: p, headers: { host, ...(d ? { 'content-type': 'application/json', 'content-length': d.length } : {}), ...headers } }, (x) => { let t = ''; x.on('data', (c) => t += c); x.on('end', () => res({ s: x.statusCode, t })); }); r.on('error', rej); if (d) r.write(d); r.end(); });
+const cli = { authorization: 'Bearer ' + s.createSession(u.id, 'cli') };
+for (const a of ['big', 'small']) await req('POST', base, `/api/apps/${a}/deploy`, cli, { files: [{ path: 'index.html', data: Buffer.from('<h1>x</h1>').toString('base64') }] });
+let t = Date.now();
+s.appTx('big', () => { for (let i = 0; i < 50000; i++) s.putRecord('big', 'issues', 'r' + i, { title: 'Issue ' + i, status: ['open', 'done', 'blocked'][i % 3], votes: i % 100, team: 'team' + (i % 20) }, 'o@x.com'); });
+console.log('insert 50k in one tx ms', Date.now() - t);
+const time = (label, fn, n = 20) => { const t0 = process.hrtime.bigint(); for (let i = 0; i < n; i++) fn(); console.log(label, (Number(process.hrtime.bigint() - t0) / 1e6 / n).toFixed(2), 'ms'); };
+time('query status=open votes>=90 order -votes limit 50', () => s.queryRecords('big', 'issues', { where: { status: 'open', votes: { gte: 90 } }, orderBy: '-votes', limit: 50 }));
+time('count status=open', () => s.aggregateRecords('big', 'issues', { where: { status: 'open' } }));
+time('group by team sum votes', () => s.aggregateRecords('big', 'issues', { groupBy: 'team', sum: 'votes' }));
+time('get by id', () => s.getRecord('big', 'issues', 'r4242'), 1000);
+time('put (update) single', () => s.putRecord('big', 'issues', 'r1', { title: 'x', votes: 1 }, 'o@x.com'), 1000);
+// HTTP throughput on the small app: mixed reads and writes, 64 concurrent
+const ck = { cookie: 'shed_app=' + s.createSession(u.id, 'app', 'small'), 'x-shed': '1' };
+for (let i = 0; i < 200; i++) await req('POST', `small.${base}`, '/_shed/db/items', ck, { n: i });
+const N = 20000, C = 64; let done = 0, errs = 0; const lat = [];
+t = Date.now();
+await Promise.all(Array.from({ length: C }, async (_, w) => { while (done < N) { done++; const t1 = performance.now(); const r = done % 5 === 0 ? await req('POST', `small.${base}`, '/_shed/db/items', ck, { n: done }) : await req('GET', `small.${base}`, '/_shed/db/items?q=' + encodeURIComponent(JSON.stringify({ where: { n: { gte: 100 } }, limit: 20, orderBy: '-n' })), ck); lat.push(performance.now() - t1); if (r.s >= 400) errs++; } }));
+const secs = (Date.now() - t) / 1000; lat.sort((a, b) => a - b);
+console.log(`HTTP ${N} reqs (80% query, 20% write), ${C} concurrent: ${Math.round(N / secs)} req/s, p50 ${lat[N >> 1].toFixed(1)}ms p99 ${lat[Math.floor(N * 0.99)].toFixed(1)}ms, errors ${errs}, rss ${Math.round(process.memoryUsage().rss / 1e6)}MB`);
+await shed.close(); fs.rmSync(dataDir, { recursive: true, force: true }); process.exit(0);

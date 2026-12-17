@@ -76,7 +76,7 @@ test('with Cloud Free on, anyone can sign up and publish; /api/me shows the plan
   const me = (await req('GET', base, '/api/me', { headers: auth(freeToken) })).json();
   assert.equal(me.plan.name, 'free');
   assert.equal(me.plan.label, 'Cloud Free');
-  assert.deepEqual(me.plan.limits, { apps: 2, deploy_mb: 1, records_per_app: 3, data_mb_per_app: 1, versions: 2 });
+  assert.deepEqual(me.plan.limits, { apps: 2, deploy_mb: 1, records_per_app: 3, data_mb_per_app: 1, files_mb_per_app: 100, versions: 2 });
   assert.equal(me.plan.usage.apps, 1);
   assert.match(me.plan.upgrade_url, /\/pricing$/);
 });

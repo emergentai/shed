@@ -2,6 +2,8 @@
 // does not need a database cluster: one file you can back up with `cp`.
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { createAppDbs, whereSql, orderSql, fieldSql, fieldsOf, MAX_PAGE } from './appdb.js';
 
 export const ROLES = ['none', 'viewer', 'editor', 'owner'];
 export const rank = (role) => Math.max(0, ROLES.indexOf(role));
@@ -10,6 +12,8 @@ export const token = (bytes = 24) => randomBytes(bytes).toString('base64url');
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA busy_timeout = 5000;
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL);
@@ -50,19 +54,36 @@ CREATE TABLE IF NOT EXISTS team_members (
 CREATE TABLE IF NOT EXISTS feedback (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, message TEXT NOT NULL, email TEXT, page TEXT, via TEXT NOT NULL,
   created_at INTEGER NOT NULL, done_at INTEGER);
+-- A team's paid plan, as Stripe last told us: who pays (customer), which subscription, and its state.
+CREATE TABLE IF NOT EXISTS billing (
+  team_slug TEXT PRIMARY KEY, customer TEXT, subscription TEXT, status TEXT NOT NULL, email TEXT, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS billing_subscription ON billing(subscription);
 CREATE TABLE IF NOT EXISTS passkeys (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, public_key TEXT NOT NULL, alg INTEGER NOT NULL,
   sign_count INTEGER NOT NULL DEFAULT 0, transports TEXT, name TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER);
 CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys(user_id);
+CREATE TABLE IF NOT EXISTS files (
+  app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, id TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL,
+  size INTEGER NOT NULL, created_by TEXT, created_at INTEGER NOT NULL, PRIMARY KEY (app_slug, id));
+CREATE TABLE IF NOT EXISTS visits (
+  app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, day INTEGER NOT NULL, visitor TEXT NOT NULL, email TEXT,
+  views INTEGER NOT NULL, last_at INTEGER NOT NULL, PRIMARY KEY (app_slug, day, visitor));
+-- What each app's own database holds, per author ('' for no one), kept here so admin pages can add up across apps
+-- without opening every app's file. Recounted from the app's file whenever the server first opens it.
+CREATE TABLE IF NOT EXISTS record_stats (
+  app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, created_by TEXT NOT NULL, n INTEGER NOT NULL, bytes INTEGER NOT NULL,
+  PRIMARY KEY (app_slug, created_by));
 CREATE TABLE IF NOT EXISTS passkey_challenges (
   challenge_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT, expires_at INTEGER NOT NULL);
 `;
 
 export const TEAM_ROLES = ['member', 'admin'];
 
-export function openStore(file) {
+// appsDir: where each app's folder is; its data is in <appsDir>/<slug>/data.db (see appdb.js).
+export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps') } = {}) {
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  const appDbs = createAppDbs(appsDir);
   // Added in 0.3: a user's plan. NULL means "whatever the server's default is".
   const hasCol = (t, c) => !!db.prepare(`SELECT 1 FROM pragma_table_info('${t}') WHERE name = ?`).get(c);
   if (!hasCol('users', 'plan')) db.exec('ALTER TABLE users ADD COLUMN plan TEXT');
@@ -81,11 +102,66 @@ export function openStore(file) {
   // Added in 0.10: an admin viewing Shed as someone else, read only. actor_id is the admin; the session is the person's.
   if (!hasCol('sessions', 'actor_id')) db.exec('ALTER TABLE sessions ADD COLUMN actor_id TEXT');
   if (!hasCol('app_codes', 'actor_id')) db.exec('ALTER TABLE app_codes ADD COLUMN actor_id TEXT');
+  // Added in 0.11: an app's own settings, set by its owners: { notify, embed }. See server.js appSettings.
+  if (!hasCol('apps', 'settings')) db.exec('ALTER TABLE apps ADD COLUMN settings TEXT');
   // Before 0.6 the no-limits plan was stored as 'team'; that name now means Cloud Team, which comes from membership.
   db.exec("UPDATE users SET plan = 'unlimited' WHERE plan = 'team'");
   const q = (sql) => db.prepare(sql);
   const wrongCodes = new Map(); // email -> wrong sign-in codes since the last good one or the last reset
   const now = () => Date.now();
+
+  // ---- each app's own database, and the counts kept here
+  const reconciled = new Set(), inTx = new Set();
+  function rdb(slug, create = true) {
+    const d = appDbs.get(slug, { create });
+    if (d && !reconciled.has(slug)) {
+      reconciled.add(slug);
+      const rows = P(d, "SELECT COALESCE(created_by, '') AS by, COUNT(*) AS n, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM records GROUP BY created_by").all();
+      store.tx(() => {
+        q('DELETE FROM record_stats WHERE app_slug = ?').run(slug);
+        if (q('SELECT 1 FROM apps WHERE slug = ?').get(slug)) for (const r of rows) q('INSERT INTO record_stats VALUES (?, ?, ?, ?)').run(slug, r.by, r.n, r.bytes);
+      });
+    }
+    return d;
+  }
+  function stat(slug, by, dn, dbytes) {
+    q(`INSERT INTO record_stats VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET n = n + excluded.n, bytes = bytes + excluded.bytes`).run(slug, by || '', dn, dbytes);
+  }
+  // A field for an aggregate: the same names a query uses.
+  const fieldExpr = (f, params) => fieldSql(f, params);
+  const HISTORY_DAYS = 30, HISTORY_MAX = 20000;
+  const pruned = new WeakMap(); // app database -> last prune time
+  function remember(d, op, collection, id, old, by, via) {
+    const before = old ? JSON.stringify({ id: old.id, data: old.data, created_by: old.created_by, updated_by: old.updated_by, created_at: old.created_at, updated_at: old.updated_at, updated_via: old.updated_via }) : null;
+    P(d, 'INSERT INTO history (at, op, collection, id, before, by, via) VALUES (?, ?, ?, ?, ?, ?, ?)').run(now(), op, collection, id, before, by ?? null, via ?? null);
+    const key = d; const last = pruned.get(key) || 0;
+    if (now() - last > 3600e3) {
+      pruned.set(key, now());
+      P(d, 'DELETE FROM history WHERE at < ?').run(now() - HISTORY_DAYS * 864e5);
+      P(d, 'DELETE FROM history WHERE seq <= (SELECT MAX(seq) FROM history) - ?').run(HISTORY_MAX);
+    }
+  }
+  // Indexes follow use: once a collection is big enough for a scan to cost something, each field its queries
+  // filter, sort or group by gets an index on that collection. At most 16 per app, so writes stay fast.
+  const INDEX_AT = 2000, MAX_INDEXES = 16;
+  const indexed = new Map(); // slug -> Set of index names
+  function autoIndex(slug, d, collection, qy) {
+    let have = indexed.get(slug);
+    if (!have) { have = new Set(P(d, "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'ix_%'").all().map((r) => r.name)); indexed.set(slug, have); }
+    if (have.size >= MAX_INDEXES) return;
+    let fields;
+    try { fields = [...fieldsOf(qy)].filter((f) => f !== 'id' && !f.startsWith('_meta.')); } catch { return; }
+    if (!fields.length) return;
+    const todo = fields.map((f) => [f, 'ix_' + createHash('sha1').update(collection + '\0' + f).digest('hex').slice(0, 16)]).filter(([, n]) => !have.has(n));
+    if (!todo.length) return;
+    if (P(d, 'SELECT COUNT(*) AS n FROM records WHERE collection = ?').get(collection).n < INDEX_AT) return;
+    for (const [f, name] of todo.slice(0, MAX_INDEXES - have.size)) {
+      try { d.exec(`CREATE INDEX IF NOT EXISTS ${name} ON records(collection, ${fieldSql(f, [])})`); have.add(name); } catch { /* a bad field: the query reports it */ }
+    }
+  }
+  // Prepared statements, per app database (dropped with it when it's closed).
+  const stmts = new WeakMap();
+  const P = (d, sql) => { let m = stmts.get(d); if (!m) stmts.set(d, (m = new Map())); let st = m.get(sql); if (!st) { st = d.prepare(sql); if (m.size < 200) m.set(sql, st); } return st; };
 
   const store = {
     db,
@@ -296,9 +372,36 @@ export function openStore(file) {
       if (org_role) q('UPDATE apps SET org_role = ? WHERE slug = ?').run(org_role, slug);
       if (public_role) q('UPDATE apps SET public_role = ? WHERE slug = ?').run(public_role, slug);
     },
-    deleteApp(slug) { q('DELETE FROM apps WHERE slug = ?').run(slug); },
+    deleteApp(slug) { appDbs.close(slug); indexed.delete(slug); q('DELETE FROM apps WHERE slug = ?').run(slug); },
     setAppTeam(slug, team) { q('UPDATE apps SET team_slug = ?, updated_at = ? WHERE slug = ?').run(team, now(), slug); },
     setTeamRole(slug, role) { q('UPDATE apps SET team_role = ? WHERE slug = ?').run(role, slug); },
+    setSettings(slug, settings) { q('UPDATE apps SET settings = ? WHERE slug = ?').run(settings && Object.keys(settings).length ? JSON.stringify(settings) : null, slug); },
+
+
+    // ---- files people upload in an app (the bytes are on disk; this is what's known about them)
+    addFile(f) {
+      q('INSERT INTO files (app_slug, id, name, type, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(f.app_slug, f.id, f.name, f.type, f.size, f.created_by, f.created_at);
+    },
+    file(slug, id) { return q('SELECT * FROM files WHERE app_slug = ? AND id = ?').get(slug, id) || null; },
+    files(slug, by = undefined, limit = 1000) {
+      return by === undefined ? q('SELECT * FROM files WHERE app_slug = ? ORDER BY created_at DESC LIMIT ?').all(slug, limit)
+        : q('SELECT * FROM files WHERE app_slug = ? AND created_by IS ? ORDER BY created_at DESC LIMIT ?').all(slug, by, limit);
+    },
+    deleteFile(slug, id) { return q('DELETE FROM files WHERE app_slug = ? AND id = ?').run(slug, id).changes === 1; },
+    fileBytes(slug) { return q('SELECT COALESCE(SUM(size), 0) AS n, COUNT(*) AS c FROM files WHERE app_slug = ?').get(slug); },
+
+    // ---- visits: who opened an app, per day. visitor is an email, or a daily pseudonym for someone not signed in.
+    visit(slug, day, visitor, email) {
+      q(`INSERT INTO visits VALUES (?, ?, ?, ?, 1, ?) ON CONFLICT DO UPDATE SET views = views + 1, last_at = excluded.last_at`).run(slug, day, visitor, email, now());
+    },
+    visitStats(slug, sinceDay) {
+      const days = q('SELECT day, COUNT(*) AS visitors, SUM(views) AS views FROM visits WHERE app_slug = ? AND day >= ? GROUP BY day ORDER BY day').all(slug, sinceDay);
+      const people = q(`SELECT email, SUM(views) AS views, MAX(last_at) AS last_at, MIN(day) AS first_day FROM visits
+        WHERE app_slug = ? AND day >= ? AND email IS NOT NULL GROUP BY email ORDER BY last_at DESC LIMIT 200`).all(slug, sinceDay);
+      const total = q('SELECT COUNT(DISTINCT visitor) AS visitors, COALESCE(SUM(views), 0) AS views FROM visits WHERE app_slug = ? AND day >= ?').get(slug, sinceDay);
+      return { days, people, total };
+    },
+    purgeVisits(beforeDay) { q('DELETE FROM visits WHERE day < ?').run(beforeDay); },
 
     // ---- teams (Cloud Team): a name, an address, members and their apps
     team(slug) { return slug ? q('SELECT * FROM teams WHERE slug = ?').get(slug) : undefined; },
@@ -323,6 +426,14 @@ export function openStore(file) {
         FROM teams t JOIN team_members tm ON tm.team_slug = t.slug WHERE tm.email = ? ORDER BY t.name`).all(email);
     },
     teamRole(slug, email) { return slug && email ? q('SELECT role FROM team_members WHERE team_slug = ? AND email = ?').get(slug, email)?.role || null : null; },
+    billing(slug) { return q('SELECT * FROM billing WHERE team_slug = ?').get(slug) || null; },
+    billingBySubscription(sub) { return sub ? q('SELECT * FROM billing WHERE subscription = ?').get(sub) || null : null; },
+    setBilling(slug, { customer = null, subscription = null, status, email = null }) {
+      q(`INSERT INTO billing VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET customer = COALESCE(excluded.customer, customer),
+         subscription = COALESCE(excluded.subscription, subscription), status = excluded.status, email = COALESCE(excluded.email, email), updated_at = excluded.updated_at`)
+        .run(slug, customer, subscription, status, email, now());
+    },
+    allBilling() { return q('SELECT * FROM billing ORDER BY updated_at DESC').all(); },
     teamMembers(slug) { return q("SELECT email, role, added_at FROM team_members WHERE team_slug = ? ORDER BY role = 'admin' DESC, email").all(slug); },
     setTeamMember(slug, email, role) {
       if (role === 'none') q('DELETE FROM team_members WHERE team_slug = ? AND email = ?').run(slug, email);
@@ -351,32 +462,147 @@ export function openStore(file) {
       return best;
     },
 
-    // ---- records: a tiny document store per app
+    // ---- records: each app's own database (appdb.js). Nothing here can reach another app's rows.
+    appDbs,
+    appDb: (slug, create = true) => rdb(slug, create),
+    // Runs fn in one transaction on an app's database: many writes, one disk sync, all or nothing.
+    appTx(slug, fn) {
+      const d = rdb(slug);
+      if (inTx.has(slug)) return fn();
+      inTx.add(slug); d.exec('BEGIN');
+      try { const r = fn(); d.exec('COMMIT'); return r; }
+      catch (e) { d.exec('ROLLBACK'); reconciled.delete(slug); rdb(slug); throw e; } // recount what the rollback undid
+      finally { inTx.delete(slug); }
+    },
     listRecords(slug, collection, limit = 1000) {
-      return q('SELECT * FROM records WHERE app_slug = ? AND collection = ? ORDER BY created_at LIMIT ?')
-        .all(slug, collection, limit).map(rowToRecord);
+      const d = rdb(slug, false);
+      return d ? P(d, 'SELECT * FROM records WHERE collection = ? ORDER BY created_at, id LIMIT ?').all(collection, limit).map(rowToRecord) : [];
     },
     listRecordsBy(slug, collection, email, limit = 1000) {
-      return q('SELECT * FROM records WHERE app_slug = ? AND collection = ? AND created_by = ? ORDER BY created_at LIMIT ?')
-        .all(slug, collection, email, limit).map(rowToRecord);
+      const d = rdb(slug, false);
+      return d ? P(d, 'SELECT * FROM records WHERE collection = ? AND created_by = ? ORDER BY created_at, id LIMIT ?').all(collection, email, limit).map(rowToRecord) : [];
+    },
+    // A query (see appdb.js): { where, orderBy, limit, offset }. by: only this person's records (private collections).
+    queryRecords(slug, collection, qy = {}, by = undefined) {
+      const d = rdb(slug, false);
+      if (d) autoIndex(slug, d, collection, qy);
+      const limit = Math.max(1, Math.min(Math.trunc(Number(qy.limit) || 100), MAX_PAGE)), offset = Math.max(0, Math.trunc(Number(qy.offset) || 0));
+      const params = [collection];
+      let sql = 'SELECT * FROM records WHERE collection = ?';
+      if (by !== undefined) { sql += ' AND created_by IS ?'; params.push(by); }
+      sql += ' AND (' + whereSql(qy.where, params) + ')';
+      sql += ' ORDER BY ' + orderSql(qy.orderBy, params) + ' LIMIT ? OFFSET ?';
+      params.push(limit + 1, offset);
+      if (!d) return { records: [], next: null };
+      const rows = P(d, sql).all(...params);
+      return { records: rows.slice(0, limit).map(rowToRecord), next: rows.length > limit ? offset + limit : null };
+    },
+    // Counts, and sums or averages, optionally per value of one field: a poll's totals, a dashboard's numbers.
+    aggregateRecords(slug, collection, qy = {}, by = undefined) {
+      const d = rdb(slug, false);
+      if (d) autoIndex(slug, d, collection, qy);
+      const params = [], sel = [];
+      let group = null;
+      if (qy.groupBy !== undefined) { group = fieldExpr(qy.groupBy, params); sel.push(`${group} AS value`); }
+      sel.push('COUNT(*) AS count');
+      for (const k of ['sum', 'avg', 'min', 'max']) if (qy[k] !== undefined) sel.push(`${k.toUpperCase()}(${fieldExpr(qy[k], params)}) AS ${k}`);
+      params.push(collection);
+      let sql = `SELECT ${sel.join(', ')} FROM records WHERE collection = ?`;
+      if (by !== undefined) { sql += ' AND created_by IS ?'; params.push(by); }
+      sql += ' AND (' + whereSql(qy.where, params) + ')';
+      if (group) sql += ` GROUP BY ${group.includes('?') ? 'value' : group} ORDER BY count DESC LIMIT 500`;
+      if (!d) return group ? { groups: [] } : { count: 0 };
+      const rows = P(d, sql).all(...params);
+      return group ? { groups: rows } : rows[0];
     },
     getRecord(slug, collection, id) {
-      const r = q('SELECT * FROM records WHERE app_slug = ? AND collection = ? AND id = ?').get(slug, collection, id);
+      const d = rdb(slug, false);
+      const r = d && P(d, 'SELECT * FROM records WHERE collection = ? AND id = ?').get(collection, id);
       return r ? rowToRecord(r) : null;
     },
     putRecord(slug, collection, id, data, by, via = null) {
-      const t = now();
-      q(`INSERT INTO records (app_slug, collection, id, data, created_by, updated_by, created_at, updated_at, updated_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      const d = rdb(slug);
+      const t = now(), body = JSON.stringify(data);
+      const old = P(d, 'SELECT * FROM records WHERE collection = ? AND id = ?').get(collection, id);
+      if (old) old.n = old.data.length;
+      remember(d, old ? 'update' : 'add', collection, id, old, by, via);
+      P(d, `INSERT INTO records (collection, id, data, created_by, updated_by, created_at, updated_at, updated_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT DO UPDATE SET data = excluded.data, updated_by = excluded.updated_by, updated_at = excluded.updated_at, updated_via = excluded.updated_via`)
-        .run(slug, collection, id, JSON.stringify(data), by, by, t, t, via);
+        .run(collection, id, body, by, by, t, t, via);
+      if (old) stat(slug, old.created_by, 0, body.length - old.n); else stat(slug, by, 1, body.length);
       return store.getRecord(slug, collection, id);
     },
-    deleteRecord(slug, collection, id) {
-      return q('DELETE FROM records WHERE app_slug = ? AND collection = ? AND id = ?').run(slug, collection, id).changes === 1;
+    deleteRecord(slug, collection, id, by = null, via = null) {
+      const d = rdb(slug, false);
+      const old = d && P(d, 'SELECT * FROM records WHERE collection = ? AND id = ?').get(collection, id);
+      if (!old) return false;
+      old.n = old.data.length;
+      remember(d, 'delete', collection, id, old, by, via);
+      P(d, 'DELETE FROM records WHERE collection = ? AND id = ?').run(collection, id);
+      stat(slug, old.created_by, -1, -old.n);
+      return true;
     },
-    dataBytes(slug) { return q('SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM records WHERE app_slug = ?').get(slug).n; },
-    collections(slug) { return q('SELECT collection AS name, COUNT(*) AS count FROM records WHERE app_slug = ? GROUP BY collection ORDER BY collection').all(slug); },
-    countRecords(slug) { return q('SELECT COUNT(*) AS n FROM records WHERE app_slug = ?').get(slug).n; },
+    // ---- problems: errors visitors' browsers reported, grouped per version and message.
+    reportProblem(slug, p, visitor) {
+      const d = rdb(slug);
+      const key = createHash('sha1').update([p.version, p.kind, p.message, p.source, p.line].join('|')).digest('hex').slice(0, 20);
+      const old = P(d, 'SELECT browsers, visitors FROM problems WHERE key = ?').get(key);
+      const add = (json, v, max) => { const a = JSON.parse(json || '[]'); if (v && !a.includes(v) && a.length < max) a.push(v); return JSON.stringify(a); };
+      if (old) P(d, 'UPDATE problems SET count = count + 1, last_at = ?, browsers = ?, visitors = ? WHERE key = ?').run(now(), add(old.browsers, p.browser, 8), add(old.visitors, visitor, 100), key);
+      else {
+        if (P(d, 'SELECT COUNT(*) AS n FROM problems').get().n >= 200) P(d, 'DELETE FROM problems WHERE key = (SELECT key FROM problems ORDER BY last_at LIMIT 1)').run();
+        P(d, 'INSERT INTO problems VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)').run(key, p.version, p.kind, p.message, p.source || null, p.line || null, p.col || null,
+          p.stack || null, p.page || null, add('[]', p.browser, 8), add('[]', visitor, 100), now(), now());
+      }
+    },
+    problems(slug, { version, limit = 30 } = {}) {
+      const d = rdb(slug, false);
+      if (!d) return [];
+      const rows = version === undefined ? P(d, 'SELECT * FROM problems ORDER BY last_at DESC LIMIT ?').all(limit)
+        : P(d, 'SELECT * FROM problems WHERE version = ? ORDER BY count DESC, last_at DESC LIMIT ?').all(version, limit);
+      return rows.map((r) => ({ ...r, browsers: JSON.parse(r.browsers), visitors: JSON.parse(r.visitors).length }));
+    },
+    problemCounts(slug) {
+      const d = rdb(slug, false);
+      return d ? P(d, 'SELECT version, COUNT(*) AS problems, SUM(count) AS times FROM problems GROUP BY version').all() : [];
+    },
+    // ---- history: the last 30 days of changes, newest first. Filters: collection, by, via, since (ms), ids (seq).
+    history(slug, { collection, by, via, since, seqs, limit = 50 } = {}) {
+      const d = rdb(slug, false);
+      if (!d) return [];
+      const w = ['1'], p = [];
+      if (collection) { w.push('collection = ?'); p.push(collection); }
+      if (by !== undefined) { w.push('by IS ?'); p.push(by); }
+      if (via !== undefined) { w.push('via IS ?'); p.push(via); }
+      if (since) { w.push('at >= ?'); p.push(since); }
+      if (seqs) { w.push(`seq IN (${seqs.map(() => '?').join(', ') || 'NULL'})`); p.push(...seqs); }
+      return P(d, `SELECT * FROM history WHERE ${w.join(' AND ')} ORDER BY seq DESC LIMIT ?`).all(...p, Math.max(1, Math.min(limit, 1000)))
+        .map((h) => ({ ...h, before: h.before ? rowToRecord(JSON.parse(h.before)) : null, now: store.getRecord(slug, h.collection, h.id) }));
+    },
+    // Puts one record back the way it was before a change: recreates, restores or (for an add) removes it.
+    // The undo is itself kept in the history, so it can be undone too.
+    revert(slug, h, by, via) {
+      const d = rdb(slug);
+      const cur = P(d, 'SELECT * FROM records WHERE collection = ? AND id = ?').get(h.collection, h.id);
+      if (!h.before) { if (cur) store.deleteRecord(slug, h.collection, h.id, by, via); return cur ? 'removed' : 'gone'; }
+      const b = h.before;
+      if (cur) { cur.n = cur.data.length; remember(d, 'update', h.collection, h.id, cur, by, via); }
+      else remember(d, 'add', h.collection, h.id, null, by, via);
+      const { id: _i, _meta, ...data } = b;
+      const body = JSON.stringify(data);
+      P(d, `INSERT INTO records (collection, id, data, created_by, updated_by, created_at, updated_at, updated_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET data = excluded.data, created_by = excluded.created_by, updated_by = excluded.updated_by, created_at = excluded.created_at, updated_at = excluded.updated_at, updated_via = excluded.updated_via`)
+        .run(h.collection, h.id, body, _meta.created_by ?? null, _meta.updated_by ?? null, _meta.created_at, _meta.updated_at, _meta.via ?? null);
+      if (cur) { if (cur.created_by !== (_meta.created_by ?? null)) { stat(slug, cur.created_by, -1, -cur.n); stat(slug, _meta.created_by, 1, body.length); } else stat(slug, cur.created_by, 0, body.length - cur.n); }
+      else stat(slug, _meta.created_by, 1, body.length);
+      return cur ? 'restored' : 'recreated';
+    },
+    dataBytes(slug) { return q('SELECT COALESCE(SUM(bytes), 0) AS n FROM record_stats WHERE app_slug = ?').get(slug).n; },
+    collections(slug) {
+      const d = rdb(slug, false);
+      return d ? P(d, 'SELECT collection AS name, COUNT(*) AS count FROM records GROUP BY collection ORDER BY collection').all() : [];
+    },
+    countRecords(slug) { return q('SELECT COALESCE(SUM(n), 0) AS n FROM record_stats WHERE app_slug = ?').get(slug).n; },
 
     // ---- feedback: feature requests, problems and notes people send from /feedback or `shed feedback`
     addFeedback({ kind, message, email = null, page = null, via = 'web' }) {
@@ -388,6 +614,21 @@ export function openStore(file) {
     feedbackCounts() { return q("SELECT kind, COUNT(*) AS n, SUM(done_at IS NULL) AS open FROM feedback GROUP BY kind").all(); },
     setFeedbackDone(id, done) { return q('UPDATE feedback SET done_at = ? WHERE id = ?').run(done ? now() : null, id).changes === 1; },
   };
+  // Before 0.11 every app's records were in one table here. Move each app's into its own database, once.
+  if (q('SELECT 1 FROM records LIMIT 1').get()) {
+    for (const { app_slug: slug } of q('SELECT DISTINCT app_slug FROM records').all()) {
+      const rows = q('SELECT * FROM records WHERE app_slug = ?').all(slug);
+      const d = appDbs.get(slug);
+      d.exec('BEGIN');
+      try {
+        const ins = d.prepare('INSERT OR REPLACE INTO records (collection, id, data, created_by, updated_by, created_at, updated_at, updated_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        for (const r of rows) ins.run(r.collection, r.id, r.data, r.created_by, r.updated_by, r.created_at, r.updated_at, r.updated_via ?? null);
+        d.exec('COMMIT');
+      } catch (e) { d.exec('ROLLBACK'); throw e; }
+      q('DELETE FROM records WHERE app_slug = ?').run(slug);
+      reconciled.delete(slug); rdb(slug, false);
+    }
+  }
   return store;
 }
 

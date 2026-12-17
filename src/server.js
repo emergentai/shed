@@ -13,6 +13,9 @@ import path from 'node:path';
 import { randomUUID, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openStore, rank, token, signinAllows, TEAM_ROLES } from './store.js';
+import { QueryError, fieldsOf, PEOPLE_FIELDS, applyOps } from './appdb.js';
+import { blobsFromEnv } from './blobs.js';
+import { Transform } from 'node:stream';
 import { TEAM_DEFAULTS } from './plans.js';
 import { createGoogleSignIn, GOOGLE_PATH } from './google.js';
 import * as pages from './pages.js';
@@ -22,6 +25,7 @@ import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage, personPage } from './admin.js';
 import { createInsights } from './insights.js';
 import { HttpError } from './errors.js';
+import { createStripe, upgradePage, LAPSED } from './billing.js';
 import { createOAuth } from './oauth.js';
 import { createRemoteMcp } from './remote.js';
 import { STORAGE_JS, SHARED_STORAGE_JS } from './wrap.js';
@@ -39,6 +43,10 @@ const ASSETS = new Map([
   // window.storage for pages made as Claude artifacts (see wrap.js).
   ['/_shed/storage.js', { body: Buffer.from(STORAGE_JS), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
   ['/_shed/shared-storage.js', { body: Buffer.from(SHARED_STORAGE_JS), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
+  // shadcn/ui for Claude artifacts: "@/components/ui/button" maps to /_shed/ui/components/ui/button, which re-exports this.
+  ['/_shed/ui.js', { body: fs.readFileSync(path.join(SDK_DIR, 'ui.js')), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
+  // Reports errors visitors' browsers hit to the app's maker and their AI (see sdk/watch.js). Put into every page.
+  ['/_shed/watch.js', { body: fs.readFileSync(path.join(SDK_DIR, 'watch.js')), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
   ['/_shed/kit.css', { body: fs.readFileSync(path.join(SDK_DIR, 'kit.css')), type: 'text/css; charset=utf-8', cache: 'public, max-age=300' }],
   // Shed's icon, for its own pages on any host. The platform host also answers the root paths browsers ask for.
   ['/_shed/favicon.svg', { body: fs.readFileSync(path.join(SDK_DIR, 'favicon.svg')), type: 'image/svg+xml', cache: 'public, max-age=86400' }],
@@ -55,7 +63,12 @@ const ASSETS = new Map([
   }]) : []),
 ]);
 const ROOT_ICONS = new Map([['/favicon.ico', '/_shed/favicon.ico'], ['/favicon.svg', '/_shed/favicon.svg'], ['/apple-touch-icon.png', '/_shed/apple-touch-icon.png'], ['/apple-touch-icon-precomposed.png', '/_shed/apple-touch-icon.png']]);
+const UI_REEXPORT = Buffer.from("export * from '/_shed/ui.js';\n");
 function serveAsset(res, p) {
+  if (p.startsWith('/_shed/ui/') && /^\/_shed\/ui\/[a-z0-9/-]{1,80}(\.[jt]sx?)?$/.test(p)) {
+    send(res, 200, UI_REEXPORT, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' });
+    return true;
+  }
   const a = ASSETS.get(p);
   if (!a) return false;
   send(res, 200, a.body, { 'Content-Type': a.type, 'Cache-Control': a.cache, 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' });
@@ -137,6 +150,14 @@ export function createShed(opts = {}) {
     maxRecordBytes: 256 * 1024,
     maxRecordsPerApp: opts.maxRecordsPerApp || 50000,
     maxDataBytesPerApp: opts.maxDataBytesPerApp || 100 * 1024 * 1024,
+    // Files people upload in an app (shed.files): all of one app's together, and the largest single file.
+    maxFilesBytesPerApp: opts.maxFilesBytesPerApp || 1024 * 1024 * 1024,
+    maxFileBytes: opts.maxFileBytes || 25 * 1024 * 1024,
+    // On unless the server turns them off (SHED_UPLOADS=off). Where the bytes go: object storage when it's
+    // configured (blobs.js), else the data folder.
+    uploads: opts.uploads !== false,
+    // "Email me new entries": how long Shed waits to gather entries into one email.
+    notifyDelayMs: opts.notifyDelayMs ?? 2 * 60e3,
     keepVersions: opts.keepVersions || 20,
     allowedEmails: opts.allowedEmails || null, // optional (email) => boolean, for invite-only servers
     sendEmail: opts.sendEmail || defaultSendEmail,
@@ -170,6 +191,9 @@ export function createShed(opts = {}) {
     site: !!opts.site,
     planNames: { free: opts.freeName || 'Free plan', team: opts.teamName || 'Team plan' },
     teamPrice: opts.teamPrice || null,
+    // Paying for the team plan with Stripe (STRIPE_SECRET_KEY, STRIPE_PRICE_TEAM, STRIPE_WEBHOOK_SECRET).
+    // Off when unset: the team plan is then switched on by an admin, as before.
+    stripe: opts.stripe || null,
     // Where abuse reports can also go by email (shown on /abuse). The report form works without it.
     abuseEmail: opts.abuseEmail || null,
     // The operator's own privacy policy and terms (SHED_LEGAL_DIR: privacy.md and terms.md), served at
@@ -197,6 +221,7 @@ export function createShed(opts = {}) {
   };
   fs.mkdirSync(path.join(cfg.dataDir, 'apps'), { recursive: true });
   const store = openStore(path.join(cfg.dataDir, 'shed.db'));
+  const blobs = opts.blobs || blobsFromEnv(opts.env || {}, cfg.dataDir);
   // Shed's own pages get the operator's privacy and terms links in their footer, when it has them.
   const legalLinks = Object.entries(cfg.legal).map(([slug, d]) => `<a href="/${slug}">${d.label}</a> · `).join('');
   const html = (res, status, body) => sendHtml(res, status, body.replace('<!--sh-legal-->', legalLinks));
@@ -205,6 +230,8 @@ export function createShed(opts = {}) {
   const google = () => (googleSignIn ??= createGoogleSignIn({ ...cfg.google, baseUrl: `${base.protocol}//${base.host}`, dataDir: cfg.dataDir, secure: cfg.secure, quiet: !!opts.log }));
   if (cfg.google) google().catch((e) => cfg.log(`Google sign-in is off: ${e.message}`));
   const tel = createTelemetry({ db: store.db, cfg });
+  const stripe = createStripe(cfg.stripe || {});
+  cfg.billing = stripe.enabled;
   // What an admin does while viewing as someone is theirs, not the person's: their numbers stay true,
   // and the log says who looked. (Writes are refused anyway; this covers sign-ins, opens and the like.)
   const rawTrack = tel.track;
@@ -236,6 +263,7 @@ export function createShed(opts = {}) {
   // Expired sign-in links, device codes, handoff codes and sessions are deleted, and old rate-limit entries dropped.
   const sweep = setInterval(() => {
     store.purgeExpired();
+    store.purgeVisits(Math.floor(Date.now() / 864e5) - 90);
     tel.purge();
     tel.checkDisk();
     const cutoff = Date.now() - 60 * 60e3;
@@ -286,6 +314,13 @@ export function createShed(opts = {}) {
       throw new HttpError(409, 'Pick a different title: that address is taken.');
     },
     deploy: (user, slug, body) => deployFiles(user, slug, body),
+    settings: (user, app, body) => changeSettings(user, app, body),
+    appUrl: (slug) => appUrl(slug),
+    visits: (app) => visitsFor(app),
+    settingsOf: (app) => settingsOut(app),
+    problems: (app, opts) => store.problems(app.slug, opts),
+    problemCounts: (app) => store.problemCounts(app.slug),
+    files: (app) => { const f = store.fileBytes(app.slug); return { count: f.c, bytes: f.n }; },
     share: (user, app, body) => shareApp(user, app, body),
     info: (user, app) => ({ ...describe(app, user), members: store.members(app.slug), versions: store.versions(app.slug), records: store.countRecords(app.slug) }),
     async code(app) {
@@ -404,15 +439,45 @@ export function createShed(opts = {}) {
       return rec;
     },
     // Owners take entries out: a mistaken sign-up, a duplicate, something rude.
-    removeEntries(user, app, collection, ids) {
+    removeEntries(user, app, collection, ids, via = null) {
       if (!NAME_RE.test(collection || '')) throw new HttpError(400, `"${collection}" isn't a collection in ${app.slug}.`);
       const removed = [], missing = [];
       for (const id of ids.map(String)) {
-        if (ID_RE.test(id) && store.deleteRecord(app.slug, collection, id)) { removed.push(id); broadcast(app.slug, { op: 'delete', collection, id, by: user.email, author: user.email }); }
+        if (ID_RE.test(id) && store.deleteRecord(app.slug, collection, id, user.email, via)) { removed.push(id); broadcast(app.slug, { op: 'delete', collection, id, by: user.email, author: user.email }); }
         else missing.push(id);
       }
       if (removed.length) tel.track('entries_removed', { user, app: app.slug, meta: { count: removed.length } });
       return { removed, missing };
+    },
+    // A query or totals for a chat: the same language as the page's c.query / c.group, under the same rules.
+    query(user, app, collection, qy) {
+      if (!NAME_RE.test(collection || '')) throw new HttpError(400, `"${collection}" isn't a collection name.`);
+      const role = store.roleFor(app, user, cfg.orgDomain);
+      const { rule, owner } = recordRules(app, user, role, collection);
+      if (rule === 'anonymous' && !owner) throw new HttpError(403, `"${collection}" collects anonymous answers: only the app's owners can read them.`);
+      const mine = rule === 'private' && !owner ? user.email : undefined;
+      try {
+        if (qy.groupBy !== undefined || ['sum', 'avg', 'min', 'max'].some((k) => qy[k] !== undefined) || qy.count) return { rule, ...store.aggregateRecords(app.slug, collection, qy, mine) };
+        return { rule, ...store.queryRecords(app.slug, collection, qy, mine) };
+      } catch (e) { if (e instanceof QueryError) throw new HttpError(400, e.message); throw e; }
+    },
+    // The last 30 days of changes to an app's data, for its owners.
+    history(user, app, opts) { return store.history(app.slug, opts); },
+    // Puts records back the way they were before the given changes (newest first), and tells open pages.
+    undo(user, app, changes, via = null) {
+      const rules = app.rules ? JSON.parse(app.rules) : {};
+      const out = [];
+      store.appTx(app.slug, () => {
+        for (const h of changes) {
+          const result = store.revert(app.slug, h, user.email, via);
+          out.push({ seq: h.seq, collection: h.collection, id: h.id, result });
+          const rule = rules[h.collection] || null;
+          if (result === 'removed') broadcast(app.slug, { op: 'delete', collection: h.collection, id: h.id, by: user.email, author: h.before?._meta?.created_by || user.email }, rule);
+          else if (result !== 'gone') { const rec = store.getRecord(app.slug, h.collection, h.id); broadcast(app.slug, { op: 'put', collection: h.collection, id: h.id, record: rec, by: rule === 'anonymous' ? null : user.email, author: rec._meta.created_by }, rule); }
+        }
+      });
+      tel.track('data_undo', { user, app: app.slug, meta: { count: out.length, via } });
+      return out;
     },
     rollback(user, app, raw) {
       const version = Number(String(raw ?? '').replace(/^v/i, ''));
@@ -425,13 +490,14 @@ export function createShed(opts = {}) {
     async remove(user, app) {
       if (app.owner_id !== user.id && store.teamRole(app.team_slug, user.email) !== 'admin') throw new HttpError(403, 'Only the person who made an app (or a team admin) can delete it.');
       const out = { slug: app.slug, versions: store.versions(app.slug).length, records: store.countRecords(app.slug) };
+      await removeAppFiles(app.slug);
       store.deleteApp(app.slug);
       tel.track('app_deleted', { user, app: app.slug, meta: { via: 'ai' } });
       await fsp.rm(appDir(app.slug), { recursive: true, force: true });
       return out;
     },
   };
-  const remote = createRemoteMcp({ ops, origin, tel });
+  const remote = createRemoteMcp({ ops, origin, tel, uploads: cfg.uploads });
   const MCP_CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Expose-Headers': 'www-authenticate' };
   async function mcpEndpoint(req, res) {
     if (req.method === 'OPTIONS') return send(res, 204, '', MCP_CORS);
@@ -494,11 +560,13 @@ export function createShed(opts = {}) {
     }
     throw new HttpError(409, 'Pick a different name: that address is taken.');
   }
-  const serverLimits = () => ({ apps: Infinity, deployBytes: cfg.maxDeployBytes, recordsPerApp: cfg.maxRecordsPerApp, dataBytesPerApp: cfg.maxDataBytesPerApp, keepVersions: cfg.keepVersions, members: Infinity });
+  const serverLimits = () => ({ apps: Infinity, deployBytes: cfg.maxDeployBytes, recordsPerApp: cfg.maxRecordsPerApp, dataBytesPerApp: cfg.maxDataBytesPerApp, keepVersions: cfg.keepVersions, members: Infinity,
+    filesBytesPerApp: cfg.maxFilesBytesPerApp, fileBytes: cfg.maxFileBytes });
   function limitsFor(user) {
     const f = cfg.freePlan;
     if (planFor(user) === 'free') {
-      return { apps: f.apps, deployBytes: f.deploy_mb * 1024 * 1024, recordsPerApp: f.records, dataBytesPerApp: f.data_mb * 1024 * 1024, keepVersions: f.versions };
+      return { apps: f.apps, deployBytes: f.deploy_mb * 1024 * 1024, recordsPerApp: f.records, dataBytesPerApp: f.data_mb * 1024 * 1024, keepVersions: f.versions,
+        filesBytesPerApp: Math.min((f.files_mb ?? 100) * 1048576, cfg.maxFilesBytesPerApp), fileBytes: Math.min(10 * 1048576, cfg.maxFileBytes) };
     }
     return serverLimits();
   }
@@ -507,7 +575,8 @@ export function createShed(opts = {}) {
     if (!cfg.freePlan) return serverLimits();
     const t = cfg.teamPlan;
     return { apps: t.apps, deployBytes: Math.min(t.deploy_mb * 1024 * 1024, cfg.maxDeployBytes), recordsPerApp: Math.min(t.records, cfg.maxRecordsPerApp),
-      dataBytesPerApp: Math.min(t.data_mb * 1024 * 1024, cfg.maxDataBytesPerApp), keepVersions: t.versions, members: t.members };
+      dataBytesPerApp: Math.min(t.data_mb * 1024 * 1024, cfg.maxDataBytesPerApp), keepVersions: t.versions, members: t.members,
+      filesBytesPerApp: Math.min((t.files_mb ?? 1024) * 1048576, cfg.maxFilesBytesPerApp), fileBytes: cfg.maxFileBytes };
   }
   // An app's limits: its team's, or else its creator's.
   const limitsForApp = (app) => app.team_slug ? teamLimits() : limitsFor(store.userById(app.owner_id));
@@ -518,7 +587,7 @@ export function createShed(opts = {}) {
     const l = limitsFor(user);
     return {
       name: plan, label: { free: cfg.planNames.free, unlimited: 'No limits', 'self-hosted': 'Self-hosted' }[plan] || plan,
-      limits: { apps: fin(l.apps), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions },
+      limits: { apps: fin(l.apps), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), ...(cfg.uploads ? { files_mb_per_app: mb(l.filesBytesPerApp) } : {}), versions: l.keepVersions },
       usage: { apps: store.appsOwnedBy(user.id) },
       teams: store.teamsFor(user.email).map(teamSummary),
       ...(plan === 'free' && cfg.site ? { upgrade_url: platformUrl('/pricing') } : {}),
@@ -527,7 +596,7 @@ export function createShed(opts = {}) {
   function teamSummary(t) {
     const l = teamLimits();
     return { slug: t.slug, name: t.name, url: teamUrl(t.slug), role: t.role || null, plan: cfg.freePlan ? cfg.planNames.team : 'Self-hosted', price: cfg.freePlan ? cfg.teamPrice : null,
-      usage: { apps: t.apps, members: t.members },
+      usage: { apps: t.apps, members: t.members }, billing: store.billing(t.slug)?.status || null,
       limits: { apps: fin(l.apps), members: fin(l.members), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions } };
   }
   // The contact as people read it in a message: the address, not the mailto: link.
@@ -563,6 +632,199 @@ export function createShed(opts = {}) {
     try { limit('email-global', cfg.maxEmailsPerHour, 60 * 60e3, 'Shed is sending a lot of email right now. Try again in a few minutes.'); }
     catch (e) { tel.alert('email:global-cap', 'The hourly email cap was hit', { cap: cfg.maxEmailsPerHour }).catch(() => {}); throw e; }
   }
+  // ------------------------------------------------- an app's own settings (owners set them)
+  // notify: email the creator when people add entries. embed: sites allowed to show the app in a frame.
+  function appSettings(app) {
+    let s = {};
+    try { s = app?.settings ? JSON.parse(app.settings) : {}; } catch { s = {}; }
+    return { notify: !!s.notify, embed: Array.isArray(s.embed) ? s.embed : [], connect: Array.isArray(s.connect) ? s.connect : [] };
+  }
+  // A site to embed on: a host name, like "acme.com" or "www.acme.com". Never a path, a port or a wildcard.
+  function embedHost(raw) {
+    let h = String(raw || '').trim().toLowerCase();
+    try { if (/^https?:\/\//.test(h)) h = new URL(h).hostname; } catch { /* checked below */ }
+    h = h.replace(/\/.*$/, '').replace(/^\*\./, '');
+    if (!/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h)) throw new HttpError(400, `"${raw}" isn't a website address. Use one like acme.com.`);
+    return h;
+  }
+  function changeSettings(user, app, body) {
+    const cur = appSettings(app);
+    const next = { notify: cur.notify, embed: cur.embed, connect: cur.connect };
+    if (body.notify !== undefined) next.notify = !!body.notify;
+    if (body.embed !== undefined) {
+      const list = Array.isArray(body.embed) ? body.embed : String(body.embed || '').split(/[\s,]+/);
+      next.embed = [...new Set(list.filter((x) => String(x).trim()).map(embedHost))].slice(0, 10);
+    }
+    if (body.connect !== undefined) {
+      // Other apps whose pages may use this app's data (each visitor still needs access here).
+      const list = Array.isArray(body.connect) ? body.connect : String(body.connect || '').split(/[\s,]+/);
+      next.connect = [...new Set(list.map((x) => String(x).trim().toLowerCase().replace(/^https?:\/\//, '').split('.')[0]).filter(Boolean))].slice(0, 20);
+      for (const c of next.connect) if (!/^[a-z0-9-]{1,63}$/.test(c)) throw new HttpError(400, `"${c}" isn't an app name.`);
+    }
+    store.setSettings(app.slug, { ...(next.notify ? { notify: true } : {}), ...(next.embed.length ? { embed: next.embed } : {}), ...(next.connect.length ? { connect: next.connect } : {}) });
+    tel.track('app_settings', { user, app: app.slug, meta: { notify: next.notify, embed: next.embed.length } });
+    return settingsOut(store.app(app.slug));
+  }
+  function settingsOut(app) {
+    const s = appSettings(app);
+    return { notify: s.notify, embed: s.embed, connect: s.connect };
+  }
+
+  // ------------------------------------------------- visits: who opened an app, for its owners
+  const DAY_MS = 864e5;
+  const visitKey = randomBytes(32);
+  const BOTS = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|slack|discord|telegram|curl|wget|python|headless/i;
+  function recordVisit(req, app, user, role) {
+    if (role === 'owner') return; // owners checking their own app aren't visitors
+    if (BOTS.test(String(req.headers['user-agent'] || ''))) return;
+    const dest = req.headers['sec-fetch-dest'];
+    if (dest && dest !== 'document' && dest !== 'iframe') return;
+    const day = Math.floor(Date.now() / DAY_MS);
+    // Someone not signed in is a pseudonym that changes every day, from their network and browser: counted, never named.
+    const visitor = user ? 'u:' + user.email : 'a:' + createHmac('sha256', visitKey).update(`${day}|${clientIp(req)}|${req.headers['user-agent'] || ''}`).digest('hex').slice(0, 16);
+    try { store.visit(app.slug, day, visitor, user?.email || null); } catch { /* counting never breaks a page */ }
+  }
+  function visitsFor(app, days = 30) {
+    const today = Math.floor(Date.now() / DAY_MS);
+    const { days: rows, people, total } = store.visitStats(app.slug, today - days + 1);
+    const byDay = new Map(rows.map((r) => [r.day, r]));
+    return {
+      days, visitors: total.visitors, views: total.views,
+      daily: Array.from({ length: days }, (_, i) => { const d = today - days + 1 + i, r = byDay.get(d); return { date: new Date(d * DAY_MS).toISOString().slice(0, 10), visitors: r?.visitors || 0, views: r?.views || 0 }; }),
+      people: people.map((p) => ({ email: p.email, views: p.views, last_at: p.last_at })),
+    };
+  }
+
+  // ------------------------------------------------- "Email me new entries"
+  // Entries from the app's own page, by anyone but its owners, gathered for a couple of minutes into one email to the creator.
+  const notes = new Map(); // slug -> { items: [], timer }
+  function queueNotify(app, collection, rec, rule, by) {
+    if (!appSettings(app).notify) return;
+    const n = notes.get(app.slug) || { items: [], timer: null };
+    n.items.push({ collection, rec, rule, by });
+    if (n.items.length > 50) n.items.shift();
+    if (!n.timer) { n.timer = setTimeout(() => flushNotify(app.slug).catch((e) => tel.log('warn', 'notify', { app: app.slug, error: e.message })), cfg.notifyDelayMs); n.timer.unref?.(); }
+    notes.set(app.slug, n);
+  }
+  const fieldText = (v) => {
+    if (v && typeof v === 'object' && typeof v.url === 'string' && typeof v.name === 'string') return `${v.name} (${v.url})`;
+    const t = typeof v === 'string' ? v : JSON.stringify(v);
+    return t.length > 120 ? t.slice(0, 120) + '…' : t;
+  };
+  async function flushNotify(slug) {
+    const n = notes.get(slug);
+    notes.delete(slug);
+    const app = store.app(slug);
+    if (!n?.items.length || !app || !appSettings(app).notify) return;
+    const to = store.userById(app.owner_id)?.email;
+    if (!to) return;
+    try { limit('notify:' + slug, 24, DAY_MS, 'enough'); emailBudget(); } catch { return; }
+    const count = n.items.length;
+    const lines = n.items.slice(-10).map(({ collection, rec, rule, by }) => {
+      const fields = Object.entries(rec).filter(([k]) => k !== 'id' && k !== '_meta').slice(0, 8).map(([k, v]) => `   ${k}: ${fieldText(v)}`).join('\n');
+      return `• In "${collection}", from ${rule === 'anonymous' ? 'someone anonymous' : by || 'a visitor without an account'}\n${fields || '   (no fields)'}`;
+    }).join('\n\n');
+    const name = String(app.name).replace(/[\r\n]+/g, ' ');
+    const page = platformUrl(`/apps/${slug}`);
+    await cfg.sendEmail({ to, subject: `${count} new entr${count === 1 ? 'y' : 'ies'} in ${name}`, link: page, cfg, kind: 'notify',
+      text: `${count === 1 ? 'Someone added an entry' : `People added ${count} entries`} to "${name}" (${appUrl(slug)}).\n\n${lines}${count > 10 ? `\n\n…and ${count - 10} more.` : ''}\n\nSee and download everything: ${page}\n\nYou get this because "Email me new entries" is on for this app. Turn it off on the same page.` });
+    tel.track('notify_sent', { app: slug, meta: { count } });
+  }
+
+  // ------------------------------------------------- files people upload in an app (shed.files)
+  const FILE_ID_RE = /^[a-f0-9-]{36}$/;
+  // Shown in the browser; anything else downloads. Never HTML or SVG, which could run code on the app's address.
+  const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'application/pdf', 'text/plain', 'text/csv',
+    'audio/mpeg', 'audio/mp4', 'audio/wav', 'audio/webm', 'audio/ogg', 'video/mp4', 'video/webm', 'video/quicktime']);
+  // Each file's key in the blob store: <app>/files/<id>, which on disk is the app's own folder.
+  const fileKey = (slug, id) => `${slug}/files/${id}`;
+  async function removeAppFiles(slug) {
+    if (blobs.kind === 'disk') return; // the app's folder goes, files and all
+    for (const f of store.files(slug, undefined, 1e9)) await blobs.remove(fileKey(slug, f.id)).catch((e) => tel.log('warn', 'blob_remove', { app: slug, error: e.message }));
+  }
+  const fileOut = (app, f, showBy) => ({ id: f.id, name: f.name, type: f.type, size: f.size, url: appUrl(app.slug, `/_shed/files/${f.id}`), created_at: f.created_at, ...(showBy ? { created_by: f.created_by } : {}) });
+  function cleanName(raw) {
+    let n = '';
+    try { n = decodeURIComponent(String(raw || '')); } catch { n = String(raw || ''); }
+    n = n.replace(/[\u0000-\u001f\u007f/\\]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+    return n || 'file';
+  }
+  async function filesRoute(req, res, url, app, user, role) {
+    const slug = app.slug, m = req.method;
+    const id = url.pathname.slice('/_shed/files'.length).replace(/^\//, '');
+    const owner = role === 'owner';
+    if (m === 'GET' && id) {
+      // Anyone who can open the app can open a file whose link they have; links are long and random.
+      if (!FILE_ID_RE.test(id)) throw new HttpError(404, 'Not found.');
+      const f = store.file(slug, id);
+      if (!f) throw new HttpError(404, 'That file isn\'t here any more.');
+      const inline = INLINE_TYPES.has(f.type) && url.searchParams.get('download') === null;
+      // In object storage: a link that works for a few minutes, so the bytes go straight to the browser.
+      const link = blobs.url(fileKey(slug, f.id), { name: f.name, type: f.type, inline });
+      if (link) { res.writeHead(302, { Location: link, 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' }); return res.end(); }
+      const blob = await blobs.open(fileKey(slug, f.id));
+      if (!blob) throw new HttpError(404, 'That file isn\'t here any more.');
+      res.writeHead(200, {
+        'Content-Type': inline ? f.type : 'application/octet-stream', 'Content-Length': blob.size,
+        'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${f.name.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+        'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox", 'Cross-Origin-Resource-Policy': 'same-origin',
+      });
+      if (req.method === 'HEAD') { blob.stream.destroy(); return res.end(); }
+      return blob.stream.pipe(res);
+    }
+    if (!req.headers['x-shed']) throw new HttpError(403, 'Missing X-Shed header. Use the Shed SDK.');
+    if (m === 'GET') {
+      // Owners see every upload; others see their own. Pages share a file by saving its link in a record.
+      const list = owner ? store.files(slug) : user ? store.files(slug, user.email) : [];
+      return json(res, 200, { files: list.map((f) => fileOut(app, f, owner)) });
+    }
+    if (m === 'DELETE' && id) {
+      const f = FILE_ID_RE.test(id) && store.file(slug, id);
+      if (!f) throw new HttpError(404, 'Not found.');
+      if (!owner && (!user || f.created_by !== user.email)) throw new HttpError(403, 'Only the person who uploaded a file, or an owner, can remove it.');
+      store.deleteFile(slug, id);
+      await blobs.remove(fileKey(slug, id));
+      return json(res, 200, { deleted: id });
+    }
+    if (m === 'POST' && !id) {
+      if (rank(role) < rank('editor')) throw new HttpError(403, 'You can view this app but not change it.');
+      const lim = limitsForApp(app);
+      limit('upload-ip:' + clientIp(req), 120, 10 * 60e3, 'That\'s a lot of uploads. Wait a few minutes and try again.');
+      if (req.headers['content-length'] === undefined) throw new HttpError(411, 'Send the file with its size (Content-Length). shed.files.upload does.');
+      const declared = Number(req.headers['content-length']);
+      if (!Number.isSafeInteger(declared) || declared < 0) throw new HttpError(400, 'Bad Content-Length.');
+      if (declared > lim.fileBytes) throw limitHit('file', user, slug, 413, `That file is ${Math.ceil(declared / 1048576)} MB. Files in this app can be up to ${mb(lim.fileBytes)} MB.`);
+      const used = store.fileBytes(slug);
+      if (used.n + (declared || 0) > lim.filesBytesPerApp) throw limitHit('files', user, slug, 413, `This app's uploads are full (${mb(lim.filesBytesPerApp)} MB). Remove files it no longer needs.`);
+      freeDiskGuard(lim, user, slug);
+      if (!declared) throw new HttpError(400, 'That file is empty.');
+      const type = String(req.headers['content-type'] || 'application/octet-stream').split(';')[0].trim().toLowerCase().slice(0, 100) || 'application/octet-stream';
+      // anonymous=1: no email kept with it, for anonymous forms.
+      const anonymous = url.searchParams.get('anonymous') === '1';
+      const f = { app_slug: slug, id: randomUUID(), name: cleanName(req.headers['x-shed-filename']), type, size: declared, created_by: anonymous ? null : user?.email || null, created_at: Date.now() };
+      // Streamed to the store as it arrives: the server never holds a whole file in memory. A body that
+      // turns out longer or shorter than it said is refused and nothing is kept.
+      let seen = 0;
+      const counted = new Transform({ transform(c, _e, cb) { seen += c.length; cb(seen > declared ? new HttpError(413, `Files in this app can be up to ${mb(lim.fileBytes)} MB.`) : null, c); } });
+      req.setTimeout?.(10 * 60e3);
+      try {
+        req.on('close', () => { if (!req.complete) counted.destroy(new HttpError(400, 'The upload stopped part way. Try again.')); });
+        await blobs.put(fileKey(slug, f.id), req.pipe(counted), { size: declared, type });
+        if (seen !== declared) throw new HttpError(400, 'The upload stopped part way. Try again.');
+      } catch (e) {
+        await blobs.remove(fileKey(slug, f.id)).catch(() => {});
+        if (e instanceof HttpError) throw e;
+        tel.log('error', 'upload', { app: slug, error: e.message });
+        throw new HttpError(502, 'The file couldn\'t be saved just now. Try again in a minute.');
+      }
+      store.addFile(f);
+      tel.track('file_upload', { user, app: slug, meta: { bytes: f.size } });
+      return json(res, 201, fileOut(app, f, false));
+    }
+    throw new HttpError(405, 'Method not allowed.');
+  }
+
   // The most a deploy from this person can be: their own plan's limit, or their teams'. Bodies are read only up to
   // that (base64 adds a third, JSON a little), so a free account can't make the server hold the server-wide maximum.
   // Twice the limit, so a deploy that is a little over still gets a message that says by how much.
@@ -859,11 +1121,21 @@ export function createShed(opts = {}) {
     if (p === '/mcp') return mcpEndpoint(req, res);
     if (await oauth(req, res, url, webUser)) return;
     // The admin API is the admin's own, like the admin pages; everything else is the person being viewed.
+    // Stripe calls this with no session: its signature is the authentication.
+    if (p === '/api/billing/webhook' && req.method === 'POST' && stripe.enabled) {
+      const raw = (await readBody(req, 256 * 1024)).toString();
+      let ev;
+      try { ev = stripe.event(raw, req.headers['stripe-signature']); } catch (e) { return send(res, e.status || 400, JSON.stringify({ error: e.message }), { 'Content-Type': 'application/json' }); }
+      billingEvent(ev);
+      return send(res, 200, '{"received":true}', { 'Content-Type': 'application/json' });
+    }
     if (p.startsWith('/api/')) return api(req, res, url, p.startsWith('/api/admin/') ? self : webUser);
     // For people in a chat: connect Shed to Claude. (/new, the old paste page, is gone: its links land here.)
     if (p === '/connect' && req.method === 'GET') return html(res, 200, pages.connect(cfg, webUser, webUser ? connectionsFor(webUser) : []));
     if (p === '/migrate' && req.method === 'GET') return html(res, 200, pages.migrate(cfg, webUser));
     if (p === '/new' && req.method === 'GET') return redirect(res, '/connect');
+    // Moving from ChatGPT Sites or Claude artifacts: one click opens that chat with the steps written out.
+    if (p === '/migrate' && req.method === 'GET') return html(res, 200, pages.migrate(cfg, webUser, mcpUrl));
     // The AI builder was removed (December 2026). Old links to it land on Connect Claude.
     if (/^\/build(\/|$)/.test(p) && (req.method === 'GET' || req.method === 'HEAD')) return redirect(res, '/connect');
     // Getting started: a page for people, and the same steps written for coding agents.
@@ -871,6 +1143,19 @@ export function createShed(opts = {}) {
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/skill.md' && req.method === 'GET') return send(res, 200, skillMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/pricing' && req.method === 'GET' && cfg.site) return html(res, 200, pages.pricing(cfg, webUser));
+    // ---- Paying for a team: /upgrade (name it), Stripe's page, /upgrade/done (make it), the webhook (keep it current).
+    if (p === '/upgrade' && req.method === 'GET' && stripe.enabled) {
+      if (!webUser) return redirect(res, '/login?next=/upgrade');
+      const t = cfg.teamPlan;
+      return html(res, 200, upgradePage(webUser, cfg, { cancelled: url.searchParams.has('cancelled'), lines: [`${t.apps} apps for the team, on top of everyone's own`, `Up to ${t.members} members, unlimited viewers`, `A team address with all its apps`, `${t.data_mb} MB data and ${t.files_mb >= 1024 ? t.files_mb / 1024 + ' GB' : t.files_mb + ' MB'} of uploads per app`, `Last ${t.versions} versions of every app`] }));
+    }
+    if (p === '/upgrade/done' && req.method === 'GET' && stripe.enabled) {
+      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(p + url.search));
+      const s = await stripe.session(String(url.searchParams.get('session_id') || '').slice(0, 200)).catch(() => null);
+      if (!s || (s.status !== 'complete' && s.payment_status !== 'paid')) return html(res, 200, pages.message('That payment isn\'t finished yet.', '/', { linkText: 'Your apps', detail: 'If you paid, your team appears on your dashboard within a minute.' }));
+      const team = provisionTeam(s);
+      return redirect(res, `/teams/${encodeURIComponent(team.slug)}?welcome=1`);
+    }
     if ((p === '/privacy' || p === '/terms') && req.method === 'GET' && cfg.legal[p.slice(1)]) {
       const d = cfg.legal[p.slice(1)];
       return html(res, 200, pages.layout(d.title, `${LEGAL_CSS}<article class="narrow legal"><h1 class="h-msg">${pages.esc(d.title)}</h1>${d.html}</article>`, webUser));
@@ -1000,6 +1285,26 @@ export function createShed(opts = {}) {
       tel.track('ai_disconnect', { user });
       return json(res, 200, { ok: true });
     }
+    if (p === '/api/billing/checkout' && m === 'POST') {
+      if (!stripe.enabled) throw new HttpError(404, 'Not found.');
+      if (user.readOnly) throw new HttpError(403, 'Read only.');
+      const body = await readJson(req);
+      const slug = String(body.slug || '').trim().toLowerCase();
+      checkTeamSlug(slug);
+      const name = String(body.name || slug).trim().slice(0, 80) || slug;
+      limit('checkout:' + user.email, 20, 60 * 60e3, 'Too many tries. Wait a few minutes.');
+      const s = await stripe.checkout({ email: user.email, slug, name, successUrl: platformUrl('/upgrade/done') + '?session_id={CHECKOUT_SESSION_ID}', cancelUrl: platformUrl('/upgrade') + '?cancelled=1' });
+      tel.track('checkout_started', { user, meta: { team: slug } });
+      return json(res, 200, { url: s.url });
+    }
+    const portal = p.match(/^\/api\/teams\/([^/]+)\/billing$/);
+    if (portal && m === 'POST') {
+      teamFor(portal[1], user, { admin: true });
+      const b = store.billing(portal[1]);
+      if (!stripe.enabled || !b?.customer) throw new HttpError(404, 'This team isn\'t paid through Stripe.');
+      const s = await stripe.portal(b.customer, platformUrl(`/teams/${portal[1]}`));
+      return json(res, 200, { url: s.url });
+    }
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return teamsApi(req, res, url, user);
     // Passkeys: list, add (options, then the browser's answer), rename, remove.
     if (p === '/api/passkeys' && m === 'GET') return json(res, 200, { passkeys: store.passkeysFor(user.id).map(passkeyOut) });
@@ -1053,6 +1358,14 @@ export function createShed(opts = {}) {
       if (m === 'PATCH' && id) { const b = await readJson(req, cfg.maxRecordBytes); return json(res, 200, ops.updateEntry(user, app, col, id, b?.fields, via(b))); }
       throw new HttpError(405, 'Method not allowed.');
     }
+    // An owner removes an upload from the app's page in Shed.
+    const fileDel = p.match(/^\/api\/apps\/([^/]+)\/files\/([a-f0-9-]{36})$/);
+    if (fileDel && m === 'DELETE') {
+      const app = ops.app(user, fileDel[1], { owner: true });
+      if (!store.deleteFile(app.slug, fileDel[2])) throw new HttpError(404, 'No such file.');
+      await blobs.remove(fileKey(app.slug, fileDel[2]));
+      return json(res, 200, { deleted: fileDel[2] });
+    }
     const match = p.match(/^\/api\/apps\/([^/]+)(\/[a-z]+)?$/);
     if (!match) throw new HttpError(404, 'Not found.');
     const [, asked, action = ''] = match;
@@ -1067,7 +1380,20 @@ export function createShed(opts = {}) {
     if (rank(role) < rank('viewer') && !(m === 'DELETE' && cfg.admins?.(user.email))) throw new HttpError(404, `No app named "${slug}".`);
 
     if (action === '' && m === 'GET') {
-      return json(res, 200, { ...describe(app, user), members: store.members(slug), versions: store.versions(slug), records: store.countRecords(slug) });
+      const own = role === 'owner';
+      const f = store.fileBytes(slug);
+      return json(res, 200, { ...describe(app, user), members: store.members(slug), versions: store.versions(slug), records: store.countRecords(slug),
+        ...(cfg.uploads ? { files: { count: f.c, bytes: f.n, ...(own ? { recent: store.files(slug, undefined, 50).map((x) => fileOut(app, x, true)) } : {}) } } : {}),
+        ...(own ? { settings: settingsOut(app), visits: visitsFor(app) } : {}) });
+    }
+    // Everything people entered, and what they uploaded, as one file to keep or to move elsewhere.
+    if (action === '/export' && m === 'GET') {
+      if (role !== 'owner') throw new HttpError(403, 'Only an owner can download everything.');
+      const out = { app: { name: app.name, slug, url: appUrl(slug), exported_at: new Date().toISOString(), version: app.current_version, rules: app.rules ? JSON.parse(app.rules) : {} },
+        collections: Object.fromEntries(store.collections(slug).map((c) => [c.name, store.listRecords(slug, c.name, 1e9)])),
+        ...(cfg.uploads ? { files: store.files(slug, undefined, 1e9).map((x) => fileOut(app, x, true)) } : {}) };
+      tel.track('export', { user, app: slug });
+      return send(res, 200, JSON.stringify(out, null, 2), { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${slug}-${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'no-store' });
     }
     if (role !== 'owner' && !(action === '' && m === 'DELETE' && cfg.admins?.(user.email))) throw new HttpError(403, 'Only an owner can change this app.');
 
@@ -1076,6 +1402,7 @@ export function createShed(opts = {}) {
       return json(res, 200, describe(moveApp(app, user, t === null || t === undefined || t === '' ? null : String(t).trim().toLowerCase()), user));
     }
     if (action === '/share' && m === 'POST') return json(res, 200, await shareApp(user, app, await readJson(req)));
+    if (action === '/settings' && m === 'POST') return json(res, 200, changeSettings(user, app, await readJson(req)));
     if (action === '/rollback' && m === 'POST') {
       const raw = (await readJson(req)).version;
       const version = Number(String(raw ?? '').replace(/^v/i, ''));
@@ -1088,6 +1415,7 @@ export function createShed(opts = {}) {
     if (action === '' && m === 'DELETE') {
       const teamAdmin = store.teamRole(app.team_slug, user.email) === 'admin';
       if (app.owner_id !== user.id && !teamAdmin && !cfg.admins?.(user.email)) throw new HttpError(403, 'Only the creator (or a team admin) can delete an app.');
+      await removeAppFiles(slug);
       store.deleteApp(slug);
       tel.track('app_deleted', { user, app: slug, meta: { by_admin: app.owner_id !== user.id && !teamAdmin, by_team_admin: app.owner_id !== user.id && teamAdmin } });
       await fsp.rm(appDir(slug), { recursive: true, force: true });
@@ -1190,6 +1518,36 @@ export function createShed(opts = {}) {
     const counts = { role: store.teamRole(team.slug, user.email), apps: store.teamAppCount(team.slug), members: store.teamMembers(team.slug).length };
     return { ...teamSummary({ ...team, ...counts }), members: store.teamMembers(team.slug),
       apps: store.teamApps(team.slug).map((a) => ({ ...describe(a, user), members: store.members(a.slug).length })) };
+  }
+  // A paid checkout becomes a team, once: the payer is its admin. If its address went to someone else
+  // in the meantime, the team gets a free one nearby rather than failing after payment.
+  function provisionTeam(s) {
+    const md = s.metadata || {};
+    const email = normEmail(md.email || s.customer_details?.email || s.customer_email);
+    const customer = typeof s.customer === 'string' ? s.customer : s.customer?.id || null;
+    const subscription = typeof s.subscription === 'string' ? s.subscription : s.subscription?.id || null;
+    const known = store.billingBySubscription(subscription);
+    if (known && store.team(known.team_slug)) return store.team(known.team_slug);
+    let slug = String(md.team_slug || '').toLowerCase();
+    if (!SLUG_RE.test(slug) || RESERVED.has(slug)) slug = 'team';
+    const base = slug;
+    for (let i = 0; store.team(slug) || store.app(slug); i++) slug = `${base.slice(0, 34)}-${randomBytes(2).toString('hex')}`;
+    const team = store.createTeam(slug, String(md.team_name || slug).slice(0, 80), store.ensureUser(email), email);
+    store.setBilling(slug, { customer, subscription, status: 'active', email });
+    tel.track('team_created', { user: store.userByEmail(email), meta: { team: slug, via: 'stripe' } });
+    tel.notify(`[Shed] New paid team: ${team.name}`, `💳 ${email} started ${team.name} (${slug}) on ${cfg.planNames.team}.`).catch(() => {});
+    return team;
+  }
+  function billingEvent(ev) {
+    const o = ev?.data?.object || {};
+    if (ev.type === 'checkout.session.completed' && o.mode === 'subscription' && (o.payment_status === 'paid' || o.status === 'complete')) provisionTeam(o);
+    if (ev.type === 'customer.subscription.updated' || ev.type === 'customer.subscription.deleted') {
+      const b = store.billingBySubscription(o.id) || (o.metadata?.team_slug && store.billing(o.metadata.team_slug));
+      if (!b) return;
+      const status = ev.type === 'customer.subscription.deleted' ? 'canceled' : String(o.status || 'active');
+      store.setBilling(b.team_slug, { status });
+      if (LAPSED.has(status)) tel.notify(`[Shed] Team payment ${status}: ${b.team_slug}`, `⚠️ ${b.team_slug}'s subscription is ${status}. Nothing was switched off. Decide what to do: /admin`).catch(() => {});
+    }
   }
   function checkTeamSlug(slug) {
     if (!SLUG_RE.test(slug) || RESERVED.has(slug)) throw new HttpError(400, 'A team address is 1-40 lowercase letters, digits or dashes, and not a reserved word.');
@@ -1461,13 +1819,34 @@ export function createShed(opts = {}) {
 
     const owner = store.userById(app.owner_id)?.email || null;
     if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, ...(user?.readOnly ? { read_only: true } : {}), app: { slug, name: app.name, owner: user ? owner : null, rules: app.rules ? JSON.parse(app.rules) : {} } });
-    if (p === '/_shed/events') return events(req, res, slug, { anonymous: !user, email: user?.email || null, owner: role === 'owner' });
-    if (p.startsWith('/_shed/db/')) return data(req, res, url, app, user, role);
+    if (p === '/_shed/events') {
+      const src = dataSource(url, app, user, role);
+      return events(req, res, src.app.slug, { anonymous: !user, email: user?.email || null, owner: src.role === 'owner' });
+    }
+    if (p.startsWith('/_shed/db/')) { const src = dataSource(url, app, user, role); return data(req, res, url, src.app, user, src.role); }
+    if (cfg.uploads && (p === '/_shed/files' || p.startsWith('/_shed/files/'))) return filesRoute(req, res, url, app, user, role);
+    if (p === '/_shed/problems' && req.method === 'POST') {
+      // Owners testing their own app count too: "it's broken for me" is the first report that matters.
+      limit(`problems:${slug}:${clientIp(req)}`, 30, 10 * 60e3, 'Too many reports.');
+      const b = await readJson(req, 8 * 1024);
+      const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+      const kind = ['error', 'load', 'promise', 'console', 'blank'].includes(b.kind) ? b.kind : null;
+      const message = str(b.message, 300).trim();
+      if (kind && message && !user?.readOnly) {
+        const day = Math.floor(Date.now() / DAY_MS);
+        const visitor = user ? 'u:' + user.email : 'a:' + createHmac('sha256', visitKey).update(`${day}|${clientIp(req)}|${req.headers['user-agent'] || ''}`).digest('hex').slice(0, 16);
+        try {
+          store.reportProblem(slug, { version: app.current_version, kind, message, source: str(b.source, 300), line: Number.isSafeInteger(b.line) ? b.line : null,
+            col: Number.isSafeInteger(b.col) ? b.col : null, stack: str(b.stack, 1200), page: str(b.page, 200).split('?')[0], browser: str(b.browser, 40) }, visitor);
+        } catch { /* a report never breaks anything */ }
+      }
+      return send(res, 204, '');
+    }
     if (p.startsWith('/_shed/')) throw new HttpError(404, 'Not found.');
     if (req.method === 'GET' && (p === '/' || p.endsWith('.html') || !path.extname(p))) {
       // An admin viewing as the person isn't one of the app's visitors: log who looked, and don't count it.
       if (user?.readOnly) tel.track('view_as_open', { user, app, meta: { role } });
-      else tel.appOpen(user, app, role);
+      else { tel.appOpen(user, app, role); recordVisit(req, app, user, role); }
     }
     return serveFile(req, res, app, p);
   }
@@ -1500,6 +1879,21 @@ export function createShed(opts = {}) {
     return html(res, 200, pages.teamHome(team, user, role, apps, store.teamMembers(slug), platformUrl(), cfg));
   }
 
+  // Connected apps: a page can use another app's data with ?app=<slug>. What it may do there is the
+  // lesser of the person's role in this app and in that one, under that app's own collection rules.
+  // The other app must be the same creator's, in the same team, or have named this app in its settings.
+  function dataSource(url, app, user, role) {
+    const other = url.searchParams.get('app');
+    if (!other || other === app.slug) return { app, role };
+    const src = /^[a-z0-9-]{1,63}$/.test(other) ? store.app(other) : null;
+    const linked = src && (src.owner_id === app.owner_id || (src.team_slug && src.team_slug === app.team_slug) || appSettings(src).connect.includes(app.slug));
+    if (!linked) throw new HttpError(404, `This app can't use "${other}"'s data. Its owner can allow it in that app's settings.`);
+    const theirs = store.roleFor(src, user, cfg.orgDomain);
+    const eff = rank(theirs) < rank(role) ? theirs : role;
+    if (rank(eff) < rank('viewer')) throw new HttpError(user ? 403 : 401, user ? `You don't have access to "${other}".` : 'Sign in to use this app.');
+    return { app: src, role: eff };
+  }
+
   async function data(req, res, url, app, user, role) {
     // A custom header forces a CORS preflight, which Shed never grants, so
     // pages on other origins (including sibling apps) cannot call this API.
@@ -1516,6 +1910,23 @@ export function createShed(opts = {}) {
     const show = user ? (r) => r : redactRecord; // what this person may see of _meta
     const { rule, owner, mayRead, needEdit, needAuthor } = recordRules(app, user, role, collection);
 
+    if (m === 'GET' && !id && (url.searchParams.has('q') || url.searchParams.has('agg'))) {
+      // A query or a count: the server filters, sorts and pages, inside this collection's rules.
+      const agg = url.searchParams.has('agg');
+      let qy;
+      try { qy = JSON.parse(url.searchParams.get(agg ? 'agg' : 'q') || '{}'); } catch { throw new HttpError(400, 'A query is JSON: { where, orderBy, limit, offset }.'); }
+      if (!qy || typeof qy !== 'object' || Array.isArray(qy)) throw new HttpError(400, 'A query is JSON: { where, orderBy, limit, offset }.');
+      // Someone not signed in sees no one's email, so they can't search or sort by one either.
+      if (!user && [...fieldsOf(qy)].some((f) => PEOPLE_FIELDS.has(f))) throw new HttpError(403, 'Sign in to search by who added an entry.');
+      if (rule === 'anonymous' && !owner) return json(res, 200, agg ? (qy.groupBy !== undefined ? { groups: [] } : { count: 0 }) : { records: [], next: null });
+      if (rule === 'private' && !owner && !user) return json(res, 200, agg ? (qy.groupBy !== undefined ? { groups: [] } : { count: 0 }) : { records: [], next: null });
+      const mine = rule === 'private' && !owner ? user.email : undefined;
+      try {
+        if (agg) return json(res, 200, store.aggregateRecords(slug, collection, qy, mine));
+        const out = store.queryRecords(slug, collection, qy, mine);
+        return json(res, 200, { records: out.records.map(show), next: out.next });
+      } catch (e) { if (e instanceof QueryError) throw new HttpError(400, e.message); throw e; }
+    }
     if (m === 'GET' && !id) {
       const n = Math.trunc(Number(url.searchParams.get('limit')) || 1000);
       if (rule === 'anonymous' && !owner) return json(res, 200, { records: [] });
@@ -1530,12 +1941,28 @@ export function createShed(opts = {}) {
     needEdit();
     if (m === 'DELETE' && id) {
       needAuthor(store.getRecord(slug, collection, id));
-      const ok = store.deleteRecord(slug, collection, id);
+      const ok = store.deleteRecord(slug, collection, id, by);
       if (ok) broadcast(slug, { op: 'delete', collection, id, by, author: by }, rule);
       return json(res, ok ? 200 : 404, ok ? { deleted: id } : { error: 'Not found.' });
     }
+    if (m === 'POST' && !id && url.searchParams.get('many') === '1') {
+      // Many records at once (an import, a seeded list): all of them or none, checked against the limits first.
+      const list = await readJson(req, ENTRIES_BODY_BYTES, { list: true });
+      if (!Array.isArray(list) || !list.length || list.length > MAX_ENTRIES_PER_CALL) throw new HttpError(400, `Send a list of 1 to ${MAX_ENTRIES_PER_CALL} records.`);
+      list.forEach((r, i) => {
+        if (!r || typeof r !== 'object' || Array.isArray(r)) throw new HttpError(400, `Record ${i + 1} isn't a JSON object.`);
+        if (JSON.stringify(r).length > cfg.maxRecordBytes) throw new HttpError(413, `Record ${i + 1} is over ${Math.round(cfg.maxRecordBytes / 1024)} KB.`);
+      });
+      const lim = limitsForApp(app);
+      if (store.countRecords(slug) + list.length > lim.recordsPerApp) throw limitHit('records', user, slug, 413, `That would take this app past its record limit (${lim.recordsPerApp.toLocaleString('en-US')}).`);
+      if (store.dataBytes(slug) + JSON.stringify(list).length > lim.dataBytesPerApp) throw limitHit('data', user, slug, 413, `That would take this app past its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB).`);
+      const recs = store.appTx(slug, () => list.map((body) => writeRecord({ app, user, role, collection, method: 'POST', body })));
+      return json(res, 201, { records: recs.map(show) });
+    }
     const body = await readJson(req, cfg.maxRecordBytes);
-    const rec = writeRecord({ app, user, role, collection, method: m, id, body });
+    let rec;
+    try { rec = writeRecord({ app, user, role, collection, method: m, id, body }); }
+    catch (e) { if (e instanceof QueryError) throw new HttpError(400, e.message); throw e; }
     return json(res, m === 'POST' ? 201 : 200, show(rec));
   }
 
@@ -1576,7 +2003,8 @@ export function createShed(opts = {}) {
       if (!cur) throw new HttpError(404, 'Not found.');
       needAuthor(cur);
       const { id: _i, _meta: _m, ...old } = cur;
-      merged = { ...old, ...fields };
+      // { votes: { $inc: 1 } } and friends change the stored value, so two people at once both count.
+      merged = applyOps(old, fields);
     } else if (method === 'PUT' && id) {
       const cur = store.getRecord(slug, collection, id);
       needAuthor(cur);
@@ -1584,11 +2012,15 @@ export function createShed(opts = {}) {
     } else {
       throw new HttpError(405, 'Method not allowed.');
     }
+    if (method !== 'PATCH') merged = applyOps({}, merged);
     freeDiskGuard(lim, user, slug);
     if (store.dataBytes(slug) + JSON.stringify(merged).length > lim.dataBytesPerApp) throw limitHit('data', user, slug, 413, `This app has reached its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB). Delete records it no longer needs.`);
     // Anonymous answers are stored without anyone's email.
+    const created = method === 'POST' || (method === 'PUT' && !store.getRecord(slug, collection, recId));
     const rec = store.putRecord(slug, collection, recId, merged, rule === 'anonymous' ? null : by, via);
     broadcast(slug, { op: 'put', collection, id: recId, record: rec, by: rule === 'anonymous' ? null : by, author: by }, rule);
+    // New entries from the page itself, by someone other than an owner, can email the creator.
+    if (created && !via && role !== 'owner') queueNotify(app, collection, rec, rule, rule === 'anonymous' ? null : by);
     return rec;
   }
 
@@ -1640,13 +2072,23 @@ export function createShed(opts = {}) {
     if (st?.isDirectory()) { file = path.join(file, 'index.html'); st = await fsp.stat(file).catch(() => null); }
     if (!st && !path.extname(file)) { file = path.join(root, 'index.html'); st = await fsp.stat(file).catch(() => null); } // SPA fallback
     if (!st?.isFile()) return html(res, 404, pages.message('Not found.', null, { home: platformUrl() }));
+    // HTML pages get Shed's error watcher first thing, on the same line, so line numbers in reports match the file.
+    let body = null;
+    if (/\.html?$/i.test(file) && st.size < 4 * 1024 * 1024) {
+      const text = await fsp.readFile(file, 'utf8');
+      const tag = '<script src="/_shed/watch.js"></script>';
+      // After <head>, else <html>, else the doctype (never before it: that would put the page in quirks mode).
+      const m = text.match(/<head(\s[^>]*)?>/i) || text.match(/<html(\s[^>]*)?>/i) || text.match(/^\s*<!doctype[^>]*>/i);
+      body = Buffer.from(m ? text.slice(0, m.index + m[0].length) + tag + text.slice(m.index + m[0].length) : tag + text);
+    }
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'Content-Length': st.size, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
-      // Other sites can't frame an app to trick people into clicking its buttons.
-      'Content-Security-Policy': "frame-ancestors 'self'",
+      'Content-Length': body ? body.length : st.size, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+      // Other sites can't frame an app to trick people into clicking its buttons, except the sites its owner named.
+      'Content-Security-Policy': `frame-ancestors 'self'${appSettings(app).embed.map((h) => ` https://${h}`).join('')}`,
     });
     if (req.method === 'HEAD') return res.end();
+    if (body) return res.end(body);
     fs.createReadStream(file).pipe(res);
   }
 
@@ -1706,7 +2148,7 @@ export function createShed(opts = {}) {
   const server = http.createServer(handle);
   let metricsServer = null;
   return {
-    server, store, cfg, platformUrl, appUrl, telemetry: tel,
+    server, store, blobs, cfg, platformUrl, appUrl, telemetry: tel,
     rateLimitKeys: () => hits.size,
     // Prometheus metrics on their own port, so they're never public (Fly scrapes it privately).
     listenMetrics: (port, host) => new Promise((r) => {
@@ -1717,7 +2159,7 @@ export function createShed(opts = {}) {
       metricsServer.listen(port, host, () => r(metricsServer.address().port));
     }),
     listen: (port = opts.port || 8080, host) => new Promise((r) => server.listen(port, host, () => r(server.address().port))),
-    close: () => new Promise((r) => { clearInterval(sweep); tel.stop(); googleSignIn?.then((g) => g.close(), () => {}); for (const s of subscribers.values()) for (const res of s.keys()) res.end(); metricsServer?.close(); server.closeAllConnections?.(); server.close(() => { store.db.close(); r(); }); }),
+    close: () => new Promise((r) => { clearInterval(sweep); tel.stop(); googleSignIn?.then((g) => g.close(), () => {}); for (const s of subscribers.values()) for (const res of s.keys()) res.end(); metricsServer?.close(); server.closeAllConnections?.(); server.close(() => { store.appDbs.closeAll(); store.db.close(); r(); }); }),
   };
 }
 
@@ -1843,11 +2285,12 @@ function readBodyNow(req, limit, timeoutMs = 0) {
   });
 }
 
-async function readJson(req, limit = 64 * 1024) {
+async function readJson(req, limit = 64 * 1024, { list = false } = {}) {
   const buf = await readBody(req, limit);
   if (!buf.length) return {};
   let v;
   try { v = JSON.parse(buf.toString()); } catch { throw new HttpError(400, 'Body is not valid JSON.'); }
+  if (list && Array.isArray(v)) return v;
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'Body must be a JSON object.');
   return v;
 }

@@ -60,6 +60,10 @@ Put any TLS-terminating proxy or load balancer in front that sends both `shed.ex
 | `SHED_DATA` | `--data` | Where the data folder lives (`/data` in the image). |
 | `PORT`, `HOST` | `--port`, `--host` | Where to listen (8080). |
 | `SHED_MAX_DEPLOY_MB` | `--max-deploy-mb` | Largest deploy accepted (50). |
+| `SHED_UPLOADS` | `--uploads` | Pages can upload files (`shed.files`): photos, receipts, documents. On by default; `off` turns it off. Files go to object storage when it's set (below), or else into the data folder, so size your disk for them. |
+| `SHED_S3_BUCKET`, `SHED_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | | Optional: keep uploads in any S3-compatible store (Tigris, Cloudflare R2, AWS S3, MinIO) instead of on the server's disk. Downloads then go straight from the store through links that last five minutes. `SHED_S3_REGION` defaults to `auto`; `SHED_S3_PREFIX` puts every key under a folder. On Fly, `fly storage create` sets `BUCKET_NAME`, `AWS_ENDPOINT_URL_S3` and the keys, and Shed reads those names too. |
+| `SHED_MAX_STREAMS`, `SHED_MAX_STREAMS_PER_APP` | | Live connections (open tabs) the server holds, in all and per app (150 and 60). Raise them on a bigger machine: each costs a socket and a few KB. |
+| `SHED_MAX_UPLOAD_MB`, `SHED_MAX_UPLOADS_MB` | `--max-upload-mb`, `--max-uploads-mb` | With `SHED_UPLOADS`: largest file a page can upload (25), and the most uploads one app can hold (1024). |
 | `SHED_CLIENT_IP_HEADER` | `--client-ip-header` | Behind a proxy, the header holding the visitor's IP, such as `fly-client-ip` or `x-real-ip`, for per-visitor limits. Only set it if your proxy overwrites that header. |
 | `SHED_ALERT_EMAILS` | `--alert-emails` | Who gets alert emails (server errors, failing sign-in emails, crashes, a filling disk). Defaults to the addresses in `SHED_ADMIN_EMAILS`. Needs `RESEND_API_KEY`. |
 | `SHED_ALERT_WEBHOOK` | `--alert-webhook` | A Slack or Discord incoming-webhook URL that also gets alerts. |
@@ -86,6 +90,8 @@ docker cp shed:/data/backup.db ./shed-$(date +%F).db
 # App files never change once deployed, so a plain copy is enough:
 docker cp shed:/data/apps ./shed-apps-$(date +%F)
 ```
+
+Each app's data is in `apps/<app>/data.db`, so the copy of `apps/` above includes it. Copy it while Shed is stopped, or use `VACUUM INTO` on each `data.db` the same way, for a consistent copy. Uploads in object storage are backed up by the store, not by this.
 
 To restore, stop Shed, put `shed.db` and `apps/` back in the data folder, and start it again.
 

@@ -121,13 +121,13 @@ export function pricing(cfg, user) {
   const f = cfg.freePlan || FREE_DEFAULTS;
   const t = cfg.teamPlan || TEAM_DEFAULTS;
   // Cloud Team is switched on per organization, so its button is a conversation, not a checkout.
-  const href = { free: '/start', team: cfg.contact || '/feedback' };
+  const href = { free: '/start', team: cfg.billing ? '/upgrade' : cfg.contact || '/feedback' };
   const cards = plans(cfg).map((p) => `<div class="plan${p.id === 'free' ? ' is-free' : ''}">
     <span class="sh-label">${esc(p.name)}</span>
     <div><div class="price">${esc(p.price)}</div><div class="per">${esc(p.per)}</div></div>
     <div class="sh-mute" style="font-size:14px">${esc(p.for)}</div>
     <ul>${p.lines(f, t, cfg.baseHost).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
-    <a class="sh-btn${p.id === 'free' ? '' : ' is-quiet'}" href="${esc(href[p.id])}">${esc(p.cta)}</a>
+    <a class="sh-btn${p.id === 'free' ? '' : ' is-quiet'}" href="${esc(href[p.id])}">${esc(p.id === 'team' && cfg.billing ? 'Start a team' : p.cta)}</a>
   </div>`).join('');
   const oss = `<div class="plan"><span class="sh-label">Open source</span><div><div class="price">Free</div><div class="per">on your own server</div></div>
     <div class="sh-mute" style="font-size:14px">Self-hosters and tinkerers</div>
@@ -135,7 +135,7 @@ export function pricing(cfg, user) {
     <a class="sh-btn is-quiet" href="/docs/self-host">Self-host guide</a></div>`;
   const body = `<span class="sh-label">Pricing</span>
 <h1 style="margin-top:14px;max-width:16ch">Viewers are free. Always.</h1>
-<p class="lead" style="margin-top:22px">${esc(planNames(cfg).free)} is open to everyone, with no card. ${esc(planNames(cfg).team)}${cfg.teamPrice ? ` is ${esc(cfg.teamPrice)},` : ' is'} set up with you. Or run the same open-source server yourself.</p>
+<p class="lead" style="margin-top:22px">${esc(planNames(cfg).free)} is open to everyone, with no card. ${esc(planNames(cfg).team)}${cfg.teamPrice ? ` is ${esc(cfg.teamPrice)},` : ' is'} ${cfg.billing ? 'yours in a minute, by card, and you can cancel any time' : 'set up with you'}. Or run the same open-source server yourself.</p>
 <div class="plans">${cards}${oss}</div>
 <div class="faq">
   <div><h3>Who counts against my limits?</h3><p>Only apps you create. People you share with, as viewers or editors, don't count and need no account of their own beyond an email.</p></div>
@@ -143,7 +143,7 @@ export function pricing(cfg, user) {
   <div><h3>Do I need a card for ${esc(planNames(cfg).free)}?</h3><p>No. Sign in with your email and deploy. There's no trial clock.</p></div>
   <div><h3>Can my agent sign me up?</h3><p>Yes. Say <a href="/start">one sentence</a> to it. It asks for your email; you click one link.</p></div>
   <div><h3>Is my data private?</h3><p>An app opens only for the people you add until you choose otherwise. Each app has its own origin, so no app can read another's data. See <a href="/docs/security">Security</a>.</p></div>
-  <div><h3>How do we get ${esc(planNames(cfg).team)}?</h3><p><a href="${esc(cfg.contact || '/feedback')}">Reach out</a>. We switch it on for your organization and make you its admin; you add your people. ${cfg.teamPrice ? `It's ${esc(cfg.teamPrice)}, for` : 'It covers'} up to ${t.members} members. Need more members? Ask.</p></div>
+  <div><h3>How do we get ${esc(planNames(cfg).team)}?</h3><p>${cfg.billing ? `<a href="/upgrade">Start a team</a>: name it, pay by card, and you're its admin. Add your people straight after.` : `<a href="${esc(cfg.contact || '/feedback')}">Reach out</a>. We switch it on for your organization and make you its admin; you add your people.`} ${cfg.teamPrice ? `It's ${esc(cfg.teamPrice)}, for` : 'It covers'} up to ${t.members} members. Need more members? Ask.</p></div>
   <div><h3>Do team apps use up my free apps?</h3><p>No. A team's ${t.apps} apps are its own; your own free apps stay yours. Move an app between them any time.</p></div>
   <div><h3>Need more than that?</h3><p><a href="${esc(cfg.contact || '/feedback')}">Talk to us</a>, or self-host: the open-source server has no limits you didn't set.</p></div>
   <div><h3>Can I leave?</h3><p>Any time. Shed is open source: run the same server yourself and deploy the same folders to it.</p></div>

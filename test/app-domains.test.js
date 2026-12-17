@@ -63,7 +63,7 @@ test('signing in hands the session to the app on its own domain, and the page is
   const cookie = back.headers['set-cookie'][0].split(';')[0];
   const page = await S.req('GET', `standup.${APPS}`, '/', { headers: { cookie } });
   assert.equal(page.status, 200);
-  assert.equal(page.text, 'hello');
+  assert.equal(page.text, '<script src="/_shed/watch.js"></script>hello');
 });
 
 test("an app's old address on the platform's domain redirects to the same page on the apps domain", async () => {

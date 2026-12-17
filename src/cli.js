@@ -118,10 +118,18 @@ export async function main(argv) {
         freeName: args['free-name'] || process.env.SHED_FREE_NAME || undefined,
         teamName: args['team-name'] || process.env.SHED_TEAM_NAME || undefined,
         teamPrice: args['team-price'] || process.env.SHED_TEAM_PRICE || undefined,
+        stripe: { secretKey: process.env.STRIPE_SECRET_KEY, priceId: process.env.STRIPE_PRICE_TEAM, webhookSecret: process.env.STRIPE_WEBHOOK_SECRET },
         appsUrl: args['apps-url'] || process.env.SHED_APPS_URL || undefined,
         legacyHosts: String(args['legacy-hosts'] || process.env.SHED_LEGACY_HOSTS || '').split(',').filter((h) => h.trim()),
         allowedEmails: allowList(args.allow || process.env.SHED_ALLOWED_EMAILS),
         maxDeployBytes: Number(args['max-deploy-mb'] || process.env.SHED_MAX_DEPLOY_MB || 50) * 1024 * 1024,
+        uploads: !['0', 'off', 'false', 'no'].includes(String(args.uploads ?? process.env.SHED_UPLOADS ?? 'on').toLowerCase()),
+        env: process.env,
+        // Live connections (open tabs). Size them to the machine: each holds a socket and a little memory.
+        maxStreams: Number(process.env.SHED_MAX_STREAMS) || undefined,
+        maxStreamsPerApp: Number(process.env.SHED_MAX_STREAMS_PER_APP) || undefined,
+        maxFileBytes: Number(args['max-upload-mb'] || process.env.SHED_MAX_UPLOAD_MB || 25) * 1024 * 1024,
+        maxFilesBytesPerApp: Number(args['max-uploads-mb'] || process.env.SHED_MAX_UPLOADS_MB || 1024) * 1024 * 1024,
         clientIpHeader: args['client-ip-header'] || process.env.SHED_CLIENT_IP_HEADER,
         freePlan: parseFreePlan(args['free-plan'] ?? process.env.SHED_FREE_PLAN),
         teamPlan: parseTeamPlan(args['team-plan'] ?? process.env.SHED_TEAM_PLAN ?? 'on'),
@@ -142,11 +150,22 @@ export async function main(argv) {
       };
       process.on('uncaughtException', crash('uncaughtException'));
       process.on('unhandledRejection', crash('unhandledRejection'));
+      // A deploy or a scale event stops the machine: finish what's in flight, close every app's database
+      // cleanly (its WAL folded in), then exit. Ten seconds at most.
+      let stopping = false;
+      const stop = (sig) => {
+        if (stopping) return; stopping = true;
+        console.log(`${sig}: stopping`);
+        Promise.race([shed.close(), new Promise((r) => setTimeout(r, 10e3))]).finally(() => process.exit(0));
+      };
+      process.on('SIGTERM', () => stop('SIGTERM'));
+      process.on('SIGINT', () => stop('SIGINT'));
       console.log(`Shed is running at ${shed.platformUrl()}  (apps at ${shed.appUrl('<app>')})${shed.cfg.dev ? '  [dev mode]' : ''}`);
       if (metricsPort) console.log(`Metrics (Prometheus) on port ${metricsPort} at /metrics`);
       console.log(`Alerts: ${[...shed.cfg.alertEmails, shed.cfg.alertWebhook ? 'webhook' : null].filter(Boolean).join(', ') || 'off (set SHED_ALERT_EMAILS or SHED_ALERT_WEBHOOK)'}`);
       if (shed.cfg.freePlan) console.log(`${shed.cfg.planNames.free} is on: anyone can sign up and publish ${shed.cfg.freePlan.apps} apps. The allow list gets the server's full limits. Teams (created by admins) get ${shed.cfg.teamPlan.apps} apps each.`);
       console.log(`Google sign-in: ${shed.cfg.google ? 'on' : 'off (set SHED_GOOGLE_CLIENT_ID and SHED_GOOGLE_CLIENT_SECRET)'}`);
+      console.log(`Uploads: ${!shed.cfg.uploads ? 'off' : shed.blobs.kind === 's3' ? 'on, in object storage' : 'on, in the data folder (set an S3 bucket to keep them off this disk; see docs/self-host.md)'}`);
       return;
     }
     case 'login': {

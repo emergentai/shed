@@ -15,13 +15,15 @@ Shed assumes an app's author is not a security engineer. The server enforces the
 
 ## Apps are kept apart
 
-Shed is one Node process and one SQLite file. The platform (`shedcloud.dev`) handles sign-in, the dashboard and the API. Each app gets its own subdomain (`standup.shedcloud.app`).
+Shed is one Node process. Accounts and sharing live in one SQLite file, and **each app's data lives in a database file of its own** (`apps/<app>/data.db`). No query in one app's database can reach another app's records, because they aren't there. The platform (`shedcloud.dev`) handles sign-in, the dashboard and the API. Each app gets its own subdomain (`standup.shedcloud.app`).
 
 - **One origin per app.** The browser keeps each app's cookies, storage and pages apart from every other app and from the platform.
 - **Sessions are handed over, never shared.** The platform's session cookie never reaches an app. To sign you in to an app, the platform issues a code that works once, for that one app, within 60 seconds.
 - **No planted sessions.** Every cookie uses the `__Host-` prefix, so no app can set one for another app or for the platform.
 - **No cross-site calls.** The data API needs an `X-Shed` header and never answers CORS preflights, so no other site, and no other app, can call it.
 - **No framing or drive-by sign-outs.** Other sites can't frame an app or sign people out of it.
+- **Connected apps only by consent.** A page can use another app's data only if the two apps have the same creator or team, or the other app's owner named it. The person also needs access to the other app, and gets the lesser of their two roles.
+- **Uploads can't run code.** Files open only as images, audio, video, PDF or plain text; anything else downloads. On a server with object storage, a file opens through a signed link that lasts five minutes, from the storage's own address.
 - **Reserved names.** No app can take an address like `login`, `docs` or `security` to pose as Shed.
 
 Self-hosting where strangers can publish? Put apps on a domain of their own (`SHED_APPS_URL`). See [Self-host](self-host.md).
@@ -60,6 +62,10 @@ Viewers read, editors write, and owners deploy and share. A viewer's write fails
 Depending on its settings, Shed calls an email provider ([Resend](https://resend.com)) for sign-in and invite emails, and Google if "Continue with Google" is on. Nothing goes to analytics or tracking services.
 
 The usage log keeps actions (sign-ins, deploys, shares) with the account and app name, never app content or IP addresses, for about 13 months. See [Operations](operations.md#whats-recorded).
+
+## Problem reports from visitors' browsers
+
+Every HTML page an app serves starts with a small script, `/_shed/watch.js`, so the app's owner (and their AI) can see what went wrong for the people using it. It sends Shed the message of a script error with its file, line and stack; the address of a file that failed to load; unhandled promise errors and console errors; and a note when a page is still blank four seconds after it loads. With each, it sends the page's path (never its query string) and the browser's name. It never sends what's on the page or what people type. Only people who can open the app can report into it, only its owners can read the reports, and each app keeps at most 200.
 
 ## What Shed doesn't do
 

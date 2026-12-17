@@ -245,9 +245,12 @@ test('a React component (a Claude artifact) publishes as a page, and comes back 
   const code = await tool(t, 'get_app_code', { app: 'kudos-counter' });
   assert.match(code.text, /published from a React component/);
   assert.ok(code.text.includes(jsx));
+  // shadcn/ui works as it is; a file from someone's own project doesn't.
   const shadcn = await tool(t, 'publish_app', { title: 'Card', react: "import { Card } from '@/components/ui/card';\nexport default () => <Card/>;" });
-  assert.ok(shadcn.isError);
-  assert.match(shadcn.text, /@\/components\/ui\/card/);
+  assert.ok(!shadcn.isError, shadcn.text);
+  const own = await tool(t, 'publish_app', { title: 'Mine', react: "import { Thing } from '@/components/thing';\nexport default () => <Thing/>;" });
+  assert.ok(own.isError);
+  assert.match(own.text, /@\/components\/thing/);
 });
 
 test('a connector can only reach apps its person can, and owners-only actions stay with owners', async () => {
@@ -406,7 +409,7 @@ test('privacy: private entries are each person\'s own, anonymous ones only the o
   const owner = await tool(t, 'get_app_data', { app: 'pulse' });
   assert.match(owner.text, /"score":2/);
   assert.doesNotMatch(owner.text, /"by":"(kim|raj)@bramble\.test".*"score"/);
-  assert.equal(shed.store.db.prepare("SELECT COUNT(*) AS n FROM records WHERE app_slug = 'pulse' AND collection = 'answers' AND created_by IS NOT NULL").get().n, 0);
+  assert.equal(shed.store.appDb('pulse').prepare("SELECT COUNT(*) AS n FROM records WHERE collection = 'answers' AND created_by IS NOT NULL").get().n, 0);
   // And a colleague's own connector can't read past the rules either.
   const { access_token: kim } = await connect('kim@bramble.test');
   const kd = await tool(kim, 'get_app_data', { app: 'pulse' });

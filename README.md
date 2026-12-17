@@ -5,8 +5,8 @@
   </picture>
 </p>
 
-<p align="center"><b>Put the apps you make with AI online, behind a link you share like a Google Doc.</b><br>
-Sign-in, a shared live database and versions are built in. No backend to write.</p>
+<p align="center"><b>The open alternative to Claude artifacts and ChatGPT Sites.</b><br>
+Put what you make with any AI on a link you share like a Google Doc. Sign-in for anyone, a database for every app, file uploads, and apps that share data. No backend to write, and no lock-in.</p>
 
 <p align="center">
   <a href="https://github.com/emergentai/shed/actions/workflows/ci.yml"><img src="https://github.com/emergentai/shed/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -66,7 +66,9 @@ You get back `https://standup.shedcloud.app/`, private to you until you share it
 - **Its own address**, on its own origin: `standup.shedcloud.app`, or a subdomain of your own domain when you self-host.
 - **Sign-in** with an email link, Google or a passkey. No passwords, and no accounts for anyone to create.
 - **Sharing like a doc.** Add people as viewers, editors or owners, or open the app to everyone at your company or anyone with the link.
-- **A shared database** with no backend code: `shed.db('signups').add({...})`. Editors write, viewers read.
+- **A database of its own**, in its own file, with no backend code: `shed.db('signups').add({...})`. Filter, sort and total on the server (`query`, `count`, `group`), change counters safely when everyone clicks at once (`shed.inc(1)`), and add hundreds of records at once. Indexes appear as your queries need them. Editors write, viewers read.
+- **File uploads**: `shed.files.upload(file)` for photos, receipts and PDFs, on the server's disk or any S3-compatible bucket.
+- **Connected apps.** Two apps can use the same data, live: `shed.db('requests', { app: 'intake' })`. Each person gets the lesser of their roles in the two apps, and the source app's privacy rules hold.
 - **Privacy per collection.** Entries can be seen by everyone with access, kept *private* (each person sees only their own; owners see all) or made *anonymous* (only owners see them, and no names are kept). The server enforces it, whatever the page's code does.
 - **Live updates.** Every open tab re-renders when anyone changes something.
 - **Versions.** Every publish is kept, and any one can be put back. People's data is kept either way.

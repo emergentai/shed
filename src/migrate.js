@@ -14,11 +14,12 @@ export function chatgptPrompt(cfg) {
   return `Move one of my ChatGPT Sites to Shed (${s}), using the Shed app (@Shed). If Shed isn't connected, stop and tell me to connect it first at ${s}/connect.
 
 1. Ask me which site, unless this chat already built it. Get its complete source code: read it from Sites if you can; otherwise ask me to paste it (in the site's own chat, "export the source code" gives it).
-2. Make it one page that runs in the browser, keeping its look and wording. Replace only what needs a server: each database table becomes a shed.db collection (filter and sort in the page), and the signed-in visitor becomes shed.me(). Uploaded files, code that calls outside services with a secret key, and scheduled jobs can't come: list them for me.
+2. Make it one page that runs in the browser, keeping its look and wording. Replace only what needs a server: each database table becomes a shed.db collection (its filters, sorting and totals become query, count and group), ${cfg.uploads ? 'uploads become shed.files.upload' : 'uploaded files can\'t come yet (list them for me)'}, the signed-in visitor becomes shed.me(). Code that calls outside services with a secret key, and scheduled jobs, can't come: list them for me.
 3. Publish it with Shed's publish_app. For a form, decide who sees the entries (private or anonymous, if people shouldn't see each other's).
 4. Ask if I want the existing data. If so, have me paste or upload an export of each table, and add it with add_entries using the new page's collection and field names.
 5. Ask who had access, and share it the same way with share_app. On Shed, people I add only need an email address, no ChatGPT account, and can be given edit access.
-6. Give me the link and a short list of what changed, and suggest I check it before unpublishing the old site.`;
+6. If people submit things in it, offer to email me new entries (change_app_settings).
+7. Give me the link and a short list of what changed, and suggest I check it before unpublishing the old site.`;
 }
 
 /** What Claude is asked to do, to move a Claude artifact here. */
@@ -27,11 +28,12 @@ export function claudePrompt(cfg) {
   return `Move my Claude artifact to Shed (${s}), so anyone I choose can use it with just their email: no Claude account, and they can edit its data. Use the Shed connector; if it isn't connected, stop and tell me to add it at ${s}/connect.
 
 1. If this chat has the artifact, use it. Otherwise ask me for its link or its code, and get the complete code.
-2. Publish it with Shed's publish_app: a React artifact as react, an HTML one as html. window.storage, Tailwind, lucide-react and recharts work as they are. If it imports shadcn/ui ("@/components/ui/..."), first rewrite those parts as plain elements styled with Tailwind, keeping the look. If it saves data people shouldn't see each other's, set privacy.
+2. Publish it unchanged with Shed's publish_app: a React artifact as react, an HTML one as html. window.storage, shadcn/ui ("@/components/ui/..."), Tailwind and lucide-react all work on Shed. If it saves data people shouldn't see each other's, set privacy.
 3. If it calls window.claude.complete, tell me that part can't run on Shed, and ask whether to drop it.
 4. If it had shared data worth keeping, ask me to paste it (JSON or a list) and add it with add_entries. For window.storage data, add { key, value } records to the collection "storage".
 5. Ask who had access, and share it the same way with share_app: people by email (they get an invite), my company, or anyone with the link. Viewers can only look; give "edit" to anyone who adds things.
-6. Give me the link and a short list of what's different, and suggest I check it before unsharing the artifact.`;
+6. If people submit things in it, offer to email me new entries (change_app_settings).
+7. Give me the link and a short list of what's different, and suggest I check it before unsharing the artifact.`;
 }
 
 export const chatgptUrl = (cfg) => `https://chatgpt.com/?q=${encodeURIComponent(chatgptPrompt(cfg))}`;
@@ -39,10 +41,12 @@ export const claudeUrl = (cfg) => `https://claude.ai/new?q=${encodeURIComponent(
 
 // What each platform does, and what it becomes on Shed. Facts about ChatGPT Sites and Claude artifacts are
 // from their own help pages (December 2026); keep them short and checkable.
-const SITES_MAP = [
-  ['Database', 'Shared data, live: <code>shed.db</code>. Everyone with access sees changes as they happen.'],
+const SITES_MAP = (cfg) => [
+  ['Database', 'Each app gets its own database: <code>shed.db</code>, with filters, sorting, totals and live updates. Everyone with access sees changes as they happen.'],
+  ...(cfg.uploads ? [['File storage', 'Uploads with <code>shed.files</code>: photos, receipts, PDFs, saved with the entry.']] : []),
   ['Invited viewers need a ChatGPT account and can only view', 'People sign in with just their email. Give anyone <b>view</b> or <b>edit</b>.'],
   ['Public, invite-only or workspace', 'The same: anyone with the link, people by email, or your company’s domain.'],
+  ['Analytics (visitors and page views)', 'Visitors and page views, plus <b>which signed-in people opened it</b>.'],
   ['Version history', 'Every publish is a version. One click restores one; data stays.'],
 ];
 // Only where this server has a free plan: a self-hosted Shed has no plans to talk about.
@@ -52,11 +56,15 @@ const ARTIFACT_MAP = [
   ['Outsiders can view shared data but not change it', 'Give anyone edit access. Polls, forms and trackers just work.'],
   ['Up to 50 outside people per artifact', 'No limit on viewers or editors.'],
   ['<code>window.storage</code>', 'Works unchanged. Shared data is shared live; personal data stays in each browser.'],
+  ['shadcn/ui components', 'Work unchanged, along with Tailwind, lucide-react and recharts.'],
+  ['Who saw it?', 'Visitors, and which signed-in people opened it.'],
 ];
-const NEW = [
+const NEW = (cfg) => [
+  ['Email me new entries', 'Get an email when someone submits your form, gathered every few minutes.'],
+  ['Show it on your website', 'Embed the app on the sites you name.'],
+  ['Download everything', cfg.uploads ? 'All entries and uploads in one file, whenever you like.' : 'All entries in one file, whenever you like.'],
   ['Who sees what', 'Shared, private to each person, or anonymous: set per list.'],
-  ['See the entries', 'Every entry with who made it, on the app’s page. Download any list.'],
-  ['Change it from a chat', 'Ask for changes; the link stays the same and the data stays.'],
+  ['Apps that share data', 'A client form and your team’s dashboard can use the same data, live.'],
   ['Open source', 'Your client can run the same app on their own server.'],
 ];
 
@@ -116,11 +124,11 @@ export function migrate(cfg, user) {
 
 <div class="mg-cards">
 ${card({ id: 'chatgpt', label: 'From ChatGPT Sites', title: 'Move a ChatGPT Site', sub: 'For sites with a form, a tracker, a dashboard or a request page that people outside your workspace need to use.',
-    map: [...SITES_MAP, ...priceRow(cfg)], url: chatgptUrl(cfg), prompt: chatgptPrompt(cfg), open: 'Move it with ChatGPT',
-    tip: '<b>Best:</b> copy the prompt and paste it into the chat where you built the site, so ChatGPT has the code. Needs the Shed app in ChatGPT: <a href="/connect">connect it</a> first.' })}
+    map: [...SITES_MAP(cfg), ...priceRow(cfg)], url: chatgptUrl(cfg), prompt: chatgptPrompt(cfg), open: 'Move it with ChatGPT',
+    tip: '<b>Best:</b> copy the prompt and paste it into the chat where you built the site, so ChatGPT has the code. Needs the Shed app in ChatGPT: <a href="/connect#chatgpt">connect it</a> first.' })}
 ${card({ id: 'claude', label: 'From Claude artifacts', title: 'Move a Claude artifact', sub: 'For artifacts your team or your clients need to use, add to and change, without a Claude account.',
     map: ARTIFACT_MAP, url: claudeUrl(cfg), prompt: claudePrompt(cfg), open: 'Move it with Claude',
-    tip: '<b>Best:</b> copy the prompt and paste it into the chat that made the artifact, so Claude has the code. Needs Shed connected to Claude: <a href="/connect">connect it</a> first.' })}
+    tip: '<b>Best:</b> copy the prompt and paste it into the chat that made the artifact, so Claude has the code. Needs Shed connected to Claude: <a href="/connect#claude">connect it</a> first.' })}
 </div>
 
 <ol class="mg-steps">
@@ -131,7 +139,7 @@ ${card({ id: 'claude', label: 'From Claude artifacts', title: 'Move a Claude art
 
 <div class="mg-new">
   <span class="sh-label">Also on Shed, for every app</span>
-  <ul>${NEW.map(([a, b]) => `<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ul>
+  <ul>${NEW(cfg).map(([a, b]) => `<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ul>
 </div>
 </div>
 <script>

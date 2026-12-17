@@ -99,11 +99,11 @@ test('owner reaches the app through the one-time handoff', async () => {
   const c = await appCookie('standup', aliceWeb);
   const page = await req('GET', `standup.${base}`, '/', { headers: { cookie: c } });
   assert.equal(page.status, 200);
-  assert.equal(page.text, '<h1>v1</h1>');
+  assert.equal(page.text, '<script src="/_shed/watch.js"></script><h1>v1</h1>');
   const css = await req('GET', `standup.${base}`, '/css/app.css', { headers: { cookie: c } });
   assert.equal(css.headers['content-type'], 'text/css; charset=utf-8');
   const spa = await req('GET', `standup.${base}`, '/some/route', { headers: { cookie: c } });
-  assert.equal(spa.text, '<h1>v1</h1>');
+  assert.equal(spa.text, '<script src="/_shed/watch.js"></script><h1>v1</h1>');
   const me = (await req('GET', `standup.${base}`, '/_shed/me', { headers: { cookie: c } })).json();
   assert.deepEqual(me.user, { email: 'alice@acme.com' });
   assert.equal(me.role, 'owner');
@@ -212,10 +212,10 @@ test('deploy rejects path traversal; serving stays inside the app', async () => 
 test('versions and rollback', async () => {
   await req('POST', base, '/api/apps/standup/deploy', { headers: auth(aliceToken), body: { files: files({ 'index.html': '<h1>v2</h1>' }) } });
   await req('POST', base, '/api/apps/standup/share', { headers: auth(aliceToken), body: { public_role: 'viewer' } });
-  assert.equal((await req('GET', `standup.${base}`, '/')).text, '<h1>v2</h1>');
+  assert.equal((await req('GET', `standup.${base}`, '/')).text, '<script src="/_shed/watch.js"></script><h1>v2</h1>');
   const rb = await req('POST', base, '/api/apps/standup/rollback', { headers: auth(aliceToken), body: { version: 1 } });
   assert.equal(rb.json().version, 1);
-  assert.equal((await req('GET', `standup.${base}`, '/')).text, '<h1>v1</h1>');
+  assert.equal((await req('GET', `standup.${base}`, '/')).text, '<script src="/_shed/watch.js"></script><h1>v1</h1>');
   const named = await req('POST', base, '/api/apps/standup/rollback', { headers: auth(aliceToken), body: { version: 'v2' } });
   assert.equal(named.json().version, 2, '"v2" is accepted as well as 2');
   const missing = await req('POST', base, '/api/apps/standup/rollback', { headers: auth(aliceToken), body: { version: 'v9' } });
