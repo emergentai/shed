@@ -43,7 +43,7 @@ before(async () => {
   port = await freePort();
   base = `localhost:${port}`;
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-sec-'));
-  shed = createShed({ port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {}, maxStreamsPerIp: 2, maxDataBytesPerApp: 4000, keepVersions: 2,
+  shed = createShed({ port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {}, maxStreamsPerIp: 2, maxStreamsPerUser: 4, maxStreamsPerOffice: 5, maxDataBytesPerApp: 4000, keepVersions: 2,
     allowedEmails: (e) => e.endsWith('@acme.com'), clientIpHeader: 'x-test-ip' });
   await shed.listen(port, '127.0.0.1');
 
@@ -98,6 +98,16 @@ test('each visitor gets a few live streams, not the whole server', async () => {
   const d = await stream(`board.${base}`, ip);
   assert.equal(d.status, 200, 'a closed stream frees its slot');
   b.close(); d.close();
+});
+
+test('signed in, the live stream limit is the person\'s, so an office sharing one address isn\'t cut off', async () => {
+  const office = { 'x-test-ip': '10.0.0.8' }, me = { ...office, cookie: ownerApp };
+  const visitor = await stream(`board.${base}`, office);
+  const mine = []; for (let i = 0; i < 5; i++) mine.push(await stream(`board.${base}`, me));
+  assert.deepEqual(mine.map((s) => s.status), [200, 200, 200, 200, 429], 'past the address\'s limit, up to the person\'s own');
+  const another = await stream(`board.${base}`, office);
+  assert.equal(another.status, 200, 'and visitors keep their own share');
+  for (const s of [visitor, another, ...mine]) s.close();
 });
 
 test('a negative limit does not turn into "no limit"', async () => {

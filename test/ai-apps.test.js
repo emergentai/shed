@@ -171,8 +171,8 @@ test('every tool has a title and read/write hints, and read-only tools say so', 
   // Anything that changes what other people see in a shared app reaches beyond the user's own account,
   // so it's open-world (OpenAI's scan flags it otherwise). Reads and private copies aren't.
   for (const n of ['publish_app', 'update_app', 'share_app', 'add_entries', 'update_entry', 'remove_entries', 'restore_version', 'delete_app']) assert.equal(TOOLS.find((t) => t.name === n).annotations.openWorldHint, true, n);
-  for (const n of ['copy_app', 'list_apps', 'get_app', 'get_app_code', 'get_app_data', 'my_account']) assert.equal(TOOLS.find((t) => t.name === n).annotations.openWorldHint, false, n);
-  for (const n of ['list_apps', 'get_app', 'get_app_code', 'get_app_data', 'my_account']) assert.ok(TOOLS.find((t) => t.name === n).annotations.readOnlyHint, n);
+  for (const n of ['copy_app', 'list_apps', 'find_data', 'get_app', 'get_app_code', 'get_app_data', 'my_account']) assert.equal(TOOLS.find((t) => t.name === n).annotations.openWorldHint, false, n);
+  for (const n of ['list_apps', 'find_data', 'get_app', 'get_app_code', 'get_app_data', 'my_account']) assert.ok(TOOLS.find((t) => t.name === n).annotations.readOnlyHint, n);
 });
 
 test('from a chat: publish a page, share it, read its data, change it, undo, delete', async () => {
@@ -509,4 +509,69 @@ test('out of room in a chat: the AI hears which apps are there and what to offer
   assert.ok(r.isError);
   assert.match(r.text, /plan includes 3 apps, and they have 3: .*one/);
   assert.doesNotMatch(r.text, /npx|https?:|upgrade|pricing|--/i);
+});
+
+test('what the user already has: a chat sees the data other apps hold, and only what a new app could really use', async () => {
+  const store = shed.store;
+  store.createTeam('yard', 'Yard', store.ensureUser('ida@yard.io'), 'ida@yard.io');
+  store.setTeamMember('yard', 'bo@yard.io', 'member');
+  const { access_token: ida } = await connect('ida@yard.io');
+  const { access_token: bo } = await connect('bo@yard.io');
+  const { access_token: out } = await connect('zed@else.io');
+  const page = '<script src="/_shed/sdk.js"></script><p>x</p>';
+
+  assert.match((await tool(ida, 'find_data', {})).text, /no data yet/i);
+
+  await tool(ida, 'publish_app', { title: 'Yard jobs', html: page, team: 'yard', privacy: { complaints: 'anonymous', timesheets: 'private' } });
+  await tool(ida, 'add_entries', { app: 'yard-jobs', collection: 'clients', records: [{ name: 'Acme', email: 'secret@acme.com' }, { name: 'Birch' }] });
+  await tool(ida, 'add_entries', { app: 'yard-jobs', collection: 'timesheets', records: [{ hours: 4 }] });
+  store.putRecord('yard-jobs', 'complaints', 'c1', { text: 'x' }, null);
+  const mine = await tool(ida, 'publish_app', { title: 'Ida private list', html: page });
+  const own = mine.text.match(/\/\/([a-z0-9-]+)\./)[1];
+  await tool(ida, 'add_entries', { app: own, collection: 'wishes', records: [{ item: 'boat' }] });
+
+  // Names, counts and fields, with the line of code that uses them. Never what people entered.
+  const f = await tool(ida, 'find_data', { team: 'yard' });
+  assert.ok(!f.isError, f.text);
+  assert.match(f.text, /"clients": 2 entries/);
+  assert.match(f.text, /name \(text, 2\/2\)/);
+  assert.match(f.text, /shed\.db\('clients', \{ app: 'yard-jobs' \}\)/);
+  assert.doesNotMatch(f.text, /Acme|Birch|secret@/);
+  // Her own app is usable from a team app she makes, but the team can't open it, and the chat is told.
+  assert.match(f.text, new RegExp(`${own}[^\\n]*not in Yard`));
+
+  // A teammate sees the team's data, not her personal app, and not how many private entries others have.
+  const b = await tool(bo, 'find_data', { team: 'yard' });
+  assert.match(b.text, /"clients": 2 entries/);
+  assert.doesNotMatch(b.text, /wishes|boat/);
+  assert.match(b.text, /"timesheets": private/);
+  assert.doesNotMatch(b.text, /hours/);
+  // For an app of his own, the team's apps aren't connected (he made none of them), so they aren't offered.
+  assert.doesNotMatch((await tool(bo, 'find_data', {})).text, /clients/);
+  assert.match((await tool(out, 'find_data', { team: 'yard' })).text, /isn't on any team/);
+  assert.doesNotMatch((await tool(out, 'find_data', {})).text, /clients/);
+});
+
+test('a new app that starts a second customer list is told about the first', async () => {
+  const store = shed.store;
+  store.createTeam('mill', 'Mill', store.ensureUser('una@mill.io'), 'una@mill.io');
+  const { access_token: t } = await connect('una@mill.io');
+  const app = (code) => `<script src="/_shed/sdk.js"></script><script>${code}</script>`;
+  const first = await tool(t, 'publish_app', { title: 'Mill jobs', team: 'mill', html: app('shed.db("clients").list()') });
+  assert.doesNotMatch(first.text, /already/i);
+  await tool(t, 'add_entries', { app: 'mill-jobs', collection: 'clients', records: [{ name: 'Acme' }, { name: 'Birch' }] });
+  await tool(t, 'add_entries', { app: 'mill-jobs', collection: 'notes', records: [{ text: 'hi' }] });
+
+  const second = await tool(t, 'publish_app', { title: 'Mill CRM', team: 'mill', html: app("const c = shed.db('customers'); shed.db('notes')") });
+  assert.ok(!second.isError, second.text);
+  assert.match(second.text, /"customers" starts empty/);
+  assert.match(second.text, /shed\.db\('clients', \{ app: 'mill-jobs' \}\)/);
+  assert.match(second.text, /ask the user/i);
+  assert.doesNotMatch(second.text, /"notes"/); // only lists a business shares; everyone has notes
+
+  // Already connected: nothing to say. Someone else's clients never come up.
+  const third = await tool(t, 'publish_app', { title: 'Mill quotes', team: 'mill', html: app("shed.db('clients', { app: 'mill-jobs' }).list()") });
+  assert.doesNotMatch(third.text, /starts empty/);
+  const { access_token: o } = await connect('rex@other.io');
+  assert.doesNotMatch((await tool(o, 'publish_app', { title: 'Rex CRM', html: app("shed.db('customers')") })).text, /starts empty|mill/);
 });

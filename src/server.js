@@ -167,6 +167,10 @@ export function createShed(opts = {}) {
     // Behind a proxy (e.g. Fly's "fly-client-ip"), the header that carries the visitor's IP. Unset: the socket address.
     clientIpHeader: (opts.clientIpHeader || '').toLowerCase() || null,
     maxStreamsPerIp: opts.maxStreamsPerIp || 8,
+    // Signed in, the limit is the person's: an office shares one address, and a page that uses other apps' data
+    // opens a connection for each. The address still has a ceiling, so one place can't take the server.
+    maxStreamsPerUser: opts.maxStreamsPerUser || 24,
+    maxStreamsPerOffice: opts.maxStreamsPerOffice || 120,
     maxStreams: opts.maxStreams || 150,
     // One app can't take every live connection on the server.
     maxStreamsPerApp: opts.maxStreamsPerApp || 60,
@@ -246,7 +250,7 @@ export function createShed(opts = {}) {
   tel.checkDisk();
   const subscribers = new Map(); // slug -> Map<res, anonymous?>
   const hits = new Map(); // rate-limit key -> [timestamps]
-  const streamsByIp = new Map(); // ip -> open live-update streams
+  const streamsBy = new Map(); // who (an address, or a signed-in person) -> open live-update streams
   let streamCount = 0;
   // Anonymous visitors to public apps never see members' emails: each becomes a stable pseudonym.
   const pseudoKey = randomBytes(32);
@@ -393,6 +397,18 @@ export function createShed(opts = {}) {
           : rule === 'private' ? store.listRecordsBy(app.slug, c.name, user.email, 5000) : [];
         return { ...c, rule, hidden: !owner && (rule === 'private' || rule === 'anonymous'), count: owner || !rule || rule === 'author' ? c.count : records.length, records: records.slice(-max) };
       });
+    },
+    // The data a new app of theirs could use (dataSource's rule: same creator or same team): names, counts and a few
+    // entries to tell the fields from, never more than this person could read in the app itself.
+    connectable(user, team = null) {
+      return store.appsFor(user, cfg.orgDomain).filter((x) => x.owner_id === user.id || (team && x.team_slug === team.slug))
+        .filter((x) => rank(store.roleFor(x, user, cfg.orgDomain)) >= rank('viewer')).map((x) => {
+          const rules = x.rules ? JSON.parse(x.rules) : {}, role = store.roleFor(x, user, cfg.orgDomain);
+          return { slug: x.slug, name: x.name, team: x.team_slug || null, role, collections: store.collections(x.slug).filter((c) => c.name !== 'kit_seeds').map((c) => {
+            const rule = rules[c.name] || null, hidden = role !== 'owner' && (rule === 'private' || rule === 'anonymous');
+            return { name: c.name, rule, hidden, count: hidden ? null : c.count, sample: hidden ? [] : store.queryRecords(x.slug, c.name, { limit: 50 }).records };
+          }) };
+        }).filter((x) => x.collections.length);
     },
     // Agents and the CLI add entries for the person: fill an app from a list, or record what they're told.
     // The same checks as the app's own page, plus one: nobody adds answers to an anonymous collection
@@ -2159,9 +2175,11 @@ export function createShed(opts = {}) {
 
   // Each open stream holds a connection, so a visitor gets a few and the server a fixed number.
   function events(req, res, slug, viewer) {
-    const ip = clientIp(req);
-    if (streamCount >= cfg.maxStreams || (streamsByIp.get(ip) || 0) >= cfg.maxStreamsPerIp || (subscribers.get(slug)?.size || 0) >= cfg.maxStreamsPerApp) throw new HttpError(429, 'Too many live connections. Close some tabs and reload.');
-    streamCount++; streamsByIp.set(ip, (streamsByIp.get(ip) || 0) + 1);
+    const ip = clientIp(req), open = (k) => streamsBy.get(k) || 0;
+    // Visitors and signed-in people are counted apart, so neither uses up the other's share of an address.
+    const limits = viewer.email ? [['u:' + viewer.email, cfg.maxStreamsPerUser], ['o:' + ip, cfg.maxStreamsPerOffice]] : [['ip:' + ip, cfg.maxStreamsPerIp]];
+    if (streamCount >= cfg.maxStreams || limits.some(([k, max]) => open(k) >= max) || (subscribers.get(slug)?.size || 0) >= cfg.maxStreamsPerApp) throw new HttpError(429, 'Too many live connections. Close some tabs and reload.');
+    streamCount++; for (const [k] of limits) streamsBy.set(k, open(k) + 1);
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     res.write(': connected\n\n');
     if (!subscribers.has(slug)) subscribers.set(slug, new Map());
@@ -2170,8 +2188,8 @@ export function createShed(opts = {}) {
     const ping = setInterval(() => res.write(': ping\n\n'), 25000);
     req.on('close', () => {
       clearInterval(ping); subs.delete(res);
-      streamCount--; const n = (streamsByIp.get(ip) || 1) - 1;
-      if (n > 0) streamsByIp.set(ip, n); else streamsByIp.delete(ip);
+      streamCount--;
+      for (const [k] of limits) { const n = open(k) - 1; if (n > 0) streamsBy.set(k, n); else streamsBy.delete(k); }
     });
   }
 
