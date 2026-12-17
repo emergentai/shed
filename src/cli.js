@@ -124,6 +124,9 @@ export async function main(argv) {
         maxDeployBytes: Number(args['max-deploy-mb'] || process.env.SHED_MAX_DEPLOY_MB || 50) * 1024 * 1024,
         uploads: !['0', 'off', 'false', 'no'].includes(String(args.uploads ?? process.env.SHED_UPLOADS ?? 'on').toLowerCase()),
         env: process.env,
+        // Live connections (open tabs). Size them to the machine: each holds a socket and a little memory.
+        maxStreams: Number(process.env.SHED_MAX_STREAMS) || undefined,
+        maxStreamsPerApp: Number(process.env.SHED_MAX_STREAMS_PER_APP) || undefined,
         maxFileBytes: Number(args['max-upload-mb'] || process.env.SHED_MAX_UPLOAD_MB || 25) * 1024 * 1024,
         maxFilesBytesPerApp: Number(args['max-uploads-mb'] || process.env.SHED_MAX_UPLOADS_MB || 1024) * 1024 * 1024,
         clientIpHeader: args['client-ip-header'] || process.env.SHED_CLIENT_IP_HEADER,
