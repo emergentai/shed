@@ -14,6 +14,7 @@ export const instructions = (origin, { uploads = false } = {}) => `Shed puts the
 
 How to help:
 1. When the user wants something they made here online ("put this on Shed", "make this a link", "share this with my team"), call publish_app with the complete code: html for a full HTML page, or react for a single React component with a default export (what a Claude artifact or ChatGPT canvas holds). Give it a short human title.
+1b. Apps can share data, so a business doesn't type its customers in twice. Before making an app that keeps customers, jobs, people, stock or anything else another app may already have, call find_data (with team, if it's for a team). If something fits, ask the user, e.g. "You already have 140 clients in Yard jobs. Use those?" If yes, read it in the new page with the line find_data gives, and don't make a second list.
 2. Give the user the link from the result. A new app is private to them until shared, so ask who should have it: specific people (by email; they get an invite), anyone with the link, or everyone at their company. Then call share_app. Prefer "can view" unless people need to add or change things (polls, sign-up sheets, trackers need "can edit").
 3. Before publishing anything people type into, decide who may see the entries, and say it to the user in plain words:
    - Everyone with access sees everything, with who wrote it (the default): fine for a team tracker, a shared list, a public poll's totals.
@@ -33,7 +34,7 @@ How to help:
 Making apps that work on Shed:
 - A page can save shared data that everyone with access sees, live. Load <script src="/_shed/sdk.js"></script>, then: const c = shed.db('responses'); await c.add({...}); const all = await c.list(); c.subscribe((records) => render(records)); c.update(id, patch); c.remove(id). Records get id and _meta {created_by, created_at}. await shed.me() gives { user: { email } | null, role: 'viewer'|'editor'|'owner' }.
 - Each app has its own database, and it can do the work on the server: const { records, next } = await c.query({ where: { status: 'open', votes: { gte: 3 }, tags: { contains: 'urgent' } }, orderBy: ['-votes', 'title'], limit: 50, offset }) (operators: eq ne gt gte lt lte in nin contains startsWith exists, and $or: [...]); await c.count({ done: false }); await c.group('choice') gives [{ value, count }] for poll totals, c.group('team', { sum: 'hours' }) adds sums. Counters and lists change safely when many people act at once: c.update(id, { votes: shed.inc(1), voters: shed.push(email) }). Many records at once, all or none: c.addMany([...]). c.subscribe(fn, query) keeps a filtered list live. Use these instead of loading everything and filtering in the page once a collection can grow past a few hundred entries.
-- Connected apps: two or more apps can use the same data, live. In app B's page, shed.db('tasks', { app: 'a-app-name' }) is app A's "tasks" collection. It works when both apps are the user's own (or in the same team); for someone else's app, its owner allows it with change_app_settings connect_apps. People still need access to app A, and app A's privacy rules hold. Use it for "a form for clients and a dashboard for us", or "the same list in two apps".
+- Connected apps: two or more apps can use the same data, live. In app B's page, shed.db('tasks', { app: 'a-app-name' }) is app A's "tasks" collection. It works when both apps are the user's own (or in the same team); for someone else's app, its owner allows it with change_app_settings connect_apps. People still need access to app A, and app A's privacy rules hold. Use it for "a form for clients and a dashboard for us", or "the same list in two apps". Access is to the whole app, so never connect a page for outsiders to an app they shouldn't see all of: give each client a page that keeps its own data, and have the team's app read from that.
 - A page that saves with localStorage keeps data in each person's own browser, so nobody else sees it. When publishing such a page (e.g. one pasted from another chat), set share_saved_data: true and Shed shares what it saves with everyone who has access; or rewrite it to use shed.db.
 - To take out one entry (a duplicate, a mistake, something rude), use get_app_data to find it, then remove_entries.
 - Claude artifacts that use window.storage work unchanged: shared: true data is shared by everyone with access; personal data stays in each person's browser.
@@ -65,6 +66,21 @@ export function shape(records) {
 const APP = str('The app\'s name, as list_apps or an earlier result shows it, e.g. "team-lunch-poll".');
 const TEAM = str('Put the new app in one of the user\'s teams, by the team\'s name or address as my_account shows it, e.g. "acme". Everyone on the team can open and edit it, and it counts toward the team\'s apps. Leave out for an app of the user\'s own.');
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+// Lists a whole business shares, by the names AIs give them. A second one of these is usually a mistake;
+// a second "notes" or "items" isn't, so only these are worth a word when a new app starts its own.
+const SHARED_LISTS = [['customer', 'client', 'account', 'company', 'companie', 'contact'], ['project', 'job'], ['person', 'people', 'staff', 'employee', 'teammate'], ['product', 'stock', 'inventory'], ['supplier', 'vendor'], ['invoice'], ['booking', 'appointment'], ['lead', 'deal', 'opportunity', 'opportunitie']];
+const kindOf = (name) => { const n = String(name).toLowerCase().replace(/^.*[_-]/, ''); return SHARED_LISTS.findIndex((g) => g.includes(n) || g.includes(n.replace(/s$/, ''))); };
+/** New lists in this code that another app already has: [{ name, app, has, count }]. */
+export function repeatedLists(code, sources) {
+  const out = [];
+  for (const name of new Set([...String(code).matchAll(/\bshed\.db\(\s*(['"`])([\w-]+)\1\s*\)/g)].map((m) => m[2]))) {
+    const k = kindOf(name); if (k < 0) continue;
+    const have = sources.flatMap((x) => x.collections.filter((c) => c.count && kindOf(c.name) === k).map((c) => ({ name, app: x.slug, title: x.name, has: c.name, count: c.count }))).sort((a, b) => b.count - a.count)[0];
+    if (have) out.push(have);
+  }
+  return out;
+}
 
 export const TOOLS = [
   {
@@ -129,6 +145,8 @@ export const TOOLS = [
     annotations: { title: 'Make a copy of a Shed app', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
   { name: 'list_apps', title: 'List my apps', description: 'List the user\'s apps on Shed: the ones they made and the ones someone added them to by email, with links and who can open each. Apps opened to a whole company or to anyone with the link aren\'t listed unless the user was added; get_app works on those by name.',
     inputSchema: { type: 'object', properties: {} }, annotations: { title: 'List my apps', ...READ } },
+  { name: 'find_data', title: 'Find data the user already has', description: 'See what data the user\'s apps already hold (customers, jobs, stock...): each list\'s name, how many entries, its fields, and the line of code that uses it in another app. Call this before making a new app that keeps data, so it can use a list the user already has instead of starting a second one. Shows names and counts, not the entries: get_app_data reads those.',
+    inputSchema: { type: 'object', properties: { team: str('The team the new app will go in, by its name or address as my_account shows it. Leave out for an app of the user\'s own.') } }, annotations: { title: 'Find data the user already has', ...READ } },
   { name: 'get_app', title: 'Show an app', description: 'Show one app: its link, who can open it, its versions, and how much data it holds.',
     inputSchema: { type: 'object', properties: { app: APP }, required: ['app'] }, annotations: { title: 'Show an app', ...READ } },
   { name: 'get_app_code', title: 'Get an app\'s code', description: 'Get the code of an app the user owns, to change it and save it with update_app. Apps published from a React component return that component.',
@@ -246,9 +264,11 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
         const r = await orTeam(ops, user, team, () => ops.deploy(user, slug, { name: title, files, ...(team ? { team: team.slug } : {}), ...(rules !== undefined ? { rules } : {}) }));
         tel?.track('ai_publish', { user, app: slug, meta: { kind: a.react != null ? 'react' : 'html', update, team: !!team } });
         const said = r.rules && Object.keys(r.rules).length ? `\nEntries: ${Object.entries(r.rules).map(([c, v]) => `"${c}" ${v === 'private' ? 'is private: each person sees only their own; the user sees all' : v === 'anonymous' ? 'is anonymous: only the user sees answers, without names' : 'is shared; people change only their own'}`).join('; ')}.` : '';
+        const again = update ? [] : repeatedLists([a.html, a.react, ...(Array.isArray(a.files) ? a.files : []).map((f) => f?.content)].filter((x) => typeof x === 'string').join('\n'), ops.connectable(user, team).filter((x) => x.slug !== r.slug));
+        const reuse = again.map((x) => `\n"${x.name}" starts empty here, but the user already has ${x.count} ${x.count === 1 ? 'entry' : 'entries'} in "${x.has}" in ${x.title}. Ask the user whether this app should use those. If yes, use update_app with shed.db('${x.has}', { app: '${x.app}' }) in place of shed.db('${x.name}'), and that list's field names (find_data shows them).`).join('');
         if (update) return `Updated "${r.name}": ${r.url}\nThis is version ${r.version}. Same link as before; the data people entered is unchanged. If the user wants the previous version back, use restore_version with version ${r.version - 1}. Once someone has opened it, app_problems shows any errors their browsers hit in this version.${said}`;
-        if (team) return `Published "${r.name}" in the team ${team.name}: ${r.url}\nEveryone on ${team.name} ${teamOpen(r)} (they sign in with their work email); nobody else can yet. Give the user the link to send to the team. To also add people outside the team, or change what the team can do, use share_app.${said}${said ? '' : ' Everyone who can open it will see everything entered in it, with who entered it; for a survey or form, use update_app with privacy if that isn\'t what the user wants.'}`;
-        return `Published "${r.name}": ${r.url}\nRight now only the user can open it (they'll be asked to sign in with ${user.email}). Give them the link, then ask who should have it: specific people by email (they get an invite), everyone at their company, or anyone with the link. Use share_app. If people need to add or change things in it (a poll, form, sign-up sheet, tracker), they need "edit".${said}${said ? '' : ' Everyone who can open it will see everything entered in it, with who entered it; for a survey or form, use update_app with privacy if that isn\'t what the user wants.'}`;
+        if (team) return `Published "${r.name}" in the team ${team.name}: ${r.url}\nEveryone on ${team.name} ${teamOpen(r)} (they sign in with their work email); nobody else can yet. Give the user the link to send to the team. To also add people outside the team, or change what the team can do, use share_app.${said}${said ? '' : ' Everyone who can open it will see everything entered in it, with who entered it; for a survey or form, use update_app with privacy if that isn\'t what the user wants.'}${reuse}`;
+        return `Published "${r.name}": ${r.url}\nRight now only the user can open it (they'll be asked to sign in with ${user.email}). Give them the link, then ask who should have it: specific people by email (they get an invite), everyone at their company, or anyone with the link. Use share_app. If people need to add or change things in it (a poll, form, sign-up sheet, tracker), they need "edit".${said}${said ? '' : ' Everyone who can open it will see everything entered in it, with who entered it; for a survey or form, use update_app with privacy if that isn\'t what the user wants.'}${reuse}`;
       }
       case 'copy_app': {
         const src = await ops.copySource(user, a.link);
@@ -308,6 +328,20 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
         const apps = ops.apps(user);
         if (!apps.length) return 'The user has no apps on Shed yet. Make something here, then publish it with publish_app.';
         return apps.map((x) => `${x.name} (${x.slug}) ${x.url}\n  ${x.role === 'owner' ? accessSentence({ ...x, members: Array(x.members).fill(0) }) : `Shared with the user by ${x.owner}; they ${CAN[x.role] || x.role}.`} Version ${x.version}.`).join('\n');
+      }
+      case 'find_data': {
+        const teams = ops.teams(user), team = pickTeam(teams, a.team);
+        const list = ops.connectable(user, team);
+        const more = !team && teams.length ? `\nFor an app in a team, ask again with team: ${teams.map((t) => `"${t.slug}"`).join(', ')}.` : '';
+        if (!list.length) return `${team ? `${team.name}'s apps and the user's own` : 'The user\'s own apps'} have no data yet, so a new app can start its own.${more}`;
+        const line = (x, c) => {
+          const use = `    use it: shed.db('${c.name}', { app: '${x.slug}' })`;
+          if (c.hidden) return `  "${c.name}": ${c.rule}; each person sees ${c.rule === 'private' ? 'only their own entries' : 'none of the entries'}, except the app's owner`;
+          return `  "${c.name}": ${c.count} ${c.count === 1 ? 'entry' : 'entries'}${c.rule === 'private' ? ' (private: each person sees only their own)' : c.rule === 'anonymous' ? ' (anonymous: only the app\'s owner can read them)' : c.rule === 'author' ? ' (people change only their own)' : ''}\n    fields: ${shape(c.sample)}\n${use}`;
+        };
+        let out = `Data a new app ${team ? `in ${team.name}` : 'of the user\'s own'} can use, live, with no copying:\n\n` + list.map((x) => `${x.name} (${x.slug})${team && x.team !== team.slug ? `: the user's, not in ${team.name}. Teammates can't use its data until it's shared with them` : ''}${x.role === 'viewer' ? ': the user can read this, not change it' : ''}\n${x.collections.map((c) => line(x, c)).join('\n')}`).join('\n\n');
+        if (out.length > MAX_CODE_CHARS) out = out.slice(0, MAX_CODE_CHARS) + '\n\n[Cut off here: there are more.]';
+        return `${out}\n\nIf one fits, ask the user before using it. People who open the new app also need access to the app the data is in, and they can see everything that app lets them see.${more}`;
       }
       case 'get_app': {
         const app = ops.app(user, a.app);
