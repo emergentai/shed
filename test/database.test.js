@@ -229,3 +229,56 @@ test('a big collection gets indexes on the fields its queries use', () => {
   const plan = shed.store.appDb('dash').prepare(`EXPLAIN QUERY PLAN SELECT * FROM records WHERE collection = 'big' AND json_extract(data, '$.status') = 'open'`).all().map((x) => x.detail).join(' ');
   assert.match(plan, /USING INDEX ix_/);
 });
+
+let rpcId = 0;
+async function tool(email, name, args) {
+  const token = shed.store.createSession(shed.store.ensureUser(email).id, 'mcp');
+  const r = await req('POST', base, '/mcp', { headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' }, body: { jsonrpc: '2.0', id: ++rpcId, method: 'tools/call', params: { name, arguments: args } } });
+  assert.equal(r.status, 200, r.text);
+  return { text: r.json.result.content[0].text, isError: !!r.json.result.isError };
+}
+
+test('from a chat: exact answers from the database, with each collection\'s fields', async () => {
+  const totals = await tool('owner@acme.com', 'query_app_data', { app: 'board', collection: 'issues', group_by: 'status', sum: 'votes' });
+  assert.match(totals.text, /"value":"open","count":\d+,"sum":23/);
+  const top = await tool('owner@acme.com', 'query_app_data', { app: 'board', collection: 'issues', where: { status: 'open' }, order_by: ['-votes', 'title'], limit: 1 });
+  assert.match(top.text, /Fix sign-in/);
+  assert.match(top.text, /more match/);
+  const n = await tool('owner@acme.com', 'query_app_data', { app: 'board', collection: 'issues', where: { votes: { gte: 9 } }, count_only: true });
+  assert.match(n.text, /"count":2/);
+  // Privacy holds: an editor counts only their own private notes, and gets no anonymous answers.
+  assert.match((await tool('ed@acme.com', 'query_app_data', { app: 'board', collection: 'notes', count_only: true })).text, /"count":1/);
+  assert.ok((await tool('ed@acme.com', 'query_app_data', { app: 'board', collection: 'votes', group_by: 'choice' })).isError);
+  const data = await tool('owner@acme.com', 'get_app_data', { app: 'board', collection: 'issues' });
+  assert.match(data.text, /Fields: .*votes \(number, \d+\/\d+\).*tags \(list/);
+});
+
+test('data has an undo: every change is kept, and a chat can put things back', async () => {
+  // A chat adds three entries by mistake and removes a real one.
+  await tool('owner@acme.com', 'add_entries', { app: 'board', collection: 'guests', records: [{ name: 'Real' }] });
+  const real = shed.store.queryRecords('board', 'guests', { where: { name: 'Real' } }).records[0];
+  await tool('owner@acme.com', 'add_entries', { app: 'board', collection: 'guests', records: [{ name: 'Oops 1' }, { name: 'Oops 2' }] });
+  await tool('owner@acme.com', 'update_entry', { app: 'board', collection: 'guests', id: real.id, fields: { name: 'Renamed' } });
+  const changes = await tool('owner@acme.com', 'app_data_changes', { app: 'board', collection: 'guests', from_chat: true });
+  assert.match(changes.text, /update "guests"\/.* from an AI chat/);
+  assert.match(changes.text, /before: \{"name":"Real"\}/);
+  // Editors can't see the history or undo.
+  assert.ok((await tool('ed@acme.com', 'app_data_changes', { app: 'board' })).isError);
+  // Undo the last two changes from chats: the rename and the second bulk add (two entries).
+  const seqs = [...changes.text.matchAll(/^#(\d+) /gm)].map((m) => Number(m[1])).slice(0, 3);
+  const undo = await tool('owner@acme.com', 'undo_data_changes', { app: 'board', changes: seqs });
+  assert.match(undo.text, /Undid 3 changes/);
+  const names = shed.store.listRecords('board', 'guests').map((r) => r.name);
+  assert.deepEqual(names, ['Real']);
+  // A removal comes back with who made it and when.
+  await inApp('board', 'DELETE', `/_shed/db/guests/${real.id}`, 'owner@acme.com');
+  const del = shed.store.history('board', { collection: 'guests', limit: 1 })[0];
+  assert.equal(del.op, 'delete');
+  assert.equal(del.by, 'owner@acme.com');
+  await tool('owner@acme.com', 'undo_data_changes', { app: 'board', changes: [del.seq] });
+  const back = shed.store.getRecord('board', 'guests', real.id);
+  assert.equal(back.name, 'Real');
+  assert.equal(back._meta.created_by, 'owner@acme.com');
+  assert.equal(back._meta.created_at, real._meta.created_at);
+  assert.equal(shed.store.countRecords('board'), shed.store.appDb('board').prepare('SELECT COUNT(*) AS n FROM records').get().n, 'counts stay right through undo');
+});

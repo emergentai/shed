@@ -21,6 +21,12 @@ CREATE TABLE IF NOT EXISTS records (
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, updated_via TEXT, PRIMARY KEY (collection, id));
 CREATE INDEX IF NOT EXISTS records_created ON records(collection, created_at);
 CREATE INDEX IF NOT EXISTS records_author ON records(collection, created_by);
+-- Every change to a record, for 30 days: what it was before (NULL for a new record), who changed it and from where.
+-- It's how "undo that" works for data, not just for code.
+CREATE TABLE IF NOT EXISTS history (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, op TEXT NOT NULL, collection TEXT NOT NULL, id TEXT NOT NULL,
+  before TEXT, by TEXT, via TEXT);
+CREATE INDEX IF NOT EXISTS history_at ON history(at);
 `;
 
 export function createAppDbs(appsDir, { max = 256 } = {}) {

@@ -125,6 +125,18 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
   }
   // A field for an aggregate: the same names a query uses.
   const fieldExpr = (f, params) => fieldSql(f, params);
+  const HISTORY_DAYS = 30, HISTORY_MAX = 20000;
+  const pruned = new WeakMap(); // app database -> last prune time
+  function remember(d, op, collection, id, old, by, via) {
+    const before = old ? JSON.stringify({ id: old.id, data: old.data, created_by: old.created_by, updated_by: old.updated_by, created_at: old.created_at, updated_at: old.updated_at, updated_via: old.updated_via }) : null;
+    P(d, 'INSERT INTO history (at, op, collection, id, before, by, via) VALUES (?, ?, ?, ?, ?, ?, ?)').run(now(), op, collection, id, before, by ?? null, via ?? null);
+    const key = d; const last = pruned.get(key) || 0;
+    if (now() - last > 3600e3) {
+      pruned.set(key, now());
+      P(d, 'DELETE FROM history WHERE at < ?').run(now() - HISTORY_DAYS * 864e5);
+      P(d, 'DELETE FROM history WHERE seq <= (SELECT MAX(seq) FROM history) - ?').run(HISTORY_MAX);
+    }
+  }
   // Indexes follow use: once a collection is big enough for a scan to cost something, each field its queries
   // filter, sort or group by gets an index on that collection. At most 16 per app, so writes stay fast.
   const INDEX_AT = 2000, MAX_INDEXES = 16;
@@ -499,20 +511,55 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
     putRecord(slug, collection, id, data, by, via = null) {
       const d = rdb(slug);
       const t = now(), body = JSON.stringify(data);
-      const old = P(d, 'SELECT created_by, LENGTH(data) AS n FROM records WHERE collection = ? AND id = ?').get(collection, id);
+      const old = P(d, 'SELECT * FROM records WHERE collection = ? AND id = ?').get(collection, id);
+      if (old) old.n = old.data.length;
+      remember(d, old ? 'update' : 'add', collection, id, old, by, via);
       P(d, `INSERT INTO records (collection, id, data, created_by, updated_by, created_at, updated_at, updated_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT DO UPDATE SET data = excluded.data, updated_by = excluded.updated_by, updated_at = excluded.updated_at, updated_via = excluded.updated_via`)
         .run(collection, id, body, by, by, t, t, via);
       if (old) stat(slug, old.created_by, 0, body.length - old.n); else stat(slug, by, 1, body.length);
       return store.getRecord(slug, collection, id);
     },
-    deleteRecord(slug, collection, id) {
+    deleteRecord(slug, collection, id, by = null, via = null) {
       const d = rdb(slug, false);
-      const old = d && P(d, 'SELECT created_by, LENGTH(data) AS n FROM records WHERE collection = ? AND id = ?').get(collection, id);
+      const old = d && P(d, 'SELECT * FROM records WHERE collection = ? AND id = ?').get(collection, id);
       if (!old) return false;
+      old.n = old.data.length;
+      remember(d, 'delete', collection, id, old, by, via);
       P(d, 'DELETE FROM records WHERE collection = ? AND id = ?').run(collection, id);
       stat(slug, old.created_by, -1, -old.n);
       return true;
+    },
+    // ---- history: the last 30 days of changes, newest first. Filters: collection, by, via, since (ms), ids (seq).
+    history(slug, { collection, by, via, since, seqs, limit = 50 } = {}) {
+      const d = rdb(slug, false);
+      if (!d) return [];
+      const w = ['1'], p = [];
+      if (collection) { w.push('collection = ?'); p.push(collection); }
+      if (by !== undefined) { w.push('by IS ?'); p.push(by); }
+      if (via !== undefined) { w.push('via IS ?'); p.push(via); }
+      if (since) { w.push('at >= ?'); p.push(since); }
+      if (seqs) { w.push(`seq IN (${seqs.map(() => '?').join(', ') || 'NULL'})`); p.push(...seqs); }
+      return P(d, `SELECT * FROM history WHERE ${w.join(' AND ')} ORDER BY seq DESC LIMIT ?`).all(...p, Math.max(1, Math.min(limit, 1000)))
+        .map((h) => ({ ...h, before: h.before ? rowToRecord(JSON.parse(h.before)) : null, now: store.getRecord(slug, h.collection, h.id) }));
+    },
+    // Puts one record back the way it was before a change: recreates, restores or (for an add) removes it.
+    // The undo is itself kept in the history, so it can be undone too.
+    revert(slug, h, by, via) {
+      const d = rdb(slug);
+      const cur = P(d, 'SELECT * FROM records WHERE collection = ? AND id = ?').get(h.collection, h.id);
+      if (!h.before) { if (cur) store.deleteRecord(slug, h.collection, h.id, by, via); return cur ? 'removed' : 'gone'; }
+      const b = h.before;
+      if (cur) { cur.n = cur.data.length; remember(d, 'update', h.collection, h.id, cur, by, via); }
+      else remember(d, 'add', h.collection, h.id, null, by, via);
+      const { id: _i, _meta, ...data } = b;
+      const body = JSON.stringify(data);
+      P(d, `INSERT INTO records (collection, id, data, created_by, updated_by, created_at, updated_at, updated_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET data = excluded.data, created_by = excluded.created_by, updated_by = excluded.updated_by, created_at = excluded.created_at, updated_at = excluded.updated_at, updated_via = excluded.updated_via`)
+        .run(h.collection, h.id, body, _meta.created_by ?? null, _meta.updated_by ?? null, _meta.created_at, _meta.updated_at, _meta.via ?? null);
+      if (cur) { if (cur.created_by !== (_meta.created_by ?? null)) { stat(slug, cur.created_by, -1, -cur.n); stat(slug, _meta.created_by, 1, body.length); } else stat(slug, cur.created_by, 0, body.length - cur.n); }
+      else stat(slug, _meta.created_by, 1, body.length);
+      return cur ? 'restored' : 'recreated';
     },
     dataBytes(slug) { return q('SELECT COALESCE(SUM(bytes), 0) AS n FROM record_stats WHERE app_slug = ?').get(slug).n; },
     collections(slug) {

@@ -429,15 +429,45 @@ export function createShed(opts = {}) {
       return rec;
     },
     // Owners take entries out: a mistaken sign-up, a duplicate, something rude.
-    removeEntries(user, app, collection, ids) {
+    removeEntries(user, app, collection, ids, via = null) {
       if (!NAME_RE.test(collection || '')) throw new HttpError(400, `"${collection}" isn't a collection in ${app.slug}.`);
       const removed = [], missing = [];
       for (const id of ids.map(String)) {
-        if (ID_RE.test(id) && store.deleteRecord(app.slug, collection, id)) { removed.push(id); broadcast(app.slug, { op: 'delete', collection, id, by: user.email, author: user.email }); }
+        if (ID_RE.test(id) && store.deleteRecord(app.slug, collection, id, user.email, via)) { removed.push(id); broadcast(app.slug, { op: 'delete', collection, id, by: user.email, author: user.email }); }
         else missing.push(id);
       }
       if (removed.length) tel.track('entries_removed', { user, app: app.slug, meta: { count: removed.length } });
       return { removed, missing };
+    },
+    // A query or totals for a chat: the same language as the page's c.query / c.group, under the same rules.
+    query(user, app, collection, qy) {
+      if (!NAME_RE.test(collection || '')) throw new HttpError(400, `"${collection}" isn't a collection name.`);
+      const role = store.roleFor(app, user, cfg.orgDomain);
+      const { rule, owner } = recordRules(app, user, role, collection);
+      if (rule === 'anonymous' && !owner) throw new HttpError(403, `"${collection}" collects anonymous answers: only the app's owners can read them.`);
+      const mine = rule === 'private' && !owner ? user.email : undefined;
+      try {
+        if (qy.groupBy !== undefined || ['sum', 'avg', 'min', 'max'].some((k) => qy[k] !== undefined) || qy.count) return { rule, ...store.aggregateRecords(app.slug, collection, qy, mine) };
+        return { rule, ...store.queryRecords(app.slug, collection, qy, mine) };
+      } catch (e) { if (e instanceof QueryError) throw new HttpError(400, e.message); throw e; }
+    },
+    // The last 30 days of changes to an app's data, for its owners.
+    history(user, app, opts) { return store.history(app.slug, opts); },
+    // Puts records back the way they were before the given changes (newest first), and tells open pages.
+    undo(user, app, changes, via = null) {
+      const rules = app.rules ? JSON.parse(app.rules) : {};
+      const out = [];
+      store.appTx(app.slug, () => {
+        for (const h of changes) {
+          const result = store.revert(app.slug, h, user.email, via);
+          out.push({ seq: h.seq, collection: h.collection, id: h.id, result });
+          const rule = rules[h.collection] || null;
+          if (result === 'removed') broadcast(app.slug, { op: 'delete', collection: h.collection, id: h.id, by: user.email, author: h.before?._meta?.created_by || user.email }, rule);
+          else if (result !== 'gone') { const rec = store.getRecord(app.slug, h.collection, h.id); broadcast(app.slug, { op: 'put', collection: h.collection, id: h.id, record: rec, by: rule === 'anonymous' ? null : user.email, author: rec._meta.created_by }, rule); }
+        }
+      });
+      tel.track('data_undo', { user, app: app.slug, meta: { count: out.length, via } });
+      return out;
     },
     rollback(user, app, raw) {
       const version = Number(String(raw ?? '').replace(/^v/i, ''));
@@ -1813,7 +1843,7 @@ export function createShed(opts = {}) {
     needEdit();
     if (m === 'DELETE' && id) {
       needAuthor(store.getRecord(slug, collection, id));
-      const ok = store.deleteRecord(slug, collection, id);
+      const ok = store.deleteRecord(slug, collection, id, by);
       if (ok) broadcast(slug, { op: 'delete', collection, id, by, author: by }, rule);
       return json(res, ok ? 200 : 404, ok ? { deleted: id } : { error: 'Not found.' });
     }
