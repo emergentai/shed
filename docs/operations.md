@@ -20,7 +20,7 @@ Tabs, so each question fits on one screen:
 - **Overview:** people, activity, publishes, shares, opens by others and errors, each with a 14-day trend; how far new people get (signed up, published, shared, someone else opened it); who has been around lately; and a live feed of what people do.
 - **People:** everyone who has signed in, with how far they've got, when they were last seen, a square for each of the last 14 days they did something, their apps, publishes, shares, reach (who opened their apps), entries, and any limits or errors they hit. Search by email or app, filter by stage, sort by any column. Click a person for their page.
 - **A person** (`/admin/people/<id or email>`): their activity by day for 30 days, their apps with visitors and entries, who opened them, the apps shared with them, the AI apps they connected, how they sign in, their feedback, and everything they did, latest first.
-- **Infra:** how the server itself is doing. Requests a minute, server errors and response times, each with a trend; requests over the last hour and the last 24 hours, split into OK, 4xx and 5xx; every route with its requests, errors, average and 95th-percentile time; the process's memory, CPU and event-loop delay, sampled every minute; disk; the database file and its rows; and what's stored, with the biggest apps. Requests and samples are kept in memory, so they start again when the server restarts; for history, scrape `/metrics` (see above). JSON at `/api/admin/infra`.
+- **Infra:** how the server itself is doing. Requests a minute, server errors and response times, each with a trend; requests over the last hour and the last 24 hours, split into OK, 4xx and 5xx; every route with its requests, errors, average and 95th-percentile time; the process's memory, CPU and event-loop delay, sampled every minute; disk; how busy each cell is (the threads that hold apps' data) and which apps are slow; how far behind backups are; the database file and its rows; and what's stored, with the biggest apps. Requests and samples are kept in memory, so they start again when the server restarts; for history, scrape `/metrics` (see above). JSON at `/api/admin/infra`.
 - **Apps, Feedback, Errors and Teams:** every app with its owner, sharing and visitors; the feedback inbox; recent server errors with who hit them; and the teams on the server.
 
 **Hide admins** leaves out the people in `SHED_ADMIN_EMAILS`, so you see your users and not yourself. The pages show counts and names, never what people put in their apps (see [Viewing as someone](#viewing-as-someone) for when you need that). The same numbers are JSON at `/api/admin/usage?days=30`, `/api/admin/people` and `/api/admin/people/<id or email>`.
@@ -38,17 +38,17 @@ Tell the people who use your server that admins can do this, for example in your
 
 ## Alerts
 
-Shed alerts you when a request fails with a server error, an email can't be sent, the process crashes, or the disk is 80% full. Each problem alerts at most once every 30 minutes.
+Shed alerts you when a request fails with a server error, an email can't be sent, the process crashes, the disk is 80% full, or [backups](self-host.md#backups) fall ten minutes behind. Each problem alerts at most once every 30 minutes.
 
 Email alerts need `RESEND_API_KEY`. Set `SHED_ALERT_WEBHOOK` to a [Slack](https://api.slack.com/messaging/webhooks) or [Discord](https://support.discord.com/hc/en-us/articles/228383668) webhook as well, so you still hear about it when email is what broke.
 
 ## Health
 
-`/healthz` returns `200` when the database answers and the disk has room, and `503` when it doesn't. Point your platform's health check at it, and an outside uptime check too: a machine can't report that it's down.
+`/healthz` returns `200` when the database answers, and `503` when it doesn't. When the disk is over 97% full it says `"disk_full": true`: apps can still be read, and a restart wouldn't help, so it stays `200`. Point your platform's health check at it, and an outside uptime check too: a machine can't report that it's down.
 
 ## Metrics
 
-Set `SHED_METRICS_PORT` and Shed serves Prometheus metrics on that port only, never the public one: requests and response times by route, errors, sign-ups, deploys and shares, open live connections, and how full the disk is. Metric names start with `shed_`. Routes are names like `api_deploy`, never paths, so metrics hold no app names, emails or tokens.
+Set `SHED_METRICS_PORT` and Shed serves Prometheus metrics on that port only, never the public one: requests and response times by route, errors, sign-ups, deploys and shares, open live connections, how busy the cells are, how far behind backups are, and how full the disk is. Metric names start with `shed_`. Routes are names like `api_deploy`, never paths, so metrics hold no app names, emails or tokens.
 
 ## Logs
 

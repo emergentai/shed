@@ -11,6 +11,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { noteOf } from './cold.js';
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -34,25 +35,49 @@ CREATE TABLE IF NOT EXISTS problems (
 CREATE INDEX IF NOT EXISTS problems_last ON problems(last_at);
 `;
 
-export function createAppDbs(appsDir, { max = 256 } = {}) {
+// A query may look at every record in an app, so each has a time limit: in_time() is in every query's WHERE, SQLite
+// calls it for each record it looks at, and past the limit it stops the query. One query runs at a time per thread.
+let deadline = Infinity, looked = 0, tooLong = false;
+const inTime = () => { if (tooLong) return 0; if ((++looked & 63) === 0 && performance.now() > deadline) { tooLong = true; throw new Error('too long'); } return 1; };
+export function withTimeLimit(ms, fn) {
+  deadline = ms ? performance.now() + ms : Infinity; tooLong = false;
+  let out, err;
+  try { out = fn(); } catch (e) { err = e; }
+  deadline = Infinity;
+  // The flag, not the error, is what counts. Early Node 22 carries on through the rows after the error, so from then on
+  // in_time() is false, which skips the work on each, and whatever comes back is thrown away.
+  if (tooLong) throw new QueryError('That query looks through too much data, so Shed stopped it. Narrow it: filter on a field with { field: value }, search with fewer "contains", or ask for one collection at a time.');
+  if (err) throw err;
+  return out;
+}
+
+// onOpen(slug, db, file) and onClose(slug, db, file) let backups (replicate.js) follow each database.
+export function createAppDbs(appsDir, { max = 256, onOpen = () => {}, onClose = () => {} } = {}) {
   const open = new Map(); // slug -> db, in least-recently-used order
+  const shut = (slug, db) => { open.delete(slug); try { onClose(slug, db, file(slug)); } finally { try { db.close(); } catch { /* already closed */ } } };
   const file = (slug) => path.join(appsDir, slug, 'data.db');
 
   function get(slug, { create = true } = {}) {
     let db = open.get(slug);
     if (db) { open.delete(slug); open.set(slug, db); return db; }
     const f = file(slug);
-    if (!create && !fs.existsSync(f)) return null;
+    const here = fs.existsSync(f);
+    // Off this disk for now (cold.js): whoever asked has to fetch it first. Never a new, empty one in its place.
+    if (!here && fs.existsSync(noteOf(f))) throw Object.assign(new Error(`The data of ${slug} has to be fetched first.`), { cold: slug });
+    if (!create && !here) return null;
+    if (here) fs.rmSync(noteOf(f), { force: true }); // a fetch that stopped just before the end
     fs.mkdirSync(path.dirname(f), { recursive: true });
     db = new DatabaseSync(f);
+    onOpen(slug, db, f);
     db.exec(SCHEMA);
+    db.function('in_time', inTime);
     open.set(slug, db);
-    if (open.size > max) { const [oldest, odb] = open.entries().next().value; open.delete(oldest); try { odb.close(); } catch { /* already closed */ } }
+    if (open.size > max) { const [oldest, odb] = open.entries().next().value; shut(oldest, odb); }
     return db;
   }
   function close(slug) {
     const db = open.get(slug);
-    if (db) { open.delete(slug); try { db.close(); } catch { /* already closed */ } }
+    if (db) shut(slug, db);
   }
   function closeAll() { for (const slug of [...open.keys()]) close(slug); }
   return { get, close, closeAll, file, openCount: () => open.size };

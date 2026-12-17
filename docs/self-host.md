@@ -65,6 +65,10 @@ Put any TLS-terminating proxy or load balancer in front that sends both `shed.ex
 | `SHED_UPLOADS` | `--uploads` | Pages can upload files (`shed.files`): photos, receipts, documents. On by default; `off` turns it off. Files go to object storage when it's set (below), or else into the data folder, so size your disk for them. |
 | `SHED_S3_BUCKET`, `SHED_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | | Optional: keep uploads in any S3-compatible store (Tigris, Cloudflare R2, AWS S3, MinIO) instead of on the server's disk. Downloads then go straight from the store through links that last five minutes. `SHED_S3_REGION` defaults to `auto`; `SHED_S3_PREFIX` puts every key under a folder. On Fly, `fly storage create` sets `BUCKET_NAME`, `AWS_ENDPOINT_URL_S3` and the keys, and Shed reads those names too. |
 | `SHED_MAX_STREAMS`, `SHED_MAX_STREAMS_PER_APP` | | Live connections (open tabs) the server holds, in all and per app (150 and 60). Raise them on a bigger machine: each costs a socket and a few KB. |
+| `SHED_CELLS` | `--cells` | Threads that hold apps' data: `auto` (the default: one per core, less one, at least 1 and at most 8) or a number. `0` does everything on one thread. See [Growing](#growing). |
+| `SHED_QUERY_MS` | | The longest one query may run, in milliseconds (2000). `0` for no limit. |
+| `SHED_BACKUPS`, `SHED_BACKUP_BUCKET`, `SHED_BACKUP_DAYS`, `SHED_RESTORE` | | Continuous backups: where they go, how many days back they reach (5), and whether an empty server restores itself (`auto`). See [Backups](#backups). |
+| `SHED_OFFLOAD` | | `on` or `off`: move unused apps to object storage when the disk fills. On when `SHED_BACKUPS=on`. See [Storage](#storage). |
 | `SHED_MAX_UPLOAD_MB`, `SHED_MAX_UPLOADS_MB` | `--max-upload-mb`, `--max-uploads-mb` | With `SHED_UPLOADS`: largest file a page can upload (25), and the most uploads one app can hold (1024). |
 | `SHED_CLIENT_IP_HEADER` | `--client-ip-header` | Behind a proxy, the header holding the visitor's IP, such as `fly-client-ip` or `x-real-ip`, for per-visitor limits. Only set it if your proxy overwrites that header. |
 | `SHED_ALERT_EMAILS` | `--alert-emails` | Who gets alert emails (server errors, failing sign-in emails, crashes, a filling disk). Defaults to the addresses in `SHED_ADMIN_EMAILS`. Needs `RESEND_API_KEY`. |
@@ -83,19 +87,70 @@ Monitoring, alerts and the admin page are covered in [Operations](operations.md)
 
 ## Backups
 
+### Continuous backups
+
+Set `SHED_BACKUPS` and Shed copies every change to object storage, or to another disk, about every five seconds. If the server or its disk is lost, you lose seconds of work, and you can go back to any moment in the last five days.
+
+| `SHED_BACKUPS` | Where backups go |
+|---|---|
+| `on` | The object storage set up for uploads (`SHED_S3_BUCKET` and its keys), under `_backup/`. `SHED_BACKUP_BUCKET` uses another bucket with the same keys. |
+| a folder, such as `/mnt/backup` | That folder. Put it on another disk: a copy on the same disk goes with it. |
+| `off` | Nowhere. The default. |
+
+It covers accounts, sharing, every app's data and every version of every app's code. Uploads aren't copied, because they're already in object storage; if yours are in the data folder, back up that folder too. Each Shed needs a place of its own: never point two servers at the same one.
+
+Backups hold everything people put in your apps, so keep the bucket private. Deleted data leaves them within about a week (five days, plus up to a day or so for the next fresh copy).
+
+**Bring it all back** into an empty folder, with the same settings:
+
+```sh
+shed restore --data /data
+shed restore --data /data --at 2026-12-17T09:30:00Z   # as it was then
+```
+
+Then start Shed. Apps' code comes back as each app is opened. A server that starts with an empty data folder while its backup has a Shed in it refuses to start, so a missing disk never turns into an empty Shed. With `SHED_RESTORE=auto` it restores by itself instead.
+
+**Bring back one app's data**, beside the running server, to look at or copy from:
+
+```sh
+shed restore --app lunch-poll --data ./look --at 2026-12-17T09:30:00Z   # writes ./look/apps/lunch-poll/data.db
+```
+
+Try a restore before you need one. Shed alerts you when backups fall ten minutes behind, and `/admin` → Infra shows how they're doing.
+
+### By hand
+
 Everything is in the data folder. Back up both parts:
 
 ```sh
-# A consistent copy of the database while Shed runs:
+# A consistent copy of the accounts database while Shed runs:
 docker exec shed node -e "new (require('node:sqlite').DatabaseSync)('/data/shed.db').exec(\"VACUUM INTO '/data/backup.db'\")"
 docker cp shed:/data/backup.db ./shed-$(date +%F).db
-# App files never change once deployed, so a plain copy is enough:
+# The apps: their code and their data.
 docker cp shed:/data/apps ./shed-apps-$(date +%F)
 ```
 
-Each app's data is in `apps/<app>/data.db`, so the copy of `apps/` above includes it. Copy it while Shed is stopped, or use `VACUUM INTO` on each `data.db` the same way, for a consistent copy. Uploads in object storage are backed up by the store, not by this.
+Each app's data is in `apps/<app>/data.db`. Copy it while Shed is stopped, or use `VACUUM INTO` on each `data.db` the same way, for a consistent copy. Uploads in object storage are backed up by the store, not by this.
 
 To restore, stop Shed, put `shed.db` and `apps/` back in the data folder, and start it again.
+
+## Storage
+
+Every app has its own SQLite database, in a file of its own (`apps/<app>/data.db`). One app's queries, locks and size never touch another's, and an app's data can be copied, restored or removed by itself.
+
+With continuous backups going to object storage, the data disk only has to hold the apps people are using. When it's 70% full (by space or by number of files), the apps used least recently move off it until it's at 60%: their old versions first, then their pages and data. Each database is first rebuilt from storage and compared byte for byte with the one on disk; only then is it removed, leaving a small note in its place. The next time someone uses the app it comes back by itself, in well under a second for most apps. `SHED_OFFLOAD=off` keeps everything on the disk. Once apps have moved off, a Shed needs its `SHED_BACKUPS` setting to open them, and a version of Shed from before this feature must not be run on that data folder.
+
+Without object storage, everything stays on the disk, so watch how full it is. Either way, when there's no room left Shed refuses new data with a clear message, and keeps serving what it has.
+
+What one app can take up is bounded: its data (see [Limits](limits.md)), about as much again for undo history, its indexes, and the versions it keeps. Space left by deleted entries is given back once a day.
+
+## Growing
+
+Apps' data is handled by **cells**: threads that each look after some of the apps. One app's slow query never holds up the sign-in page or the apps in other cells, and an app that keeps hogging its cell is moved to one kept for slow apps. By default there's a cell for each core, less one for the server itself, so a bigger machine serves more without any settings.
+
+Watch `/admin` → Infra. When the cells are busy most of the time, add cores. When the server's event loop is slow and the cells aren't busy, you need faster cores. Adding more tabs open at once takes memory: raise `SHED_MAX_STREAMS` with it.
+
+Run one server per data folder. Two at once would undo each other's work.
 
 ## Upgrades
 

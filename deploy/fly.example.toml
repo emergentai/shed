@@ -3,6 +3,8 @@
 # Fly terminates TLS (including the wildcard cert) and forwards the Host header.
 app = "shed-example"
 primary_region = "yyz"
+# Time to finish what's running and ship the last changes to the backup.
+kill_timeout = "30s"
 
 [build]
   dockerfile = "Dockerfile"
@@ -21,6 +23,8 @@ primary_region = "yyz"
   SHED_TEAM_PLAN = "on"
   # Prometheus metrics on a private port; Fly scrapes it into its managed Grafana (fly-metrics.net).
   SHED_METRICS_PORT = "9091"
+  # Continuous backups to object storage. Run `fly storage create` first, then uncomment (docs/self-host.md#backups).
+  # SHED_BACKUPS = "on"
   # SHED_ALLOWED_EMAILS, SHED_ADMIN_EMAILS and RESEND_API_KEY are set as secrets, and for "Continue with
   # Google" SHED_GOOGLE_CLIENT_ID, SHED_GOOGLE_CLIENT_SECRET and BETTER_AUTH_SECRET. Alerts go to the
   # admins by email; set SHED_ALERT_WEBHOOK (a Slack or Discord webhook URL) as a secret to also post there.
