@@ -73,7 +73,8 @@ const PRICING_CSS = `${LANDING_CSS}
 .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 28px; align-items: stretch; margin: 64px auto 0; max-width: 1120px; text-align: left }
 .plan { padding: 32px 30px 30px; display: flex; flex-direction: column } .plan .sh-label { font: 800 23px/1 var(--sans); font-stretch: 114%; letter-spacing: -.015em; text-transform: none; color: var(--ink) }
 .plan .price { font: 800 clamp(72px, 7.4vw, 104px)/.86 var(--sans); font-stretch: 122%; letter-spacing: -.06em; margin: 30px 0 0 -4px } .plan .per { color: var(--mute); font-size: 15.5px; margin-top: 14px } .home .plan .for { margin: 18px 0 0; font-weight: 650; font-size: 17px; color: var(--ink) }
-.plan .intro { margin: 10px 0 0; font-size: 14.5px; font-weight: 600; color: var(--ink-2) } .plan .intro s { font-weight: 800; font-size: 17px; color: var(--mute); text-decoration-thickness: 2px; margin-right: 4px }
+.plan .price { display: flex; align-items: flex-start; white-space: nowrap } .plan .price s { font-size: .3em; line-height: 1; letter-spacing: -.02em; color: var(--mute); text-decoration-thickness: .09em; margin: .12em 0 0 .3em }
+.plan .intro { margin: -14px 0 16px; font-size: 14.5px; font-weight: 600; color: var(--ink-2) }
 .plan .bigger { margin-top: 14px; text-align: center; font-size: 14.5px; color: var(--ink-2) }
 .plan ul { list-style: none; padding: 0; margin: 20px 0 30px; flex: 1 } .plan li { padding: 11px 0; border-top: 1px solid var(--hair); font-size: 16px }
 .home .plan .sh-btn { justify-content: center; text-align: center; padding: 18px 22px; font-size: 17.5px }
@@ -109,9 +110,10 @@ export function pricing(cfg, user, current = null) {
   const pick = list.some((p) => p.id === 'solo') ? 'solo' : 'free';
   const cards = list.map((p) => `<div class="plan add${p.id === pick ? ' is-pick' : ''}">
     <span class="sh-label">${esc(p.name)}</span>
-    <div><div class="price">${esc(p.price)}</div><div class="per">${esc(p.per)}</div>${p.was || p.note ? `<p class="intro">${p.was ? `<s>${esc(p.was)}</s> ` : ''}${esc(p.note || '')}</p>` : ''}</div>
+    <div><div class="price">${esc(p.price)}${p.was ? `<s>${esc(p.was)}</s>` : ''}</div><div class="per">${esc(p.per)}</div></div>
     <p class="for">${esc(p.for)}</p>
     <ul>${p.lines(f, t, cfg.baseHost).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+    ${p.note ? `<p class="intro">${esc(p.note)}</p>` : ''}
     ${p.id === current ? '<a class="sh-btn is-quiet" href="/account">Your plan now</a>' : current && p.id === 'free' ? '<a class="sh-btn is-quiet" href="/">Your apps</a>' : `<a class="sh-btn${p.id === pick ? '' : ' is-quiet'}" href="${esc(p.href)}">${esc(p.cta)}</a>`}
     ${p.bigger ? `<a class="bigger" href="${esc(p.bigger.href)}">${esc(p.bigger.text(t))}</a>` : ''}
   </div>`).join('');
