@@ -139,7 +139,7 @@ const WALL = ['projects', 'planner', 'proposal', 'clinic', 'issues', 'portal', '
 // Claims about Claude artifacts and ChatGPT Sites come from their own help pages (December 2026, see src/migrate.js):
 // keep them short, checkable and fair, and recheck before changing.
 const COMPARE = [
-  ['Who can open it', 'Anyone you share it with, by email, Google or passkey', 'People outside your workspace need a Claude account', 'Invited viewers need a ChatGPT account'],
+  ['Who can open it', 'Anyone you share it with, by email, Google or passkey', 'Most open without an account, but seeing saved data needs a Claude sign-in', 'Invited viewers need a ChatGPT account'],
   ['Can guests change data?', 'Yes. You choose who views and who edits', 'Outsiders can only view', 'Invited viewers can only view'],
   ['Database', 'One per app, with live updates and exact totals', 'Key-value storage', 'One per site'],
   ['Apps that share data', 'Yes, live', 'Not that we found', 'Not that we found'],
