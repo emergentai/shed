@@ -399,7 +399,8 @@ export function personPage(p, user, { appUrl = (s) => `/apps/${encodeURIComponen
   const kpi = (label, value, sub) => `<div><span class="sh-label">${label}</span><div class="n"><span>${value}</span></div><div class="s">${sub}</div></div>`;
   const body = `<div class="adm">
 <div class="p-head"><a class="back" href="/admin#people">← All people</a><h1>${esc(p.email)}</h1>${stage(p.stage)}${tags(p)}
-<div class="facts">Joined ${esc(day(p.created_at))}${p.via ? ' via ' + esc(p.via.replace('_', ' ')) : ''} · last seen ${ago(p.last_seen, now)} · ${n(p.logins)} sign-ins${p.plan ? ' · plan ' + esc(p.plan) : ''}${p.passkeys ? ` · ${n(p.passkeys)} passkey${p.passkeys === 1 ? '' : 's'}` : ''} · <a href="mailto:${esc(p.email)}">email them</a></div></div>
+<div class="facts">Joined ${esc(day(p.created_at))}${p.via ? ' via ' + esc(p.via.replace('_', ' ')) : ''} · last seen ${ago(p.last_seen, now)} · ${n(p.logins)} sign-ins${p.plan ? ' · plan ' + esc(p.plan) : ''}${p.passkeys ? ` · ${n(p.passkeys)} passkey${p.passkeys === 1 ? '' : 's'}` : ''} · <a href="mailto:${esc(p.email)}">email them</a></div>
+${p.id && p.id !== user.id ? `<form method="post" action="/admin/view-as" class="view-as-start"><input type="hidden" name="person" value="${esc(p.id)}"><button class="is-small" title="For security or a terms-of-service review: see Shed as they see it for up to an hour, their apps, settings and data. Nothing can be changed, and it's logged.">View as them, read only</button></form>` : ''}</div>
 <div class="kpis">
   ${kpi('Apps', n(p.apps), `${n(p.shared_apps)} shared with someone`)}
   ${kpi('Publishes', n(p.publishes), p.via_ai ? `${n(p.via_ai)} from a chat` : p.last_publish ? `last ${ago(p.last_publish, now)}` : 'none yet')}
