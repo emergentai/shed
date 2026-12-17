@@ -8,6 +8,9 @@
 //   alerts   5xx errors, failed emails, crashes, a filling disk: to the admins' inbox
 //            and/or a Slack or Discord webhook, at most once per 30 minutes per problem
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 
 const DAY = 864e5;
 const BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
@@ -92,7 +95,17 @@ export function createTelemetry({ db, cfg }) {
 
   // --------------------------------------------------------------- metrics
   const counters = { requests: new Map(), durations: new Map(), events: {}, appViews: {}, errors: 0, alerts: 0, alertFailures: 0 };
+  // The last 24 hours of requests, a slot a minute, for the admin page's Infra tab. In memory: a restart starts it again.
+  const minutes = new Map(); // minute -> { n, e4, e5, sum, max }
   function observe(route, status, seconds) {
+    const m = Math.floor(now() / 60e3);
+    let slot = minutes.get(m);
+    if (!slot) {
+      minutes.set(m, (slot = { n: 0, e4: 0, e5: 0, sum: 0, max: 0 }));
+      for (const k of minutes.keys()) { if (k > m - 1440) break; minutes.delete(k); }
+    }
+    slot.n++; slot.sum += seconds; if (seconds > slot.max) slot.max = seconds;
+    if (status >= 500) slot.e5++; else if (status >= 400) slot.e4++;
     const k = `${route}|${Math.floor(status / 100)}xx`;
     counters.requests.set(k, (counters.requests.get(k) || 0) + 1);
     let h = counters.durations.get(route);
@@ -249,7 +262,96 @@ export function createTelemetry({ db, cfg }) {
     };
   }
 
+  // ---------------------------------------------------------------- infra
+  // How the server itself is doing: a sample of the process every minute (memory, CPU, event-loop delay),
+  // plus requests by route and by minute, the database and what's stored. Kept in memory for 24 hours.
+  const loop = monitorEventLoopDelay({ resolution: 20 }); loop.enable();
+  const samples = [];
+  let lastCpu = process.cpuUsage(), lastAt = now();
+  function sample() {
+    const t = now(), cpu = process.cpuUsage(lastCpu), mem = process.memoryUsage();
+    const cpuPct = t > lastAt ? Math.round(((cpu.user + cpu.system) / 1000 / (t - lastAt)) * 1000) / 10 : 0;
+    lastCpu = process.cpuUsage(); lastAt = t;
+    samples.push({ t, rss: mem.rss, heap: mem.heapUsed, cpu: cpuPct, loop_p99_ms: Math.round(loop.percentile(99) / 1e4) / 100, load: os.loadavg()[0] });
+    loop.reset();
+    while (samples.length > 1440) samples.shift();
+    return samples.at(-1);
+  }
+  const sampler = setInterval(sample, 60e3); sampler.unref();
+  const fileSize = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
+  // An upper bound for a percentile in milliseconds, from a histogram's buckets; 10001 means over 10 s.
+  function quantile(h, q) {
+    if (!h?.count) return null;
+    const target = h.count * q;
+    for (let i = 0; i < BUCKETS.length; i++) if (h.buckets[i] >= target) return BUCKETS[i] * 1000;
+    return 10001;
+  }
+  function infra(extra = {}) {
+    const t = now(), mem = process.memoryUsage(), latest = samples.at(-1) || sample();
+    const q = (sql, ...a) => db.prepare(sql).all(...a);
+    const one = (sql, ...a) => db.prepare(sql).get(...a);
+    const has = (tbl) => !!one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", tbl);
+    // Requests by route since this process started.
+    const routes = new Map();
+    for (const [k, v] of counters.requests) {
+      const [route, cls] = k.split('|');
+      const r = routes.get(route) || { route, n: 0, e4: 0, e5: 0 };
+      r.n += v; if (cls === '4xx') r.e4 += v; if (cls === '5xx') r.e5 += v;
+      routes.set(route, r);
+    }
+    let all = { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 };
+    for (const [route, h] of counters.durations) {
+      const r = routes.get(route); if (r) Object.assign(r, { avg_ms: h.count ? Math.round((h.sum / h.count) * 1e4) / 10 : null, p50_ms: quantile(h, 0.5), p95_ms: quantile(h, 0.95) });
+      all = { buckets: all.buckets.map((b, i) => b + h.buckets[i]), sum: all.sum + h.sum, count: all.count + h.count };
+    }
+    // Per minute for the last hour, per hour for the last day.
+    const m0 = Math.floor(t / 60e3);
+    const perMinute = Array.from({ length: 60 }, (_, i) => { const m = m0 - 59 + i, s = minutes.get(m); return { t: m * 60e3, n: s?.n || 0, e4: s?.e4 || 0, e5: s?.e5 || 0, avg_ms: s?.n ? Math.round((s.sum / s.n) * 1e4) / 10 : 0, max_ms: s ? Math.round(s.max * 1e4) / 10 : 0 }; });
+    const perHour = Array.from({ length: 24 }, (_, i) => {
+      const from = m0 - (24 - i) * 60 + 1; const o = { t: from * 60e3, n: 0, e4: 0, e5: 0, sum: 0 };
+      for (let m = from; m < from + 60; m++) { const s = minutes.get(m); if (s) { o.n += s.n; o.e4 += s.e4; o.e5 += s.e5; o.sum += s.sum; } }
+      return { t: o.t, n: o.n, e4: o.e4, e5: o.e5, avg_ms: o.n ? Math.round((o.sum / o.n) * 1e4) / 10 : 0 };
+    });
+    const last = (k) => perMinute.slice(-k).reduce((a, m) => ({ n: a.n + m.n, e5: a.e5 + m.e5 }), { n: 0, e5: 0 });
+    const dbFile = path.join(cfg.dataDir || '.', 'shed.db');
+    const tables = ['users', 'apps', 'versions', 'members', 'records', 'events', 'sessions', 'teams', 'feedback', 'visits', 'files']
+      .filter(has).map((name) => ({ name, rows: one(`SELECT COUNT(*) AS n FROM ${name}`).n }));
+    const page = one('PRAGMA page_size').page_size, pages = one('PRAGMA page_count').page_count, free = one('PRAGMA freelist_count').freelist_count;
+    const disk = diskUsage();
+    return {
+      generated_at: new Date(t).toISOString(),
+      process: { started_at: new Date(started).toISOString(), uptime_seconds: Math.round((t - started) / 1000), node: process.version, pid: process.pid,
+        rss: mem.rss, heap_used: mem.heapUsed, heap_total: mem.heapTotal, external: mem.external, cpu_pct: latest.cpu, loop_p99_ms: latest.loop_p99_ms },
+      host: { hostname: os.hostname(), platform: `${os.platform()} ${os.arch()}`, cpus: os.cpus().length, load: os.loadavg().map((x) => Math.round(x * 100) / 100), total_mem: os.totalmem(), free_mem: os.freemem() },
+      disk: disk && { used_ratio: Math.round(disk.ratio * 1000) / 1000, free_bytes: disk.freeBytes, total_bytes: disk.totalBytes },
+      database: { file_bytes: fileSize(dbFile), wal_bytes: fileSize(dbFile + '-wal'), used_bytes: (pages - free) * page, free_pages_bytes: free * page, tables },
+      storage: {
+        deployed_bytes: one('SELECT COALESCE(SUM(bytes), 0) AS n FROM versions').n,
+        live_bytes: one('SELECT COALESCE(SUM(v.bytes), 0) AS n FROM versions v JOIN apps a ON a.slug = v.app_slug AND a.current_version = v.version').n,
+        data_bytes: one('SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM records').n,
+        file_bytes: has('files') ? one('SELECT COALESCE(SUM(size), 0) AS n FROM files').n : null,
+        top_apps: q(`SELECT a.slug, u.email AS owner, (SELECT COALESCE(SUM(bytes), 0) FROM versions v WHERE v.app_slug = a.slug) AS deployed_bytes,
+            (SELECT COUNT(*) FROM versions v WHERE v.app_slug = a.slug) AS versions,
+            (SELECT COALESCE(SUM(LENGTH(data)), 0) FROM records r WHERE r.app_slug = a.slug) AS data_bytes,
+            (SELECT COUNT(*) FROM records r WHERE r.app_slug = a.slug) AS records${has('files') ? ', (SELECT COALESCE(SUM(size), 0) FROM files f WHERE f.app_slug = a.slug) AS file_bytes' : ''}
+          FROM apps a JOIN users u ON u.id = a.owner_id ORDER BY deployed_bytes + data_bytes DESC LIMIT 12`),
+      },
+      requests: {
+        total: all.count, e4: [...routes.values()].reduce((a, r) => a + r.e4, 0), e5: [...routes.values()].reduce((a, r) => a + r.e5, 0),
+        avg_ms: all.count ? Math.round((all.sum / all.count) * 1e4) / 10 : null, p50_ms: quantile(all, 0.5), p95_ms: quantile(all, 0.95),
+        per_min_5: Math.round((last(5).n / 5) * 10) / 10, last_hour: last(60),
+        routes: [...routes.values()].sort((a, b) => b.n - a.n), per_minute: perMinute, per_hour: perHour,
+      },
+      samples: samples.map((x) => ({ ...x })),
+      app_views: { ...counters.appViews },
+      events_since_start: { ...counters.events },
+      alerts: { sent: counters.alerts, failed: counters.alertFailures },
+      ...extra,
+    };
+  }
+  function stop() { clearInterval(sampler); loop.disable(); }
+
   function purge(keepDays = 400) { db.prepare('DELETE FROM events WHERE at < ?').run(now() - keepDays * DAY); }
 
-  return { log, track, appOpen, observe, prometheus, alert, notify, serverError, checkDisk, diskUsage, usage, purge, counters };
+  return { log, track, appOpen, observe, prometheus, alert, notify, serverError, checkDisk, diskUsage, usage, infra, purge, stop, counters };
 }

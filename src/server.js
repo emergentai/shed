@@ -241,6 +241,8 @@ export function createShed(opts = {}) {
   }, 10 * 60e3);
   sweep.unref();
 
+  // The Infra tab on /admin: the process, requests, database and storage, with the live-update streams open now.
+  const infraNow = () => tel.infra({ streams: { open: streamCount, max: cfg.maxStreams, apps: [...subscribers.values()].filter((x) => x.size).length } });
   const limitHit = (limit, user, app, status, message) => { tel.track('limit_hit', { user, app, meta: { limit } }); return new HttpError(status, message); };
   const platformUrl = (p = '/') => `${cfg.proto}//${cfg.baseHost}${p}`;
   const appUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.appsHost}${p}`;
@@ -819,7 +821,7 @@ export function createShed(opts = {}) {
       if (!self) return redirect(res, '/login?next=/admin');
       if (!isAdmin(self)) return html(res, 404, pages.message('Not found.'));
       return html(res, 200, adminPage(tel.usage({ days: 14 }), self, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() },
-        { people: insights.people(), apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s) }));
+        { people: insights.people(), apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s), infra: infraNow() }));
     }
     const adminPerson = p.match(/^\/admin\/people\/([^/]+)$/);
     if (adminPerson && req.method === 'GET') {
@@ -956,6 +958,10 @@ export function createShed(opts = {}) {
     if (p === '/api/admin/people' && m === 'GET') {
       if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
       return json(res, 200, insights.people({ days: Math.min(90, Number(url.searchParams.get('days')) || 14) }));
+    }
+    if (p === '/api/admin/infra' && m === 'GET') {
+      if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
+      return json(res, 200, infraNow());
     }
     const apiPerson = p.match(/^\/api\/admin\/people\/([^/]+)$/);
     if (apiPerson && m === 'GET') {
@@ -1706,7 +1712,7 @@ export function createShed(opts = {}) {
       metricsServer.listen(port, host, () => r(metricsServer.address().port));
     }),
     listen: (port = opts.port || 8080, host) => new Promise((r) => server.listen(port, host, () => r(server.address().port))),
-    close: () => new Promise((r) => { clearInterval(sweep); googleSignIn?.then((g) => g.close(), () => {}); for (const s of subscribers.values()) for (const res of s.keys()) res.end(); metricsServer?.close(); server.closeAllConnections?.(); server.close(() => { store.db.close(); r(); }); }),
+    close: () => new Promise((r) => { clearInterval(sweep); tel.stop(); googleSignIn?.then((g) => g.close(), () => {}); for (const s of subscribers.values()) for (const res of s.keys()) res.end(); metricsServer?.close(); server.closeAllConnections?.(); server.close(() => { store.db.close(); r(); }); }),
   };
 }
 
