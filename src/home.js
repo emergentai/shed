@@ -4,7 +4,7 @@ import { FREE_DEFAULTS } from './plans.js';
 
 const CSS = `
 .home section { margin-top: 140px }
-.home h2.big { font-size: clamp(30px, 3.6vw, 48px); line-height: 1.02; font-stretch: 120%; letter-spacing: -.02em; max-width: 20ch }
+.home h2.big { font-size: clamp(30px, 3.6vw, 48px); line-height: 1.02; font-stretch: 120%; letter-spacing: -.02em; max-width: 26ch; text-wrap: balance }
 .home .kicker { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--mute); margin-bottom: 16px; display: block }
 
 /* Hero: one idea, centered, with the product below it */
