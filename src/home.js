@@ -27,6 +27,19 @@ html { scroll-behavior: smooth } @media (prefers-reduced-motion: reduce) { html 
 .segs .sh-tape { white-space: normal } .segs h3 { font-size: 21px; font-stretch: 112%; margin: 14px 0 8px } .segs p { color: var(--ink-2); margin: 0; max-width: 34ch }
 @media (max-width: 860px) { .segs { grid-template-columns: minmax(0, 1fr) } .segs > div, .segs > div + div { padding: 22px 0; border-right: 0; border-bottom: 1px solid var(--hair) } .segs > div:last-child { border-bottom: 0 } }
 
+/* Four pillars, and the comparison table */
+.segs.pillars { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+@media (max-width: 1080px) { .segs.pillars { grid-template-columns: repeat(2, minmax(0, 1fr)) } .segs.pillars > div:nth-child(3) { padding-left: 0 } }
+@media (max-width: 860px) { .segs.pillars { grid-template-columns: minmax(0, 1fr) } }
+.cmp-wrap { overflow-x: auto; margin-top: 36px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
+.cmp { width: 100%; border-collapse: collapse; min-width: 720px }
+.cmp th, .cmp td { text-align: left; vertical-align: top; padding: 14px 16px 14px 0; border-bottom: 1px solid var(--hair); font-size: 15.5px; line-height: 1.4 }
+.cmp thead th { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--mute); padding-top: 18px }
+.cmp tbody th { font-weight: 650; width: 22% }
+.cmp td { color: var(--ink-2); width: 26% }
+.cmp .us { color: var(--ink); font-weight: 600 } .cmp thead .us { color: var(--ink) }
+.cmp tbody tr:last-child th, .cmp tbody tr:last-child td { border-bottom: 0 }
+
 /* Steps */
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 2px solid var(--ink); margin-top: 40px }
 .steps > div { padding: 26px 28px 30px 0; border-right: 1px solid var(--hair) } .steps > div + div { padding-left: 28px } .steps > div:last-child { border-right: 0 }
@@ -180,6 +193,31 @@ function shelf(DEMO_HOST) {
 </section>`;
 }
 
+// Shed beside the places people build today. Claims about Claude artifacts and ChatGPT Sites come from their
+// own help pages (December 2026, see src/migrate.js): keep them short, checkable and fair, and recheck before changing.
+const COMPARE = [
+  ['Who can open it', 'Anyone you share it with, signed in by email, Google or a passkey', 'People outside your workspace need a Claude account', 'Invited viewers need a ChatGPT account'],
+  ['Can those people add and change data?', 'Yes: give anyone view, edit or owner', 'Outsiders can view shared data, not change it', 'Invited viewers can only view'],
+  ['Database', 'One per app, with queries, totals and live updates', 'Key-value storage (window.storage)', 'A database for the site'],
+  ['Apps sharing one set of data', 'Yes, with each app’s rules intact', 'Not that we found', 'Not that we found'],
+  ['File uploads', 'Yes', 'Yes', 'Yes'],
+  ['Build it with', 'Claude, ChatGPT, Cursor, any agent or by hand', 'Claude', 'ChatGPT'],
+  ['Take it with you', 'Open source: run the same apps on your own server. Download all data any time', 'Copy the code out; sign-in, sharing and data stay with Claude', 'Export the code; sign-in, sharing and data stay with ChatGPT'],
+];
+function compare() {
+  const cell = (t, us) => `<td${us ? ' class="us"' : ''}>${esc(t)}</td>`;
+  return `<section id="compare">
+  <span class="kicker">Compare</span>
+  <h2 class="big">Shed, Claude artifacts and ChatGPT Sites.</h2>
+  <p class="body" style="margin-top:18px">Keep building where you like. Shed is where the app lives once other people need it. Already have one? <a href="/migrate">Move it to Shed</a> from the same chat.</p>
+  <div class="cmp-wrap"><table class="cmp">
+    <thead><tr><th></th><th class="us">Shed</th><th>Claude artifacts</th><th>ChatGPT Sites</th></tr></thead>
+    <tbody>${COMPARE.map(([k, a, b, c]) => `<tr><th scope="row">${esc(k)}</th>${cell(a, true)}${cell(b)}${cell(c)}</tr>`).join('')}</tbody>
+  </table></div>
+  <p class="sh-mute" style="margin-top:14px;font-size:14px">From each product’s own help pages, December 2026. They change often; tell us if something here is out of date.</p>
+</section>`;
+}
+
 // What every app gets: one slide per part, each with a small picture of it working.
 function features(cfg) {
   const host = (cfg.appsHost || cfg.baseHost).replace(/:\d+$/, '');
@@ -191,8 +229,12 @@ function features(cfg) {
       mock: `<div class="mock"><div class="top"><span>Inbox</span><span class="url">Sign in to standup</span></div><div class="in"><div class="row"><span>From</span><span>Shed</span></div><div class="row"><span>To</span><span>sam@${esc(org)}</span></div><div class="row"><b>Sign in →</b><span>works once</span></div></div></div>` },
     { name: 'Sharing', title: 'Share it like a Google Doc.', text: 'Add people by email as viewers, editors or owners, open it to your whole company, or to anyone with the link. Change it any time.', code: 'npx shedcloud share standup --add sam@' + esc(org),
       mock: `<div class="mock"><div class="top"><span>standup</span><span class="url">Who can open it</span></div><div class="in"><div class="row"><span>you</span><span>owner</span></div><div class="row"><span>sam@${esc(org)}</span><span>can edit</span></div><div class="row"><span>client@acme.com</span><span>can view</span></div><div class="row"><span>anyone with the link</span><span>no access</span></div></div></div>` },
-    { name: 'Data', title: 'A database with no backend.', text: 'Each app has its own shared store. Editors write, viewers read, and the server checks every call. Rules can keep entries private or anonymous.', code: "shed.db('updates').add({ text })",
+    { name: 'Data', title: 'A database of its own, with no backend.', text: 'Each app gets its own database. Filter, sort and total on the server, and count votes safely when everyone clicks at once. Editors write, viewers read, and rules can keep entries private or anonymous.', code: "shed.db('tasks').query({ where: { done: false } })",
       mock: `<div class="mock"><div class="top"><span>updates</span><span class="url">3 entries</span></div><div class="in"><div class="row"><span>Shipped the login fix</span><span>ana</span></div><div class="row"><span>Demo for Acme at 3pm</span><span>sam</span></div><div class="row"><span>Reviewing the PR</span><span>you</span></div></div></div>` },
+    { name: 'Files', title: 'Uploads, kept with the entry.', text: 'Photos, receipts, CVs and PDFs, saved with the record they belong to. Anyone with access can open them; files that could run code only download.', code: 'await shed.files.upload(input.files[0])',
+      mock: `<div class="mock"><div class="top"><span>expenses</span><span class="url">Receipts</span></div><div class="in"><div class="row"><span>taxi-0312.jpg</span><span>sam · 1.2 MB</span></div><div class="row"><span>hotel-invoice.pdf</span><span>ana · 340 KB</span></div><div class="row"><span class="new">lunch.png</span><span>you · just now</span></div></div></div>` },
+    { name: 'Connected', title: 'Two apps, one set of data.', text: 'A form your clients fill in and the dashboard your team reads, both live on the same data. Each person only ever gets what both apps let them do.', code: "shed.db('requests', { app: 'intake' })",
+      mock: `<div class="mock"><div class="top"><span>Two apps</span><span class="url">one source</span></div><div class="in pair"><div><div class="h">intake.${esc(host)}</div>New request<br><span class="new">Logo refresh</span></div><div><div class="h">dashboard</div>3 open<br><span class="new">Logo refresh</span></div></div></div>` },
     { name: 'Live', title: 'Every screen updates at once.', text: 'When anyone changes something, every open tab re-renders. Polls, boards and trackers just work in a meeting.', code: '.subscribe(render)',
       mock: `<div class="mock"><div class="top"><span>Two windows</span><span class="url">standup</span></div><div class="in pair"><div><div class="h">Ana</div>Ship it ✓<br><span class="new">Demo at 3pm</span></div><div><div class="h">Sam</div>Ship it ✓<br><span class="new">Demo at 3pm</span></div></div></div>` },
     { name: 'Versions', title: 'Every deploy is kept. Undo takes a second.', text: 'Roll back to any kept version from the dashboard or the terminal. The data stays as it is.', code: 'npx shedcloud rollback standup v3',
@@ -204,7 +246,7 @@ function features(cfg) {
       ${f.mock}
     </div>`).join('\n    ');
   return `<section id="features">
-  <div class="section-head"><div><span class="kicker">What every app gets</span><h2 class="big">No backend to write. It's all built in.</h2></div></div>
+  <div class="section-head"><div><span class="kicker">What every app gets</span><h2 class="big">Everything an app needs. No backend to write.</h2></div></div>
   <div class="feats" id="feats">
     <div class="feat-tabs" role="tablist" aria-label="What every app gets">${tabs}</div>
     <div class="feat-panes">
@@ -261,9 +303,9 @@ export function home(cfg) {
 <div class="hero">
   <div class="hero-grid">
     <div>
-      <h1>A cloud for small software.</h1>
-      <p class="lead">Made something with AI? Shed puts it online behind a link you share like a Google Doc. Sign-in, shared live data and versions included.</p>
-      <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/connect">I use Claude</a><a href="#demos">See the demos</a></div>
+      <h1>Your AI apps, without the lock-in.</h1>
+      <p class="lead">The open alternative to Claude artifacts and ChatGPT Sites. Put what you make in any chat on a real link that anyone can open. Sign-in, a database of its own, file uploads and apps that share data come with it.</p>
+      <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/connect">I use Claude</a><a href="/migrate">Move an app to Shed</a></div>
     </div>
     ${hero(cfg)}
   </div>
@@ -271,14 +313,16 @@ export function home(cfg) {
 
 <section class="why" id="why">
   <span class="kicker">Why Shed</span>
-  <h2 class="big">Small software shouldn’t need big infrastructure.</h2>
-  <p class="body">No cloud account, auth provider, database or pipeline to set up. A small app needs a link, a list of who can open it, somewhere to save things and a way to undo. Shed is exactly that.</p>
-  <div class="segs">
-    <div><span class="sh-tape is-ghost">Teams</span><h3>Tools your team builds with agents</h3><p>The sprint tracker, the on-call board, the lunch order. Share it with the team, and everyone sees the same data, live.</p></div>
-    <div><span class="sh-tape is-ghost">Consultants and agencies</span><h3>Demos and prototypes for clients</h3><p>Send a client a working prototype on its own link. They sign in with their email and try it with real data. Ship changes, and roll back in a second.</p></div>
-    <div><span class="sh-tape is-ghost">No code</span><h3>Things you made in a chat</h3><p>A sign-up sheet, an intake form, a quiz. Connect Shed to Claude and say "put this on Shed". No terminal.</p></div>
+  <h2 class="big">Built in a chat. Not stuck in one.</h2>
+  <p class="body">Claude and ChatGPT make useful apps in minutes. Then the app lives inside that one AI: the people you share it with need an account there, it can’t share data with your other apps, and you can’t take it anywhere else. Shed is the home that doesn’t care which AI built it.</p>
+  <div class="segs pillars">
+    <div><span class="sh-tape is-ghost">01 · No lock-in</span><h3>Yours to keep and move</h3><p>Publish from Claude, ChatGPT, Cursor or a terminal. Shed is open source, so you can run it on your own server, and you can download every entry and upload whenever you like.</p></div>
+    <div><span class="sh-tape is-ghost">02 · Identity</span><h3>Real sign-in for real people</h3><p>Anyone signs in with their email, Google or a passkey. No AI account needed. Give each person view, edit or owner, or open it to your company or anyone with the link.</p></div>
+    <div><span class="sh-tape is-ghost">03 · Database</span><h3>A database for every app</h3><p>Each app gets its own database, kept apart from every other. Filter, sort and total on the server, count votes safely when everyone clicks at once, and upload files.</p></div>
+    <div><span class="sh-tape is-ghost">04 · Connected</span><h3>Apps that share data</h3><p>A client form and your team’s dashboard can use the same data, live, with each app’s privacy rules intact. One line: <code>shed.db('requests', { app: 'intake' })</code>.</p></div>
   </div>
 </section>
+${compare(cfg)}
 
 <section id="start">
   <span class="kicker">How it works</span>
@@ -309,22 +353,22 @@ ${shelf(`demo.${cfg.appsHost}`)}
   <div class="run">
     <div><h3>Hosted</h3><p>We host it, update it and keep it backed up, so you only ever deploy. ${esc(planNames(cfg).free)} is $0 with no card: ${(cfg.freePlan || FREE_DEFAULTS).apps} apps and unlimited viewers.</p>
       <div class="row"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/pricing">Pricing</a></div></div>
-    <div><h3>Self-host</h3><p>Open source (AGPL-3.0, with an MIT-licensed SDK). One Node process and one SQLite file, anywhere Docker runs. The <a href="/docs/self-host">self-host guide</a> covers the rest.</p>
+    <div><h3>Self-host</h3><p>Open source (AGPL-3.0, with an MIT-licensed SDK). One Node process, SQLite, and any S3-compatible bucket for uploads if you want one, anywhere Docker runs. The same apps run unchanged. The <a href="/docs/self-host">self-host guide</a> covers the rest.</p>
       ${cmd(['git clone https://github.com/emergentai/shed && cd shed', 'docker build -t shed . && docker run -p 8080:8080 -v shed:/data \\', '    -e SHED_BASE_URL=https://shed.example.com shed'])}</div>
   </div>
-  <div class="pointer"><p><b>Reviewing Shed for your company?</b> Every app has its own origin, people sign in with their email, the server checks every role on every call, and nothing you upload runs on the server.</p><a class="sh-btn is-quiet" href="/docs/security">How Shed is secured</a></div>
+  <div class="pointer"><p><b>Reviewing Shed for your company?</b> Every app has its own origin and its own database, people sign in with their email, the server checks every role on every call, and nothing you upload runs on the server.</p><a class="sh-btn is-quiet" href="/docs/security">How Shed is secured</a></div>
 </section>
 </div>`;
 
   const band = `<div class="band"><div class="sh-frame">
-  <h2>Small software deserves a home.</h2>
+  <h2>Your apps. Your data. Any AI.</h2>
   <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="${REPO}">View on GitHub</a></div>
 </div></div>`;
 
-  return layout('A cloud for small software', body, null, {
+  return layout('The open alternative to Claude artifacts and ChatGPT Sites', body, null, {
     after: band,
-    description: 'Made something with AI? Shed puts it online behind a link you share like a Google Doc, with sign-in, shared live data and versions. For team tools, client demos and things you made in a chat.',
+    description: 'Shed is the open alternative to Claude artifacts and ChatGPT Sites. Put what you make with any AI on a real link: sign-in for anyone, a database for every app, file uploads, and apps that share data. Open source, no lock-in.',
     head: `<style>${CSS}${HERO_CSS}${PROMPT_CSS}</style>`,
-    nav: [['#start', 'How it works'], ['#demos', 'Demos'], ['/connect', 'AI chats'], ['/migrate', 'Move to Shed'], ['/docs/security', 'Security'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']],
+    nav: [['#compare', 'Compare'], ['#start', 'How it works'], ['#demos', 'Demos'], ['/connect', 'AI chats'], ['/migrate', 'Move to Shed'], ['/docs/security', 'Security'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], [REPO, 'GitHub']],
   });
 }
