@@ -36,6 +36,9 @@ Limits follow the app: a [team](teams.md) app has Cloud Team's limits whoever ma
 | Records per `list` | 1,000 by default, up to 5,000 with `{ limit }`. |
 | Sign-in emails | 5 per email address and 20 per visitor every 10 minutes. |
 | Live-update connections | 8 per visitor, 150 per server. |
+| Uploads | Off unless the server sets `SHED_UPLOADS=on`. Then 25 MB a file and 1 GB per app (`SHED_MAX_UPLOAD_MB`, `SHED_MAX_UPLOADS_MB`), and 120 uploads per visitor every 10 minutes. |
+| New-entry emails | One email every couple of minutes per app, at most 24 a day. |
+| Visitors | Kept for 90 days; owners see the last 30. |
 
 There are no limits on how many apps you have, how many people you share with, or how many requests apps make.
 

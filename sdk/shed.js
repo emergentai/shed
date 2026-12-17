@@ -7,6 +7,7 @@
 //   const todos = shed.db('todos');
 //   await todos.add({ text: 'Ship it' });       // stored server-side, shared with everyone who has access
 //   todos.subscribe((records) => render(records)); // live: fires on every change by anyone
+//   const file = await shed.files.upload(input.files[0]); // { id, name, type, size, url }: save it in a record
 (function () {
   async function call(method, path, body) {
     const r = await fetch('/_shed/' + path, {
@@ -58,6 +59,26 @@
     };
   }
 
+  // Files people upload: a photo, a receipt, a CV. upload() returns { id, name, type, size, url }; keep it in a
+  // record so others can find it (the url opens for anyone who can open the app).
+  const files = {
+    async upload(file, opts = {}) {
+      if (!file || typeof file.size !== 'number') throw new Error('Pass a File, e.g. input.files[0].');
+      const r = await fetch('/_shed/files' + (opts.anonymous ? '?anonymous=1' : ''), {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'x-shed': '1', 'content-type': file.type || 'application/octet-stream', 'x-shed-filename': encodeURIComponent(opts.name || file.name || 'file') },
+        body: file,
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error(j.error || r.statusText); e.status = r.status; throw e; }
+      return j;
+    },
+    // Your own uploads; an owner gets everyone's.
+    list: async () => (await call('GET', 'files')).files,
+    remove: (id) => call('DELETE', 'files/' + encodeURIComponent(typeof id === 'object' ? id.id : id)),
+  };
+
+
   const RANK = { none: 0, viewer: 1, editor: 2, owner: 3 };
   const NEED = { view: 'viewer', edit: 'editor', own: 'owner' };
   let mePromise = null;
@@ -69,6 +90,7 @@
     login: () => { location.href = '/_shed/login?next=' + encodeURIComponent(location.pathname + location.search); },
     logout: () => { location.href = '/_shed/logout'; },
     db,
+    files,
     on: (fn) => { listeners.add(fn); stream(); return () => listeners.delete(fn); },
   };
 })();

@@ -82,8 +82,13 @@ Anything that runs in a web page: an HTML page, or a React component like a Clau
 
 - **Saved data works.** Things people type in (votes, names, rows in a tracker) are saved on Shed and everyone with access sees them, live. Claude artifacts that save data with `window.storage` work as they are: shared data is shared by everyone with access.
 - **People who can only view can't save.** For a poll, form or sign-up sheet, share it with "can edit".
-- **No secret keys and no AI inside the page.** A page can't call paid services that need a key, and artifacts that call Claude from inside the page won't do that on Shed.
-- **Claude's built-in components.** Artifacts that import from `@/components/ui` (shadcn/ui) need those parts rewritten as plain elements first. Claude does this when you ask it to put the artifact on Shed.
+- **No secret keys and no AI inside the page.** A page can't call paid services that need a key, and artifacts that call Claude from inside the page (`window.claude`) won't do that on Shed.
+- **Claude's built-in components work.** Artifacts that import from `@/components/ui` (shadcn/ui) run as they are.
+- **Owners get more on the app's page:** who opened it, an email when someone adds an entry, showing it on your own website, and **Download everything**.
+
+## Move an app from ChatGPT Sites or a Claude artifact
+
+Open **Move to Shed** (`/migrate`) and click **Move it with ChatGPT** or **Move it with Claude**. A new chat opens with the steps written out: it asks which app, publishes the code on Shed, brings over the data you paste (uploaded files can't come over yet), and shares it with the same people. For the best result, click **Copy the prompt** instead and paste it into the chat where you built the app, so the chat already has the code. Connect Shed to that chat app first.
 
 ## Move an app from ChatGPT Sites or a Claude artifact
 
@@ -99,4 +104,4 @@ See and disconnect your connections on [Connect AI apps](https://shedcloud.dev/c
 
 The connector is a remote [MCP](https://modelcontextprotocol.io) server at `/mcp` (Streamable HTTP). Shed is its own OAuth 2.1 authorization server: protected-resource and authorization-server metadata under `/.well-known/`, dynamic client registration at `/oauth/register`, client ID metadata documents, PKCE (S256), the `iss` response parameter, and rotating refresh tokens. Access tokens last an hour; refresh tokens sixty days. A self-hosted Shed serves the same connector at its own address.
 
-Tools: `publish_app` (a new app), `update_app` (change an existing one), `copy_app`, `share_app`, `list_apps`, `get_app`, `get_app_code`, `get_app_data`, `add_entries`, `update_entry`, `remove_entries`, `restore_version`, `delete_app`, `my_account`. `publish_app` and `copy_app` take an optional `team` (a team's address or name, as `my_account` lists them) to make the new app in that team, and `share_app` takes `team` (`off`, `view`, `edit`) to set what the team can do with a team app. Each tool carries explicit `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations. Anything that replaces, removes or takes away access is marked destructive, even when it can be undone, so chat apps may ask before doing it.
+Tools: `publish_app` (a new app), `update_app` (change an existing one), `copy_app`, `share_app`, `list_apps`, `get_app`, `get_app_code`, `get_app_data`, `add_entries`, `update_entry`, `remove_entries`, `restore_version`, `delete_app`, `change_app_settings` (new-entry emails, embedding on a website), `my_account`. `publish_app` and `copy_app` take an optional `team` (a team's address or name, as `my_account` lists them) to make the new app in that team, and `share_app` takes `team` (`off`, `view`, `edit`) to set what the team can do with a team app. Each tool carries explicit `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations. Anything that replaces, removes or takes away access is marked destructive, even when it can be undone, so chat apps may ask before doing it.

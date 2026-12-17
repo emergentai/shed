@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS passkeys (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, public_key TEXT NOT NULL, alg INTEGER NOT NULL,
   sign_count INTEGER NOT NULL DEFAULT 0, transports TEXT, name TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER);
 CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys(user_id);
+CREATE TABLE IF NOT EXISTS files (
+  app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, id TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL,
+  size INTEGER NOT NULL, created_by TEXT, created_at INTEGER NOT NULL, PRIMARY KEY (app_slug, id));
+CREATE TABLE IF NOT EXISTS visits (
+  app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, day INTEGER NOT NULL, visitor TEXT NOT NULL, email TEXT,
+  views INTEGER NOT NULL, last_at INTEGER NOT NULL, PRIMARY KEY (app_slug, day, visitor));
 CREATE TABLE IF NOT EXISTS passkey_challenges (
   challenge_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT, expires_at INTEGER NOT NULL);
 `;
@@ -81,6 +87,8 @@ export function openStore(file) {
   // Added in 0.10: an admin viewing Shed as someone else, read only. actor_id is the admin; the session is the person's.
   if (!hasCol('sessions', 'actor_id')) db.exec('ALTER TABLE sessions ADD COLUMN actor_id TEXT');
   if (!hasCol('app_codes', 'actor_id')) db.exec('ALTER TABLE app_codes ADD COLUMN actor_id TEXT');
+  // Added in 0.11: an app's own settings, set by its owners: { notify, embed }. See server.js appSettings.
+  if (!hasCol('apps', 'settings')) db.exec('ALTER TABLE apps ADD COLUMN settings TEXT');
   // Before 0.6 the no-limits plan was stored as 'team'; that name now means Cloud Team, which comes from membership.
   db.exec("UPDATE users SET plan = 'unlimited' WHERE plan = 'team'");
   const q = (sql) => db.prepare(sql);
@@ -299,6 +307,33 @@ export function openStore(file) {
     deleteApp(slug) { q('DELETE FROM apps WHERE slug = ?').run(slug); },
     setAppTeam(slug, team) { q('UPDATE apps SET team_slug = ?, updated_at = ? WHERE slug = ?').run(team, now(), slug); },
     setTeamRole(slug, role) { q('UPDATE apps SET team_role = ? WHERE slug = ?').run(role, slug); },
+    setSettings(slug, settings) { q('UPDATE apps SET settings = ? WHERE slug = ?').run(settings && Object.keys(settings).length ? JSON.stringify(settings) : null, slug); },
+
+
+    // ---- files people upload in an app (the bytes are on disk; this is what's known about them)
+    addFile(f) {
+      q('INSERT INTO files (app_slug, id, name, type, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(f.app_slug, f.id, f.name, f.type, f.size, f.created_by, f.created_at);
+    },
+    file(slug, id) { return q('SELECT * FROM files WHERE app_slug = ? AND id = ?').get(slug, id) || null; },
+    files(slug, by = undefined, limit = 1000) {
+      return by === undefined ? q('SELECT * FROM files WHERE app_slug = ? ORDER BY created_at DESC LIMIT ?').all(slug, limit)
+        : q('SELECT * FROM files WHERE app_slug = ? AND created_by IS ? ORDER BY created_at DESC LIMIT ?').all(slug, by, limit);
+    },
+    deleteFile(slug, id) { return q('DELETE FROM files WHERE app_slug = ? AND id = ?').run(slug, id).changes === 1; },
+    fileBytes(slug) { return q('SELECT COALESCE(SUM(size), 0) AS n, COUNT(*) AS c FROM files WHERE app_slug = ?').get(slug); },
+
+    // ---- visits: who opened an app, per day. visitor is an email, or a daily pseudonym for someone not signed in.
+    visit(slug, day, visitor, email) {
+      q(`INSERT INTO visits VALUES (?, ?, ?, ?, 1, ?) ON CONFLICT DO UPDATE SET views = views + 1, last_at = excluded.last_at`).run(slug, day, visitor, email, now());
+    },
+    visitStats(slug, sinceDay) {
+      const days = q('SELECT day, COUNT(*) AS visitors, SUM(views) AS views FROM visits WHERE app_slug = ? AND day >= ? GROUP BY day ORDER BY day').all(slug, sinceDay);
+      const people = q(`SELECT email, SUM(views) AS views, MAX(last_at) AS last_at, MIN(day) AS first_day FROM visits
+        WHERE app_slug = ? AND day >= ? AND email IS NOT NULL GROUP BY email ORDER BY last_at DESC LIMIT 200`).all(slug, sinceDay);
+      const total = q('SELECT COUNT(DISTINCT visitor) AS visitors, COALESCE(SUM(views), 0) AS views FROM visits WHERE app_slug = ? AND day >= ?').get(slug, sinceDay);
+      return { days, people, total };
+    },
+    purgeVisits(beforeDay) { q('DELETE FROM visits WHERE day < ?').run(beforeDay); },
 
     // ---- teams (Cloud Team): a name, an address, members and their apps
     team(slug) { return slug ? q('SELECT * FROM teams WHERE slug = ?').get(slug) : undefined; },

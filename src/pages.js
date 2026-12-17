@@ -591,6 +591,21 @@ const APP_CSS = `
 .grant.is-sub::before { content: ""; position: absolute; left: 6px; top: 0; height: 50%; width: 10px; border-left: 1.5px solid var(--hair); border-bottom: 1.5px solid var(--hair) }
 .grant.is-sub[hidden] { display: none }
 .versions .sh-mono { min-width: 0 }
+.stats { display: flex; gap: 40px; flex-wrap: wrap; align-items: flex-end }
+.stat b { display: block; font: 700 40px/1 var(--sans); font-stretch: 110% } .stat span { font-size: 14px; color: var(--ink-2) }
+.bars { display: flex; align-items: flex-end; gap: 2px; height: 56px; margin-top: 20px; border-bottom: 1px solid var(--hair) }
+.bars i { flex: 1; height: 100%; display: flex; align-items: flex-end; cursor: default }
+.bars i::after { content: ''; display: block; width: 100%; height: var(--h); min-height: 0; background: var(--ink); border-radius: 4px 4px 0 0 }
+.bars i.is-zero::after { height: 0 }
+.bars i:hover::after { background: var(--signal) }
+.bars-axis { display: flex; justify-content: space-between; font: 12px/1.6 var(--mono); color: var(--mute); margin-top: 4px }
+.opt { display: flex; gap: 12px; align-items: flex-start; text-transform: none; letter-spacing: 0; font: 600 16px/1.45 var(--sans); color: var(--ink) }
+.opt input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--ink) }
+.opt small { display: block; color: var(--ink-2); font: 400 14px/1.5 var(--sans); margin-top: 2px }
+.kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px 14px; align-items: center; margin-top: 16px }
+.kv > span { font-size: 14px; color: var(--ink-2) }
+@media (max-width: 560px) { .kv { grid-template-columns: 1fr } }
+.snippet { font: 13px/1.5 var(--mono); background: var(--paper-2); padding: 10px 12px; margin-top: 12px; overflow-x: auto; white-space: pre }
 @media (max-width: 860px) { .set { grid-template-columns: 1fr; gap: 20px; padding: 30px 0 } .set-h p { max-width: 60ch } }
 @media (max-width: 560px) { .grant { flex-wrap: wrap } .grant select, .grant input { width: 100% } }
 `;
@@ -645,10 +660,29 @@ async function load() {
     a.versions.slice(0, 6).map((v) => '<div><span class="sh-mono">v' + v.version + ' <span class="sh-mute">' + ago(v.created_at) + ' · ' + esc(v.created_by) + '</span></span>' +
       (v.version === a.version ? '<span class="sh-tape is-signal">Live</span>' : '<button class="is-quiet is-small" data-restore="' + v.version + '">Restore</button>') + '</div>').join('') + '</div>' +
     (a.versions.length > 6 ? '<p class="sh-mute" style="font-size:14px;margin-top:10px">' + (a.versions.length - 6) + ' older versions: <code>npx shedcloud info ' + esc(SLUG) + '</code></p>' : '');
+  const v = a.visits, st = a.settings;
+  const peak = Math.max(1, ...v.daily.map((d) => d.visitors));
+  const visits = '<div class="stats"><div class="stat"><b>' + v.visitors + '</b><span>' + (v.visitors === 1 ? 'visitor' : 'visitors') + ', last 30 days</span></div><div class="stat"><b>' + v.views + '</b><span>page views</span></div></div>' +
+    '<div class="bars" role="img" aria-label="Visitors per day over the last 30 days">' + v.daily.map((d) => '<i class="' + (d.visitors ? '' : 'is-zero') + '" style="--h:' + Math.round(d.visitors / peak * 100) + '%" title="' + d.date + ': ' + d.visitors + ' visitor' + (d.visitors === 1 ? '' : 's') + ', ' + d.views + ' view' + (d.views === 1 ? '' : 's') + '"></i>').join('') + '</div>' +
+    '<div class="bars-axis"><span>' + v.daily[0].date + '</span><span>today</span></div>' +
+    (v.people.length ? '<p style="margin:22px 0 6px"><b>Signed-in people who opened it</b></p><div class="people">' + v.people.map((x) => '<div><span class="sh-mono">' + esc(x.email) + '</span><span class="sh-mute" style="font-size:14px">' + ago(x.last_at) + ' · ' + x.views + (x.views === 1 ? ' view' : ' views') + '</span></div>').join('') + '</div>'
+      : '<p class="sh-mute" style="margin-top:18px;font-size:14px">' + (v.visitors ? 'Nobody signed in has opened it yet: visitors without an account are counted but not named.' : 'Nobody but its owners has opened it yet. Share the link, and visits show up here.') + '</p>');
+  const files = !a.files ? '' : a.files.count ? '<p class="sh-mute" style="font-size:14px">' + a.files.count + (a.files.count === 1 ? ' file, ' : ' files, ') + (a.files.bytes < 1048576 ? Math.max(1, Math.round(a.files.bytes / 1024)) + ' KB' : (a.files.bytes / 1048576).toFixed(1) + ' MB') + '</p><div class="people">' +
+      a.files.recent.map((f) => '<div><span class="sh-mono"><a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.name) + '</a> <span class="sh-mute">' + Math.max(1, Math.round(f.size / 1024)) + ' KB · ' + esc(f.created_by || 'anonymous') + ' · ' + ago(f.created_at) + '</span></span><button class="is-quiet is-small" data-file="' + esc(f.id) + '">Remove</button></div>').join('') + '</div>'
+    : '<p class="sh-mute">No uploads yet. Pages upload with <code>shed.files.upload(file)</code>; ask your AI to add a file field.</p>';
+  const notify = '<label class="opt"><input type="checkbox" data-set="notify"' + (st.notify ? ' checked' : '') + '><span>Email me when someone adds an entry<small>To ' + esc(a.owner) + '. Entries are gathered for a couple of minutes into one email. Your own entries, and ones you add from a chat, are left out.</small></span></label>';
+  const iframe = '<iframe src="' + a.url + '" style="width:100%;height:700px;border:0"></iframe>';
+  const embed = '<form data-act="embed"><div class="add" style="grid-template-columns:1fr auto"><input name="sites" value="' + esc(st.embed.join(', ')) + '" placeholder="acme.com, www.acme.com" aria-label="Websites that may show this app"><button>Save</button></div></form>' +
+    (st.embed.length ? '<p class="sh-mute" style="font-size:14px;margin-top:12px">Paste this into a page on ' + esc(st.embed.join(' or ')) + ':</p><div class="snippet">' + esc(iframe) + '</div>' +
+      (a.public_role === 'none' ? '<p class="sh-note" style="margin-top:12px">Visitors to your site will be asked to sign in, and most browsers block that inside a frame. For a public form, set <b>Anyone with the link</b> above.</p>' : '') : '');
   el.innerHTML = head +
+    section('Visitors', 'Who opened it, not counting owners. People without an account are counted, never named.', visits) +
     section('People', 'They sign in with the email you add here. Viewers are free.', people) +
     section('General access', 'On top of the people above. Right now: <b>' + esc(access(a)) + '</b>.', general) +
-    section('Entries', 'What people have entered in the app. Remove a duplicate or a mistake here, or download it all.', '<div id="entries"><p class="sh-mute">Loading…</p></div>') +
+    section('Entries', 'What people have entered in the app. Remove a duplicate or a mistake here, or download it all.', '<div id="entries"><p class="sh-mute">Loading…</p></div><p style="margin-top:16px"><button class="is-quiet is-small" data-export>Download everything (JSON)</button></p>') +
+    (a.files ? section('Uploads', 'Files people added in the app: photos, receipts, documents.', files) : '') +
+    section('Emails', 'Hear about new entries without opening the app.', notify) +
+    section('On your website', 'Show the app inside pages on sites you name. Every other site is blocked from framing it.', embed) +
     section('Versions', 'Every publish is a new version. Restoring changes the code people see; data stays as it is.', versions +
       '<p class="sh-mute" style="margin-top:14px;font-size:14px">To change it, ask Claude in a chat (<a href="/connect">connect Claude</a> first), or deploy again from a terminal.</p>') +
     (a.owner === ME ? section('Delete app', 'Removes the app, its ' + plural(a.versions.length, 'version') + ' and ' + plural(a.records, 'entry').replace('entrys', 'entries') + ' for good, and frees its name. There is no undo.',
@@ -701,7 +735,26 @@ const share = async (body) => {
   } catch (err) { alert(err.message); }
   await load();
 };
+const saveSettings = async (body) => { try { await api('/api/apps/' + SLUG + '/settings', body); } catch (err) { alert(err.message); } await load(); };
 document.addEventListener('click', async (e) => {
+  const fx = e.target.closest('[data-file]');
+  if (fx) {
+    if (!confirm('Remove this file for good? Entries that link to it will show a broken link.')) return;
+    fx.disabled = true;
+    try { await api('/api/apps/' + SLUG + '/files/' + encodeURIComponent(fx.dataset.file), null, 'DELETE'); } catch (err) { alert(err.message); }
+    return load();
+  }
+  const ex = e.target.closest('[data-export]');
+  if (ex) {
+    ex.disabled = true;
+    try {
+      const r = await fetch('/api/apps/' + SLUG + '/export', { headers: { 'x-shed-csrf': '1' } });
+      if (!r.ok) throw new Error((await r.json()).error);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = SLUG + '-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
+    } catch (err) { alert(err.message); }
+    ex.disabled = false;
+    return;
+  }
   const c = e.target.closest('[data-copy-link]');
   if (c) { await navigator.clipboard.writeText(c.dataset.copyLink); c.textContent = 'Copied'; setTimeout(() => (c.textContent = 'Copy link'), 1400); return; }
   const del = e.target.closest('[data-delete]');
@@ -723,12 +776,15 @@ document.addEventListener('click', async (e) => {
 const outsideOwner = (email, role) => role === 'owner' && ORG && !email.trim().toLowerCase().endsWith('@' + ORG)
   && !confirm(email + ' is outside ' + ORG + '. As an owner they can deploy, share and delete data. Make them an owner?');
 document.addEventListener('submit', (e) => {
+  const em = e.target.closest('[data-act=embed]');
+  if (em) { e.preventDefault(); return saveSettings({ embed: em.sites.value }); }
   const f = e.target.closest('[data-act=add]'); if (!f) return; e.preventDefault();
   if (outsideOwner(f.email.value, f.role.value)) return;
   share({ members: [{ email: f.email.value, role: f.role.value }], invite: f.invite.checked });
 });
 document.addEventListener('change', (e) => {
   const s = e.target;
+  if (s.dataset.set === 'notify') return saveSettings({ notify: s.checked });
   if (s.dataset.k === 'public_role' && s.value === 'editor' && !confirm("Anyone with the link will be able to change this app's data, without signing in. Continue?")) return load();
   if (s.dataset.member && outsideOwner(s.dataset.member, s.value)) return load();
   if ('domain' in s.dataset) share({ signin_domain: s.value });

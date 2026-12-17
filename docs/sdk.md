@@ -249,6 +249,31 @@ Calls `fn(change)` after every change to any collection in the app. Returns a fu
 shed.on((change) => log(`${change.by} changed ${change.collection}/${change.id}`));
 ```
 
+## Files
+
+### Uploads
+
+:::note
+Uploads are off unless the server turns them on with `SHED_UPLOADS=on` (see [Self-host](self-host.md)). Where they're off, these calls fail with `404`.
+:::
+
+`shed.files.upload(file)` saves a file people pick (a photo, a receipt, a PDF) and returns `{ id, name, type, size, url }`. Save that object in a record, and show or link `url`. Anyone who can open the app can open the file; people with "can edit" can upload.
+
+```js title="index.html"
+const input = document.querySelector('input[type=file]');
+const receipt = await shed.files.upload(input.files[0]);
+await shed.db('claims').add({ amount: 42, receipt });
+// Later: <a href="${claim.receipt.url}">${claim.receipt.name}</a>, or <img src=…> for a photo.
+```
+
+| Call | Does |
+|---|---|
+| `shed.files.upload(file, { anonymous })` | Saves the file. With `anonymous: true`, no email is kept with it. |
+| `shed.files.list()` | Your own uploads; an owner gets everyone's, with `created_by`. |
+| `shed.files.remove(id)` | Deletes one. Its uploader or an owner can. |
+
+Images, PDFs, audio, video and plain text open in the browser; anything else, HTML included, downloads. Owners see and remove uploads on the app's page in Shed, and **Download everything** there includes the list. Sizes are in [Limits](limits.md).
+
 ## Errors
 
 ### Error handling
@@ -261,7 +286,8 @@ Every call that fails throws an `Error` whose `message` is readable and whose `s
 | `401` | Not signed in. | Call `shed.login()`. |
 | `403` | Signed in, but a viewer tried to write. | Hide the control; tell them who to ask. |
 | `404` | `update` or `remove` on a record that doesn't exist. | Usually safe to ignore. |
-| `413` | The record is over 256 KB, or the app has 50,000 records. | Store less per record, or clean up. |
+| `413` | The record is over 256 KB, the app has 50,000 records, or an upload is too big. | Store less per record, or clean up. |
+| `429` | Too many uploads for now. | Show the message; try again later. |
 
 ```js
 try {
@@ -288,6 +314,10 @@ The SDK is a thin wrapper over a JSON API on the app's own address. Use it direc
 | `PATCH /_shed/db/<collection>/<id>` | `update` |
 | `DELETE /_shed/db/<collection>/<id>` | `remove` → `{ deleted: id }` |
 | `GET /_shed/events` | Server-sent events, one `data:` line per change |
+| `POST /_shed/files` | `shed.files.upload`: the file as the body, its type as `Content-Type`, its name in `X-Shed-Filename` |
+| `GET /_shed/files` | `shed.files.list` → `{ files: [...] }` |
+| `GET /_shed/files/<id>` | The file itself (no `X-Shed` needed, so it works in `<img>` and links) |
+| `DELETE /_shed/files/<id>` | `shed.files.remove` |
 
 Errors come back as `{ "error": "message" }` with the status above.
 

@@ -60,6 +60,8 @@ Put any TLS-terminating proxy or load balancer in front that sends both `shed.ex
 | `SHED_DATA` | `--data` | Where the data folder lives (`/data` in the image). |
 | `PORT`, `HOST` | `--port`, `--host` | Where to listen (8080). |
 | `SHED_MAX_DEPLOY_MB` | `--max-deploy-mb` | Largest deploy accepted (50). |
+| `SHED_UPLOADS` | `--uploads` | `on` lets pages upload files (`shed.files`): photos, receipts, documents, stored in the data folder. Off by default; size your disk for it first. |
+| `SHED_MAX_UPLOAD_MB`, `SHED_MAX_UPLOADS_MB` | `--max-upload-mb`, `--max-uploads-mb` | With `SHED_UPLOADS`: largest file a page can upload (25), and the most uploads one app can hold (1024). |
 | `SHED_CLIENT_IP_HEADER` | `--client-ip-header` | Behind a proxy, the header holding the visitor's IP, such as `fly-client-ip` or `x-real-ip`, for per-visitor limits. Only set it if your proxy overwrites that header. |
 | `SHED_ALERT_EMAILS` | `--alert-emails` | Who gets alert emails (server errors, failing sign-in emails, crashes, a filling disk). Defaults to the addresses in `SHED_ADMIN_EMAILS`. Needs `RESEND_API_KEY`. |
 | `SHED_ALERT_WEBHOOK` | `--alert-webhook` | A Slack or Discord incoming-webhook URL that also gets alerts. |

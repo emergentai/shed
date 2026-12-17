@@ -26,11 +26,15 @@ const IMPORTS = {
   'chart.js': 'https://esm.sh/chart.js@4.4.6',
   'chart.js/auto': 'https://esm.sh/chart.js@4.4.6/auto',
   xlsx: 'https://esm.sh/xlsx@0.18.5',
+  // shadcn/ui, as Claude artifacts import it: Shed's own copy of the components (sdk/ui.js).
+  '@/': '/_shed/ui/',
 };
+// The "@/..." paths Shed provides. Anything else under "@/" was a file in someone's own project.
+const SHADCN = /^@\/(components\/ui\/[a-z0-9-]+|lib\/utils|hooks\/use-(toast|mobile))$/;
 
-/** Imports a React component can't have on Shed: shadcn/ui's local files. */
+/** Imports a React component can't have on Shed: local files of a project, other than shadcn/ui's, which Shed provides. */
 export function unsupportedImports(code) {
-  return [...new Set([...String(code).matchAll(/from\s+['"](@\/[^'"]+)['"]/g)].map((m) => m[1]))];
+  return [...new Set([...String(code).matchAll(/from\s+['"](@\/[^'"]+)['"]/g)].map((m) => m[1]))].filter((p) => !SHADCN.test(p));
 }
 
 /**
@@ -40,7 +44,7 @@ export function unsupportedImports(code) {
  */
 export function reactPage(code, title = 'App') {
   const bad = unsupportedImports(code);
-  if (bad.length) throw new HttpError(400, `This component imports ${bad.join(', ')}, which only exists inside Claude. Replace those parts with plain HTML elements styled with Tailwind classes, then publish again.`);
+  if (bad.length) throw new HttpError(400, `This component imports ${bad.join(', ')}, a file from the project it was made in. Put that code in the component itself, then publish again. (shadcn/ui imports, "@/components/ui/...", work as they are.)`);
   const src = JSON.stringify(String(code)).replace(/</g, '\\u003c');
   const map = JSON.stringify({ imports: IMPORTS });
   return `<!DOCTYPE html>
@@ -64,7 +68,7 @@ try {
   const out = Babel.transform(source, { filename: 'app.tsx', presets: [['react', { runtime: 'automatic' }], ['typescript', { isTSX: true, allExtensions: true }]] }).code;
   // Bare imports ("lucide-react", "some-lib") resolve through the import map, or else esm.sh.
   const code = out.replace(/(from\\s*|import\\s*\\(?\\s*)(['"])([^'"./][^'"]*)\\2/g, (m, pre, q, name) => {
-    const known = name in ${JSON.stringify(Object.fromEntries(Object.keys(IMPORTS).map((k) => [k, 1])))} || name.startsWith('react/') || name.startsWith('react-dom/');
+    const known = name in ${JSON.stringify(Object.fromEntries(Object.keys(IMPORTS).map((k) => [k, 1])))} || name.startsWith('react/') || name.startsWith('react-dom/') || name.startsWith('@/');
     return known || /^https?:/.test(name) ? m : pre + q + 'https://esm.sh/' + name + '?external=react,react-dom' + q;
   });
   const mod = await import(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
@@ -87,7 +91,7 @@ export function withSdk(html, { shareSaved = false } = {}) {
     s = head ? s.replace(head[0], head[0] + tags) : tags + s;
   }
   const needsStorage = /window\.storage|\bstorage\.(get|set|list|delete)\(/.test(s) && !s.includes('/_shed/storage.js');
-  const needsSdk = !s.includes('/_shed/sdk.js') && (needsStorage || /\bshed\.(db|me|can|login|on)\b/.test(s));
+  const needsSdk = !s.includes('/_shed/sdk.js') && (needsStorage || /\bshed\.(db|me|can|login|on|files)\b/.test(s));
   if (!needsSdk && !needsStorage) return s;
   const tags = (needsSdk ? '<script src="/_shed/sdk.js"></script>' : '') + (needsStorage ? '<script src="/_shed/storage.js"></script>' : '');
   const head = s.match(/<head[^>]*>/i);

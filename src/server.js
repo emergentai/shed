@@ -39,6 +39,8 @@ const ASSETS = new Map([
   // window.storage for pages made as Claude artifacts (see wrap.js).
   ['/_shed/storage.js', { body: Buffer.from(STORAGE_JS), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
   ['/_shed/shared-storage.js', { body: Buffer.from(SHARED_STORAGE_JS), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
+  // shadcn/ui for Claude artifacts: "@/components/ui/button" maps to /_shed/ui/components/ui/button, which re-exports this.
+  ['/_shed/ui.js', { body: fs.readFileSync(path.join(SDK_DIR, 'ui.js')), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
   ['/_shed/kit.css', { body: fs.readFileSync(path.join(SDK_DIR, 'kit.css')), type: 'text/css; charset=utf-8', cache: 'public, max-age=300' }],
   // Shed's icon, for its own pages on any host. The platform host also answers the root paths browsers ask for.
   ['/_shed/favicon.svg', { body: fs.readFileSync(path.join(SDK_DIR, 'favicon.svg')), type: 'image/svg+xml', cache: 'public, max-age=86400' }],
@@ -55,7 +57,12 @@ const ASSETS = new Map([
   }]) : []),
 ]);
 const ROOT_ICONS = new Map([['/favicon.ico', '/_shed/favicon.ico'], ['/favicon.svg', '/_shed/favicon.svg'], ['/apple-touch-icon.png', '/_shed/apple-touch-icon.png'], ['/apple-touch-icon-precomposed.png', '/_shed/apple-touch-icon.png']]);
+const UI_REEXPORT = Buffer.from("export * from '/_shed/ui.js';\n");
 function serveAsset(res, p) {
+  if (p.startsWith('/_shed/ui/') && /^\/_shed\/ui\/[a-z0-9/-]{1,80}(\.[jt]sx?)?$/.test(p)) {
+    send(res, 200, UI_REEXPORT, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' });
+    return true;
+  }
   const a = ASSETS.get(p);
   if (!a) return false;
   send(res, 200, a.body, { 'Content-Type': a.type, 'Cache-Control': a.cache, 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' });
@@ -137,6 +144,13 @@ export function createShed(opts = {}) {
     maxRecordBytes: 256 * 1024,
     maxRecordsPerApp: opts.maxRecordsPerApp || 50000,
     maxDataBytesPerApp: opts.maxDataBytesPerApp || 100 * 1024 * 1024,
+    // Files people upload in an app (shed.files): all of one app's together, and the largest single file.
+    maxFilesBytesPerApp: opts.maxFilesBytesPerApp || 1024 * 1024 * 1024,
+    maxFileBytes: opts.maxFileBytes || 25 * 1024 * 1024,
+    // Off unless the server turns them on (SHED_UPLOADS=on): uploads paused on Shed Cloud, 17 Dec 2026.
+    uploads: !!opts.uploads,
+    // "Email me new entries": how long Shed waits to gather entries into one email.
+    notifyDelayMs: opts.notifyDelayMs ?? 2 * 60e3,
     keepVersions: opts.keepVersions || 20,
     allowedEmails: opts.allowedEmails || null, // optional (email) => boolean, for invite-only servers
     sendEmail: opts.sendEmail || defaultSendEmail,
@@ -236,6 +250,7 @@ export function createShed(opts = {}) {
   // Expired sign-in links, device codes, handoff codes and sessions are deleted, and old rate-limit entries dropped.
   const sweep = setInterval(() => {
     store.purgeExpired();
+    store.purgeVisits(Math.floor(Date.now() / 864e5) - 90);
     tel.purge();
     tel.checkDisk();
     const cutoff = Date.now() - 60 * 60e3;
@@ -286,6 +301,11 @@ export function createShed(opts = {}) {
       throw new HttpError(409, 'Pick a different title: that address is taken.');
     },
     deploy: (user, slug, body) => deployFiles(user, slug, body),
+    settings: (user, app, body) => changeSettings(user, app, body),
+    appUrl: (slug) => appUrl(slug),
+    visits: (app) => visitsFor(app),
+    settingsOf: (app) => settingsOut(app),
+    files: (app) => { const f = store.fileBytes(app.slug); return { count: f.c, bytes: f.n }; },
     share: (user, app, body) => shareApp(user, app, body),
     info: (user, app) => ({ ...describe(app, user), members: store.members(app.slug), versions: store.versions(app.slug), records: store.countRecords(app.slug) }),
     async code(app) {
@@ -431,7 +451,7 @@ export function createShed(opts = {}) {
       return out;
     },
   };
-  const remote = createRemoteMcp({ ops, origin, tel });
+  const remote = createRemoteMcp({ ops, origin, tel, uploads: cfg.uploads });
   const MCP_CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Expose-Headers': 'www-authenticate' };
   async function mcpEndpoint(req, res) {
     if (req.method === 'OPTIONS') return send(res, 204, '', MCP_CORS);
@@ -494,11 +514,13 @@ export function createShed(opts = {}) {
     }
     throw new HttpError(409, 'Pick a different name: that address is taken.');
   }
-  const serverLimits = () => ({ apps: Infinity, deployBytes: cfg.maxDeployBytes, recordsPerApp: cfg.maxRecordsPerApp, dataBytesPerApp: cfg.maxDataBytesPerApp, keepVersions: cfg.keepVersions, members: Infinity });
+  const serverLimits = () => ({ apps: Infinity, deployBytes: cfg.maxDeployBytes, recordsPerApp: cfg.maxRecordsPerApp, dataBytesPerApp: cfg.maxDataBytesPerApp, keepVersions: cfg.keepVersions, members: Infinity,
+    filesBytesPerApp: cfg.maxFilesBytesPerApp, fileBytes: cfg.maxFileBytes });
   function limitsFor(user) {
     const f = cfg.freePlan;
     if (planFor(user) === 'free') {
-      return { apps: f.apps, deployBytes: f.deploy_mb * 1024 * 1024, recordsPerApp: f.records, dataBytesPerApp: f.data_mb * 1024 * 1024, keepVersions: f.versions };
+      return { apps: f.apps, deployBytes: f.deploy_mb * 1024 * 1024, recordsPerApp: f.records, dataBytesPerApp: f.data_mb * 1024 * 1024, keepVersions: f.versions,
+        filesBytesPerApp: Math.min((f.files_mb ?? 100) * 1048576, cfg.maxFilesBytesPerApp), fileBytes: Math.min(10 * 1048576, cfg.maxFileBytes) };
     }
     return serverLimits();
   }
@@ -507,7 +529,8 @@ export function createShed(opts = {}) {
     if (!cfg.freePlan) return serverLimits();
     const t = cfg.teamPlan;
     return { apps: t.apps, deployBytes: Math.min(t.deploy_mb * 1024 * 1024, cfg.maxDeployBytes), recordsPerApp: Math.min(t.records, cfg.maxRecordsPerApp),
-      dataBytesPerApp: Math.min(t.data_mb * 1024 * 1024, cfg.maxDataBytesPerApp), keepVersions: t.versions, members: t.members };
+      dataBytesPerApp: Math.min(t.data_mb * 1024 * 1024, cfg.maxDataBytesPerApp), keepVersions: t.versions, members: t.members,
+      filesBytesPerApp: Math.min((t.files_mb ?? 1024) * 1048576, cfg.maxFilesBytesPerApp), fileBytes: cfg.maxFileBytes };
   }
   // An app's limits: its team's, or else its creator's.
   const limitsForApp = (app) => app.team_slug ? teamLimits() : limitsFor(store.userById(app.owner_id));
@@ -518,7 +541,7 @@ export function createShed(opts = {}) {
     const l = limitsFor(user);
     return {
       name: plan, label: { free: cfg.planNames.free, unlimited: 'No limits', 'self-hosted': 'Self-hosted' }[plan] || plan,
-      limits: { apps: fin(l.apps), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions },
+      limits: { apps: fin(l.apps), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), ...(cfg.uploads ? { files_mb_per_app: mb(l.filesBytesPerApp) } : {}), versions: l.keepVersions },
       usage: { apps: store.appsOwnedBy(user.id) },
       teams: store.teamsFor(user.email).map(teamSummary),
       ...(plan === 'free' && cfg.site ? { upgrade_url: platformUrl('/pricing') } : {}),
@@ -563,6 +586,173 @@ export function createShed(opts = {}) {
     try { limit('email-global', cfg.maxEmailsPerHour, 60 * 60e3, 'Shed is sending a lot of email right now. Try again in a few minutes.'); }
     catch (e) { tel.alert('email:global-cap', 'The hourly email cap was hit', { cap: cfg.maxEmailsPerHour }).catch(() => {}); throw e; }
   }
+  // ------------------------------------------------- an app's own settings (owners set them)
+  // notify: email the creator when people add entries. embed: sites allowed to show the app in a frame.
+  function appSettings(app) {
+    let s = {};
+    try { s = app?.settings ? JSON.parse(app.settings) : {}; } catch { s = {}; }
+    return { notify: !!s.notify, embed: Array.isArray(s.embed) ? s.embed : [] };
+  }
+  // A site to embed on: a host name, like "acme.com" or "www.acme.com". Never a path, a port or a wildcard.
+  function embedHost(raw) {
+    let h = String(raw || '').trim().toLowerCase();
+    try { if (/^https?:\/\//.test(h)) h = new URL(h).hostname; } catch { /* checked below */ }
+    h = h.replace(/\/.*$/, '').replace(/^\*\./, '');
+    if (!/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h)) throw new HttpError(400, `"${raw}" isn't a website address. Use one like acme.com.`);
+    return h;
+  }
+  function changeSettings(user, app, body) {
+    const cur = appSettings(app);
+    const next = { notify: cur.notify, embed: cur.embed };
+    if (body.notify !== undefined) next.notify = !!body.notify;
+    if (body.embed !== undefined) {
+      const list = Array.isArray(body.embed) ? body.embed : String(body.embed || '').split(/[\s,]+/);
+      next.embed = [...new Set(list.filter((x) => String(x).trim()).map(embedHost))].slice(0, 10);
+    }
+    store.setSettings(app.slug, { ...(next.notify ? { notify: true } : {}), ...(next.embed.length ? { embed: next.embed } : {}) });
+    tel.track('app_settings', { user, app: app.slug, meta: { notify: next.notify, embed: next.embed.length } });
+    return settingsOut(store.app(app.slug));
+  }
+  function settingsOut(app) {
+    const s = appSettings(app);
+    return { notify: s.notify, embed: s.embed };
+  }
+
+  // ------------------------------------------------- visits: who opened an app, for its owners
+  const DAY_MS = 864e5;
+  const visitKey = randomBytes(32);
+  const BOTS = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|slack|discord|telegram|curl|wget|python|headless/i;
+  function recordVisit(req, app, user, role) {
+    if (role === 'owner') return; // owners checking their own app aren't visitors
+    if (BOTS.test(String(req.headers['user-agent'] || ''))) return;
+    const dest = req.headers['sec-fetch-dest'];
+    if (dest && dest !== 'document' && dest !== 'iframe') return;
+    const day = Math.floor(Date.now() / DAY_MS);
+    // Someone not signed in is a pseudonym that changes every day, from their network and browser: counted, never named.
+    const visitor = user ? 'u:' + user.email : 'a:' + createHmac('sha256', visitKey).update(`${day}|${clientIp(req)}|${req.headers['user-agent'] || ''}`).digest('hex').slice(0, 16);
+    try { store.visit(app.slug, day, visitor, user?.email || null); } catch { /* counting never breaks a page */ }
+  }
+  function visitsFor(app, days = 30) {
+    const today = Math.floor(Date.now() / DAY_MS);
+    const { days: rows, people, total } = store.visitStats(app.slug, today - days + 1);
+    const byDay = new Map(rows.map((r) => [r.day, r]));
+    return {
+      days, visitors: total.visitors, views: total.views,
+      daily: Array.from({ length: days }, (_, i) => { const d = today - days + 1 + i, r = byDay.get(d); return { date: new Date(d * DAY_MS).toISOString().slice(0, 10), visitors: r?.visitors || 0, views: r?.views || 0 }; }),
+      people: people.map((p) => ({ email: p.email, views: p.views, last_at: p.last_at })),
+    };
+  }
+
+  // ------------------------------------------------- "Email me new entries"
+  // Entries from the app's own page, by anyone but its owners, gathered for a couple of minutes into one email to the creator.
+  const notes = new Map(); // slug -> { items: [], timer }
+  function queueNotify(app, collection, rec, rule, by) {
+    if (!appSettings(app).notify) return;
+    const n = notes.get(app.slug) || { items: [], timer: null };
+    n.items.push({ collection, rec, rule, by });
+    if (n.items.length > 50) n.items.shift();
+    if (!n.timer) { n.timer = setTimeout(() => flushNotify(app.slug).catch((e) => tel.log('warn', 'notify', { app: app.slug, error: e.message })), cfg.notifyDelayMs); n.timer.unref?.(); }
+    notes.set(app.slug, n);
+  }
+  const fieldText = (v) => {
+    if (v && typeof v === 'object' && typeof v.url === 'string' && typeof v.name === 'string') return `${v.name} (${v.url})`;
+    const t = typeof v === 'string' ? v : JSON.stringify(v);
+    return t.length > 120 ? t.slice(0, 120) + '…' : t;
+  };
+  async function flushNotify(slug) {
+    const n = notes.get(slug);
+    notes.delete(slug);
+    const app = store.app(slug);
+    if (!n?.items.length || !app || !appSettings(app).notify) return;
+    const to = store.userById(app.owner_id)?.email;
+    if (!to) return;
+    try { limit('notify:' + slug, 24, DAY_MS, 'enough'); emailBudget(); } catch { return; }
+    const count = n.items.length;
+    const lines = n.items.slice(-10).map(({ collection, rec, rule, by }) => {
+      const fields = Object.entries(rec).filter(([k]) => k !== 'id' && k !== '_meta').slice(0, 8).map(([k, v]) => `   ${k}: ${fieldText(v)}`).join('\n');
+      return `• In "${collection}", from ${rule === 'anonymous' ? 'someone anonymous' : by || 'a visitor without an account'}\n${fields || '   (no fields)'}`;
+    }).join('\n\n');
+    const name = String(app.name).replace(/[\r\n]+/g, ' ');
+    const page = platformUrl(`/apps/${slug}`);
+    await cfg.sendEmail({ to, subject: `${count} new entr${count === 1 ? 'y' : 'ies'} in ${name}`, link: page, cfg, kind: 'notify',
+      text: `${count === 1 ? 'Someone added an entry' : `People added ${count} entries`} to "${name}" (${appUrl(slug)}).\n\n${lines}${count > 10 ? `\n\n…and ${count - 10} more.` : ''}\n\nSee and download everything: ${page}\n\nYou get this because "Email me new entries" is on for this app. Turn it off on the same page.` });
+    tel.track('notify_sent', { app: slug, meta: { count } });
+  }
+
+  // ------------------------------------------------- files people upload in an app (shed.files)
+  const FILE_ID_RE = /^[a-f0-9-]{36}$/;
+  // Shown in the browser; anything else downloads. Never HTML or SVG, which could run code on the app's address.
+  const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'application/pdf', 'text/plain', 'text/csv',
+    'audio/mpeg', 'audio/mp4', 'audio/wav', 'audio/webm', 'audio/ogg', 'video/mp4', 'video/webm', 'video/quicktime']);
+  const filesDir = (slug) => path.join(appDir(slug), 'files');
+  const fileOut = (app, f, showBy) => ({ id: f.id, name: f.name, type: f.type, size: f.size, url: appUrl(app.slug, `/_shed/files/${f.id}`), created_at: f.created_at, ...(showBy ? { created_by: f.created_by } : {}) });
+  function cleanName(raw) {
+    let n = '';
+    try { n = decodeURIComponent(String(raw || '')); } catch { n = String(raw || ''); }
+    n = n.replace(/[\u0000-\u001f\u007f/\\]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+    return n || 'file';
+  }
+  async function filesRoute(req, res, url, app, user, role) {
+    const slug = app.slug, m = req.method;
+    const id = url.pathname.slice('/_shed/files'.length).replace(/^\//, '');
+    const owner = role === 'owner';
+    if (m === 'GET' && id) {
+      // Anyone who can open the app can open a file whose link they have; links are long and random.
+      if (!FILE_ID_RE.test(id)) throw new HttpError(404, 'Not found.');
+      const f = store.file(slug, id);
+      const file = f && path.join(filesDir(slug), f.id);
+      const st = file && await fsp.stat(file).catch(() => null);
+      if (!st) throw new HttpError(404, 'That file isn\'t here any more.');
+      const inline = INLINE_TYPES.has(f.type) && url.searchParams.get('download') === null;
+      res.writeHead(200, {
+        'Content-Type': inline ? f.type : 'application/octet-stream', 'Content-Length': st.size,
+        'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${f.name.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+        'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox", 'Cross-Origin-Resource-Policy': 'same-origin',
+      });
+      if (req.method === 'HEAD') return res.end();
+      return fs.createReadStream(file).pipe(res);
+    }
+    if (!req.headers['x-shed']) throw new HttpError(403, 'Missing X-Shed header. Use the Shed SDK.');
+    if (m === 'GET') {
+      // Owners see every upload; others see their own. Pages share a file by saving its link in a record.
+      const list = owner ? store.files(slug) : user ? store.files(slug, user.email) : [];
+      return json(res, 200, { files: list.map((f) => fileOut(app, f, owner)) });
+    }
+    if (m === 'DELETE' && id) {
+      const f = FILE_ID_RE.test(id) && store.file(slug, id);
+      if (!f) throw new HttpError(404, 'Not found.');
+      if (!owner && (!user || f.created_by !== user.email)) throw new HttpError(403, 'Only the person who uploaded a file, or an owner, can remove it.');
+      store.deleteFile(slug, id);
+      await fsp.rm(path.join(filesDir(slug), id), { force: true });
+      return json(res, 200, { deleted: id });
+    }
+    if (m === 'POST' && !id) {
+      if (rank(role) < rank('editor')) throw new HttpError(403, 'You can view this app but not change it.');
+      const lim = limitsForApp(app);
+      limit('upload-ip:' + clientIp(req), 120, 10 * 60e3, 'That\'s a lot of uploads. Wait a few minutes and try again.');
+      const declared = Number(req.headers['content-length']);
+      if (declared > lim.fileBytes) throw limitHit('file', user, slug, 413, `That file is ${Math.ceil(declared / 1048576)} MB. Files in this app can be up to ${mb(lim.fileBytes)} MB.`);
+      const used = store.fileBytes(slug);
+      if (used.n + (declared || 0) > lim.filesBytesPerApp) throw limitHit('files', user, slug, 413, `This app's uploads are full (${mb(lim.filesBytesPerApp)} MB). Remove files it no longer needs.`);
+      freeDiskGuard(lim, user, slug);
+      let body;
+      try { body = await readBody(req, lim.fileBytes); } catch (e) { if (e.status === 413) throw new HttpError(413, `Files in this app can be up to ${mb(lim.fileBytes)} MB.`); throw e; }
+      if (!body.length) throw new HttpError(400, 'That file is empty.');
+      if (used.n + body.length > lim.filesBytesPerApp) throw limitHit('files', user, slug, 413, `This app's uploads are full (${mb(lim.filesBytesPerApp)} MB). Remove files it no longer needs.`);
+      const type = String(req.headers['content-type'] || 'application/octet-stream').split(';')[0].trim().toLowerCase().slice(0, 100) || 'application/octet-stream';
+      // anonymous=1: no email kept with it, for anonymous forms.
+      const anonymous = url.searchParams.get('anonymous') === '1';
+      const f = { app_slug: slug, id: randomUUID(), name: cleanName(req.headers['x-shed-filename']), type, size: body.length, created_by: anonymous ? null : user?.email || null, created_at: Date.now() };
+      await fsp.mkdir(filesDir(slug), { recursive: true });
+      await fsp.writeFile(path.join(filesDir(slug), f.id), body);
+      store.addFile(f);
+      tel.track('file_upload', { user, app: slug, meta: { bytes: f.size } });
+      return json(res, 201, fileOut(app, f, false));
+    }
+    throw new HttpError(405, 'Method not allowed.');
+  }
+
   // The most a deploy from this person can be: their own plan's limit, or their teams'. Bodies are read only up to
   // that (base64 adds a third, JSON a little), so a free account can't make the server hold the server-wide maximum.
   // Twice the limit, so a deploy that is a little over still gets a message that says by how much.
@@ -864,6 +1054,8 @@ export function createShed(opts = {}) {
     if (p === '/connect' && req.method === 'GET') return html(res, 200, pages.connect(cfg, webUser, webUser ? connectionsFor(webUser) : []));
     if (p === '/migrate' && req.method === 'GET') return html(res, 200, pages.migrate(cfg, webUser));
     if (p === '/new' && req.method === 'GET') return redirect(res, '/connect');
+    // Moving from ChatGPT Sites or Claude artifacts: one click opens that chat with the steps written out.
+    if (p === '/migrate' && req.method === 'GET') return html(res, 200, pages.migrate(cfg, webUser, mcpUrl));
     // The AI builder was removed (December 2026). Old links to it land on Connect Claude.
     if (/^\/build(\/|$)/.test(p) && (req.method === 'GET' || req.method === 'HEAD')) return redirect(res, '/connect');
     // Getting started: a page for people, and the same steps written for coding agents.
@@ -1053,6 +1245,14 @@ export function createShed(opts = {}) {
       if (m === 'PATCH' && id) { const b = await readJson(req, cfg.maxRecordBytes); return json(res, 200, ops.updateEntry(user, app, col, id, b?.fields, via(b))); }
       throw new HttpError(405, 'Method not allowed.');
     }
+    // An owner removes an upload from the app's page in Shed.
+    const fileDel = p.match(/^\/api\/apps\/([^/]+)\/files\/([a-f0-9-]{36})$/);
+    if (fileDel && m === 'DELETE') {
+      const app = ops.app(user, fileDel[1], { owner: true });
+      if (!store.deleteFile(app.slug, fileDel[2])) throw new HttpError(404, 'No such file.');
+      await fsp.rm(path.join(filesDir(app.slug), fileDel[2]), { force: true });
+      return json(res, 200, { deleted: fileDel[2] });
+    }
     const match = p.match(/^\/api\/apps\/([^/]+)(\/[a-z]+)?$/);
     if (!match) throw new HttpError(404, 'Not found.');
     const [, asked, action = ''] = match;
@@ -1067,7 +1267,20 @@ export function createShed(opts = {}) {
     if (rank(role) < rank('viewer') && !(m === 'DELETE' && cfg.admins?.(user.email))) throw new HttpError(404, `No app named "${slug}".`);
 
     if (action === '' && m === 'GET') {
-      return json(res, 200, { ...describe(app, user), members: store.members(slug), versions: store.versions(slug), records: store.countRecords(slug) });
+      const own = role === 'owner';
+      const f = store.fileBytes(slug);
+      return json(res, 200, { ...describe(app, user), members: store.members(slug), versions: store.versions(slug), records: store.countRecords(slug),
+        ...(cfg.uploads ? { files: { count: f.c, bytes: f.n, ...(own ? { recent: store.files(slug, undefined, 50).map((x) => fileOut(app, x, true)) } : {}) } } : {}),
+        ...(own ? { settings: settingsOut(app), visits: visitsFor(app) } : {}) });
+    }
+    // Everything people entered, and what they uploaded, as one file to keep or to move elsewhere.
+    if (action === '/export' && m === 'GET') {
+      if (role !== 'owner') throw new HttpError(403, 'Only an owner can download everything.');
+      const out = { app: { name: app.name, slug, url: appUrl(slug), exported_at: new Date().toISOString(), version: app.current_version, rules: app.rules ? JSON.parse(app.rules) : {} },
+        collections: Object.fromEntries(store.collections(slug).map((c) => [c.name, store.listRecords(slug, c.name, 1e9)])),
+        ...(cfg.uploads ? { files: store.files(slug, undefined, 1e9).map((x) => fileOut(app, x, true)) } : {}) };
+      tel.track('export', { user, app: slug });
+      return send(res, 200, JSON.stringify(out, null, 2), { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${slug}-${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'no-store' });
     }
     if (role !== 'owner' && !(action === '' && m === 'DELETE' && cfg.admins?.(user.email))) throw new HttpError(403, 'Only an owner can change this app.');
 
@@ -1076,6 +1289,7 @@ export function createShed(opts = {}) {
       return json(res, 200, describe(moveApp(app, user, t === null || t === undefined || t === '' ? null : String(t).trim().toLowerCase()), user));
     }
     if (action === '/share' && m === 'POST') return json(res, 200, await shareApp(user, app, await readJson(req)));
+    if (action === '/settings' && m === 'POST') return json(res, 200, changeSettings(user, app, await readJson(req)));
     if (action === '/rollback' && m === 'POST') {
       const raw = (await readJson(req)).version;
       const version = Number(String(raw ?? '').replace(/^v/i, ''));
@@ -1463,11 +1677,12 @@ export function createShed(opts = {}) {
     if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, ...(user?.readOnly ? { read_only: true } : {}), app: { slug, name: app.name, owner: user ? owner : null, rules: app.rules ? JSON.parse(app.rules) : {} } });
     if (p === '/_shed/events') return events(req, res, slug, { anonymous: !user, email: user?.email || null, owner: role === 'owner' });
     if (p.startsWith('/_shed/db/')) return data(req, res, url, app, user, role);
+    if (cfg.uploads && (p === '/_shed/files' || p.startsWith('/_shed/files/'))) return filesRoute(req, res, url, app, user, role);
     if (p.startsWith('/_shed/')) throw new HttpError(404, 'Not found.');
     if (req.method === 'GET' && (p === '/' || p.endsWith('.html') || !path.extname(p))) {
       // An admin viewing as the person isn't one of the app's visitors: log who looked, and don't count it.
       if (user?.readOnly) tel.track('view_as_open', { user, app, meta: { role } });
-      else tel.appOpen(user, app, role);
+      else { tel.appOpen(user, app, role); recordVisit(req, app, user, role); }
     }
     return serveFile(req, res, app, p);
   }
@@ -1587,8 +1802,11 @@ export function createShed(opts = {}) {
     freeDiskGuard(lim, user, slug);
     if (store.dataBytes(slug) + JSON.stringify(merged).length > lim.dataBytesPerApp) throw limitHit('data', user, slug, 413, `This app has reached its data limit (${Math.round(lim.dataBytesPerApp / 1048576)} MB). Delete records it no longer needs.`);
     // Anonymous answers are stored without anyone's email.
+    const created = method === 'POST' || (method === 'PUT' && !store.getRecord(slug, collection, recId));
     const rec = store.putRecord(slug, collection, recId, merged, rule === 'anonymous' ? null : by, via);
     broadcast(slug, { op: 'put', collection, id: recId, record: rec, by: rule === 'anonymous' ? null : by, author: by }, rule);
+    // New entries from the page itself, by someone other than an owner, can email the creator.
+    if (created && !via && role !== 'owner') queueNotify(app, collection, rec, rule, rule === 'anonymous' ? null : by);
     return rec;
   }
 
@@ -1643,8 +1861,8 @@ export function createShed(opts = {}) {
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'Content-Length': st.size, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
-      // Other sites can't frame an app to trick people into clicking its buttons.
-      'Content-Security-Policy': "frame-ancestors 'self'",
+      // Other sites can't frame an app to trick people into clicking its buttons, except the sites its owner named.
+      'Content-Security-Policy': `frame-ancestors 'self'${appSettings(app).embed.map((h) => ` https://${h}`).join('')}`,
     });
     if (req.method === 'HEAD') return res.end();
     fs.createReadStream(file).pipe(res);
