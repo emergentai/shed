@@ -23,7 +23,18 @@ Tabs, so each question fits on one screen:
 - **Infra:** how the server itself is doing. Requests a minute, server errors and response times, each with a trend; requests over the last hour and the last 24 hours, split into OK, 4xx and 5xx; every route with its requests, errors, average and 95th-percentile time; the process's memory, CPU and event-loop delay, sampled every minute; disk; the database file and its rows; and what's stored, with the biggest apps. Requests and samples are kept in memory, so they start again when the server restarts; for history, scrape `/metrics` (see above). JSON at `/api/admin/infra`.
 - **Apps, Feedback, Errors and Teams:** every app with its owner, sharing and visitors; the feedback inbox; recent server errors with who hit them; and the teams on the server.
 
-**Hide admins** leaves out the people in `SHED_ADMIN_EMAILS`, so you see your users and not yourself. The pages show counts and names, never what people put in their apps. The same numbers are JSON at `/api/admin/usage?days=30`, `/api/admin/people` and `/api/admin/people/<id or email>`.
+**Hide admins** leaves out the people in `SHED_ADMIN_EMAILS`, so you see your users and not yourself. The pages show counts and names, never what people put in their apps (see [Viewing as someone](#viewing-as-someone) for when you need that). The same numbers are JSON at `/api/admin/usage?days=30`, `/api/admin/people` and `/api/admin/people/<id or email>`.
+
+### Viewing as someone
+
+For security, or to check an app against your terms (for example after an abuse report), an admin can see Shed exactly as one person sees it: **View as them, read only** on their page in `/admin`. You get their dashboard, their apps' settings, and their apps and data as they can open them, with a bar across the top that says whose view it is.
+
+- **Read only.** Nothing can be changed: publishing, sharing, deleting, adding or changing entries, connecting an AI app and every other change is refused, on Shed's pages, its API and inside apps.
+- **An hour at most.** It ends after an hour, when you click **Stop viewing**, when you sign out, or as soon as you're no longer in `SHED_ADMIN_EMAILS`. It only works in the browser you're signed in to as yourself.
+- **Logged under you.** `view_as_start`, `view_as_open` (each app opened) and `view_as_stop` are recorded with your account and the person's email. What you do while viewing never counts as their activity or as visits to their apps.
+- The admin pages stay your own while you view.
+
+Tell the people who use your server that admins can do this, for example in your privacy policy.
 
 ## Alerts
 

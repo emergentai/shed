@@ -9,6 +9,8 @@ const MARK = `<svg viewBox="0 0 28 26" aria-hidden="true" fill="none" stroke="cu
 <path d="M2 11.5 26 4"/><path d="M5 10.6V24h18V5.5"/><path d="M5 24h18"/><rect x="9" y="15.5" width="5" height="8.5" fill="currentColor" stroke="none"/><path d="M17 14.5h3" stroke-width="2"/></svg>`;
 
 const PAGE_CSS = `
+.view-as { position: sticky; top: 0; z-index: 50; display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 8px 16px; background: var(--signal, #f2c200); color: #12110d; font-size: 14px }
+.view-as form { margin: 0 }
 body { min-height: 100vh; display: flex; flex-direction: column }
 main { flex: 1 0 auto; width: 100% }
 .page { padding-top: 56px }
@@ -139,7 +141,7 @@ export function layout(title, body, user, opts = {}) {
 <script>try { const t = localStorage.getItem('shed-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
 <link rel="preload" href="/_shed/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/_shed/kit.css"><style>${PAGE_CSS}</style></head><body>
-<a class="skip" href="#main">Skip to content</a><header class="sh-top"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><a class="sh-mark" href="${esc(opts.home || '/')}">${MARK}shed</a>
+<a class="skip" href="#main">Skip to content</a>${user?.readOnly ? `<div class="view-as" role="status"><span>Viewing as <b>${esc(user.email)}</b>, read only. Nothing you do here changes anything.</span><form method="post" action="/admin/view-as/stop"><button class="is-small">Stop viewing</button></form></div>` : ''}<header class="sh-top"><div class="sh-frame${opts.wide ? ' is-wide' : ''}"><a class="sh-mark" href="${esc(opts.home || '/')}">${MARK}shed</a>
 ${opts.nav ? `<nav class="top-nav">${opts.nav.map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</nav>` : ''}<div class="top-end">${THEME_BTN}${opts.home || opts.signingIn ? '' : user ? `<div class="who"><a class="sh-mono sh-mute" href="/account" title="Your account and passkeys">${esc(user.email)}</a><form method="post" action="/logout"><button class="is-quiet is-small">Sign out</button></form></div>`
     : '<a class="sh-btn is-quiet is-small" href="/login" style="padding:8px 12px;font-size:14px">Sign in</a>'}</div>
 </div></header>
