@@ -38,10 +38,21 @@ export const parseSoloPlan = (spec) => parsePlan(spec, SOLO_DEFAULTS, 'SHED_SOLO
 // What plans are called on this server: neutral unless the operator names them.
 export const planNames = (cfg) => cfg?.planNames || { free: 'Free plan', team: 'Team plan' };
 
+const gb = (mb) => (mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`);
+
+/** What changes when someone goes from Free to Solo: [what, now, then]. Only rows that get better. */
+export function soloGains(cfg) {
+  const f = cfg.freePlan || FREE_DEFAULTS, s = cfg.soloPlan || SOLO_DEFAULTS;
+  const rows = [['Apps', f.apps, s.apps, String], ['Data in each app', f.data_mb, s.data_mb, gb], ['Files in each app', cfg.uploads === false ? 0 : f.files_mb ?? 100, cfg.uploads === false ? 0 : s.files_mb, gb],
+    ['Size of an app', f.deploy_mb, s.deploy_mb, gb], ['Versions kept', f.versions, s.versions, String]]
+    .filter(([, a, b]) => b > a).map(([k, a, b, say]) => [k, say(a), say(b)]);
+  if (cfg.freeSuffix) rows.push(['New addresses', 'tracker-k7f2', 'tracker']);
+  return rows;
+}
+
 export function plans(cfg) {
   const names = planNames(cfg);
   const split = (p, fallback) => { const [price, ...per] = (p || fallback).split(' '); return { price, per: per.join(' ') || '' }; };
-  const gb = (mb) => mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`;
   const out = [
     { id: 'free', name: names.free, price: '$0', per: 'forever', for: 'To try it', cta: 'Start free', href: '/start',
       lines: (f) => [`${f.apps} apps`, 'Sign-in, a database, sharing', `${f.data_mb} MB data per app`, 'Unlimited viewers'] },

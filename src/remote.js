@@ -457,7 +457,7 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
           if (!(e instanceof HttpError) && !e.status) throw e;
           tel?.track('ai_tool_error', { user, meta: { tool: name, status: e.status } });
           // No upgrade or pricing links in AI apps (app directories don't allow them): the person manages their plan on the website.
-          return ok({ content: [{ type: 'text', text: `Couldn't do that: ${String(e.message).replace(/ Need more\? \S+/g, '')}` }], isError: true });
+          return ok({ content: [{ type: 'text', text: `Couldn't do that: ${String(e.chat || e.message).replace(/ Need more\? \S+/g, '')}` }], isError: true });
         }
       }
       default: return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } };

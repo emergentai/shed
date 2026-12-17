@@ -19,7 +19,7 @@ On Shed Cloud, everyone starts on **Free**: $0, no card. **Solo** is for one per
 | Versions kept | 5 | 10 | 10 | 20 |
 | Uploads per app | 100 MB, 10 MB a file | 1 GB, 25 MB a file | 1 GB, 25 MB a file | 1 GB, 25 MB a file |
 
-Change plan on the [pricing page](https://shedcloud.dev/pricing).
+To get more room, choose **Upgrade** on your dashboard or your [account page](https://shedcloud.dev/account), or start from the [pricing page](https://shedcloud.dev/pricing). Solo is on as soon as you've paid, and the apps you already have keep their links. Your account page shows when the plan renews, and **Billing** there changes your card, shows invoices and cancels. If you cancel, you keep Solo until the end of the month you've paid for. After that you're on Free: every app and its data stay, and new apps wait until you're under 3 or upgrade again.
 
 Limits follow the app: a [team](teams.md) app has Team's limits whoever made it, and any other app has its creator's. If you add an owner to your free app, the app keeps Free's limits. `shed whoami` shows your plan and how much of it you've used.
 
@@ -82,7 +82,7 @@ Shed's errors say what went wrong in plain words. The CLI and the MCP tools prin
 | … is a personal email domain | 400 | `--domain` can't be gmail.com and the like: anyone can get an address there. |
 | That's 50 invite emails today | 429 | Send the link yourself, or wait a day. Each person can get three invites to one app a day. |
 | Nothing to deploy. | 400 | The folder is empty, or everything in it was skipped. |
-| Free includes 3 apps… | 402 | Deploy a new version of an app you have, delete one you don't need with `shed rm <app> --yes`, or [upgrade](https://shedcloud.dev/pricing). |
+| Free includes 3 apps… | 402 | Deploy a new version of an app you have, delete one you don't need with `shed rm <app> --yes`, or [upgrade](https://shedcloud.dev/upgrade?plan=solo). |
 | Deploy is too large. / Too many files. | 413 | Deploy only the built output, and leave out source maps, videos and data files. |
 | This app has reached its record limit. / its data limit. | 413 | Delete records the app no longer needs. |
 | Sign-in is waiting on … | | The CLI sent a sign-in email that hasn't been approved. Approve it, then run the command again. |

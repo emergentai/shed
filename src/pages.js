@@ -243,13 +243,51 @@ async function addPasskey() {
     publicKey: toB64u(r.getPublicKey()), alg: r.getPublicKeyAlgorithm(), transports: r.getTransports ? r.getTransports() : [] });
 }`;
 
+// Buttons that lead to Stripe: say so while it opens, show what went wrong in place, and wake up again if the person comes back.
+export const BILLING_JS = `
+async function goBilling(btn, path, body, fail) {
+  const label = btn.textContent; btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Opening Stripe…';
+  const reset = () => { btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = label; };
+  addEventListener('pageshow', (e) => { if (e.persisted) reset(); }, { once: true });
+  try {
+    const r = await fetch(path, { method: 'POST', headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 502 ? 'Stripe didn’t answer. Nothing was charged. Try again in a minute.' : j.error || 'Something went wrong. Try again.');
+    location.href = j.url;
+  } catch (e) { reset(); fail(e instanceof TypeError ? 'You seem to be offline. Nothing was charged.' : e.message); }
+}`;
+
+const longDate = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+// The plan on the account page: what it is, how much is used, what happens next, and the one button that fits.
+function planBox(plan, cfg, { billing, upgrade }) {
+  const { apps } = plan.limits, used = plan.usage.apps, b = plan.billing || {};
+  const price = plan.name === 'solo' && cfg.soloPrice ? cfg.soloPrice : plan.name === 'free' ? '$0' : '';
+  const late = b.status === 'past_due' || b.status === 'unpaid';
+  const next = late ? 'Your last payment didn’t go through. Update your card to keep your plan.'
+    : b.ends_at ? `Ends on ${longDate(b.ends_at)}, then you’re on ${cfg.planNames.free}. Your apps and data stay.`
+    : b.renews_at > Date.now() ? `Renews on ${longDate(b.renews_at)}.`
+    : plan.name === 'free' && apps && used >= apps ? 'Your apps keep running. To add another, make room or upgrade.' : '';
+  const teams = plan.teams.map((t) => `<li><span><b>${esc(t.name)}</b> <span class="sh-mute">${esc(t.plan)} · ${t.usage.apps}${t.limits.apps ? ` of ${t.limits.apps}` : ''} apps</span></span><a href="/teams/${esc(t.slug)}">${t.role === 'admin' ? 'Manage' : 'Open'}</a></li>`).join('');
+  return `<section class="plan-box${late ? ' is-late' : ''}"><div class="plan-top"><div><h2>${esc(plan.label)}</h2>${price ? `<span class="sh-mono sh-mute">${esc(price)}</span>` : ''}</div>
+    <div class="row">${billing ? `<button class="${late ? '' : 'is-quiet '}is-small" id="billing">${late ? 'Update card' : b.ends_at ? `Keep ${esc(plan.label)}` : 'Billing'}</button>` : ''}${plan.name === 'free' && cfg.site ? `<a class="sh-btn is-small" href="${esc(upgrade)}${upgrade.includes('?') ? '&' : '?'}from=account">Upgrade</a>` : ''}</div></div>
+    ${apps ? `<div class="plan-bar"><i style="width:${Math.min(100, Math.round((used / apps) * 100))}%"></i></div><p class="sh-mono">${used} of ${apps} apps</p>` : ''}
+    ${next ? `<p>${esc(next)}</p>` : ''}<p class="form-error" id="billing-error" role="alert" hidden></p>${teams ? `<ul>${teams}</ul>` : ''}</section>`;
+}
+const PLAN_CSS = `<style>
+.plan-box { margin-top: 30px; padding: 22px 24px; border: 2px solid var(--ink); background: #f2c200; color: #15140f; --ink: #15140f; --ink-2: #39331d; --mute: #5d4d0c; --paper: #f2c200; --hair: rgba(21, 20, 15, .25); --signal: #fffdf3 } .plan-box.is-late { border-left-width: 10px }
+.plan-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap } .plan-top > div:first-child { display: flex; align-items: baseline; gap: 12px } .plan-box h2 { font-size: 30px }
+.plan-bar { height: 12px; margin-top: 18px; border: 2px solid var(--ink) } .plan-bar i { display: block; height: 100%; background: var(--ink) } .plan-box p { margin: 8px 0 0 }
+.plan-box ul { list-style: none; margin: 18px 0 0; padding: 0 } .plan-box li { display: flex; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--hair) } .plan-box li:last-child { padding-bottom: 0 }
+</style>`;
+
 // Your account: who you're signed in as, and the passkeys that can sign you in.
-export function account(user, cfg, passkeys, { plan = null, billing = false } = {}) {
+export function account(user, cfg, passkeys, { plan = null, billing = false, upgrade = '/pricing' } = {}) {
   return layout('Your account', `
 <div class="narrow">
   <h1 class="h-msg">Account</h1>
   <p class="lead">Your plan, and how you sign in.</p>
-  ${plan && cfg.freePlan ? `<div class="row" style="margin-top:26px"><span class="sh-tape">${esc(plan.label)}</span>${billing ? '<button class="is-quiet is-small" id="billing">Billing</button>' : plan.name === 'free' && cfg.site ? '<a class="sh-btn is-quiet is-small" href="/pricing">Upgrade</a>' : ''}</div>` : ''}
+  ${plan && cfg.freePlan ? PLAN_CSS + planBox(plan, cfg, { billing, upgrade }) : ''}
   <section style="margin-top:36px">
     <h2>Passkeys</h2>
     <p class="form-error" id="pk-error" role="alert" hidden></p>
@@ -261,8 +299,8 @@ export function account(user, cfg, passkeys, { plan = null, billing = false } = 
     <p class="sh-mute" id="pk-unsupported" hidden>This browser can't make passkeys.</p>
   </section>
 </div>
-<script>${PASSKEY_JS}
-document.getElementById('billing')?.addEventListener('click', async (e) => { e.target.disabled = true; try { location.href = (await post('/api/billing/portal', {})).url; } catch (x) { alert(x.message); e.target.disabled = false; } });
+<script>${PASSKEY_JS}${BILLING_JS}
+document.getElementById('billing')?.addEventListener('click', (e) => { const out = document.getElementById('billing-error'); out.hidden = true; goBilling(e.currentTarget, '/api/billing/portal', {}, (m) => { out.textContent = m; out.hidden = false; }); });
 const err = document.getElementById('pk-error');
 const show = (e) => { if (e.name === 'AbortError') return; err.hidden = false; err.textContent = e.name === 'NotAllowedError' ? 'No passkey was made. Try again when you\\'re ready.' : e.name === 'InvalidStateError' ? 'This device already has a Shed passkey for you.' : e.message; };
 const add = document.getElementById('pk-add');
