@@ -14,7 +14,7 @@ export function chatgptPrompt(cfg) {
   return `Move one of my ChatGPT Sites to Shed (${s}), using the Shed app (@Shed). If Shed isn't connected, stop and tell me to connect it first at ${s}/connect.
 
 1. Ask me which site, unless this chat already built it. Get its complete source code: read it from Sites if you can; otherwise ask me to paste it (in the site's own chat, "export the source code" gives it).
-2. Make it one page that runs in the browser, keeping its look and wording. Replace only what needs a server: each database table becomes a shed.db collection (filter and sort in the page), ${cfg.uploads ? 'uploads become shed.files.upload' : 'uploaded files can\'t come yet (list them for me)'}, the signed-in visitor becomes shed.me(). Code that calls outside services with a secret key, and scheduled jobs, can't come: list them for me.
+2. Make it one page that runs in the browser, keeping its look and wording. Replace only what needs a server: each database table becomes a shed.db collection (its filters, sorting and totals become query, count and group), ${cfg.uploads ? 'uploads become shed.files.upload' : 'uploaded files can\'t come yet (list them for me)'}, the signed-in visitor becomes shed.me(). Code that calls outside services with a secret key, and scheduled jobs, can't come: list them for me.
 3. Publish it with Shed's publish_app. For a form, decide who sees the entries (private or anonymous, if people shouldn't see each other's).
 4. Ask if I want the existing data. If so, have me paste or upload an export of each table, and add it with add_entries using the new page's collection and field names.
 5. Ask who had access, and share it the same way with share_app. On Shed, people I add only need an email address, no ChatGPT account, and can be given edit access.
@@ -42,7 +42,7 @@ export const claudeUrl = (cfg) => `https://claude.ai/new?q=${encodeURIComponent(
 // What each platform does, and what it becomes on Shed. Facts about ChatGPT Sites and Claude artifacts are
 // from their own help pages (December 2026); keep them short and checkable.
 const SITES_MAP = (cfg) => [
-  ['Database', 'Shared data, live: <code>shed.db</code>. Everyone with access sees changes as they happen.'],
+  ['Database', 'Each app gets its own database: <code>shed.db</code>, with filters, sorting, totals and live updates. Everyone with access sees changes as they happen.'],
   ...(cfg.uploads ? [['File storage', 'Uploads with <code>shed.files</code>: photos, receipts, PDFs, saved with the entry.']] : []),
   ['Invited viewers need a ChatGPT account and can only view', 'People sign in with just their email. Give anyone <b>view</b> or <b>edit</b>.'],
   ['Public, invite-only or workspace', 'The same: anyone with the link, people by email, or your company’s domain.'],
@@ -64,6 +64,7 @@ const NEW = (cfg) => [
   ['Show it on your website', 'Embed the app on the sites you name.'],
   ['Download everything', cfg.uploads ? 'All entries and uploads in one file, whenever you like.' : 'All entries in one file, whenever you like.'],
   ['Who sees what', 'Shared, private to each person, or anonymous: set per list.'],
+  ['Apps that share data', 'A client form and your team’s dashboard can use the same data, live.'],
   ['Open source', 'Your client can run the same app on their own server.'],
 ];
 
