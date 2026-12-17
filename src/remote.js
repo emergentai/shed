@@ -322,7 +322,7 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
           `Data: ${r.records} record${r.records === 1 ? '' : 's'}${f.count ? `, ${f.count} uploaded file${f.count === 1 ? '' : 's'}` : ''}.`,
           v ? `Visitors, last 30 days (not counting owners): ${v.visitors} (${v.views} views).${v.people.length ? ' Signed-in people who opened it: ' + v.people.slice(0, 30).map((p) => `${p.email} (${ago(p.last_at)})`).join(', ') + '.' : ''}` : '',
           own ? (() => { const c = ops.problemCounts(app).find((x) => x.version === r.version); return c ? `Problems in visitors' browsers on the live version: ${c.problems} (seen ${c.times} times). Call app_problems for details.` : 'No problems reported by visitors\' browsers on the live version.'; })() : '',
-          st ? `Settings: new-entry emails ${st.notify ? 'on' : 'off'}; ${st.embed.length ? `can be shown inside ${st.embed.join(', ')}` : 'not embedded in other sites'}}.` : '',
+          st ? `Settings: new-entry emails ${st.notify ? 'on' : 'off'}; ${st.embed.length ? `can be shown inside ${st.embed.join(', ')}` : 'not embedded in other sites'}.` : '',
           `Versions (newest first): ${r.versions.map((v) => `v${v.version} ${new Date(v.created_at).toISOString().slice(0, 16).replace('T', ' ')} UTC${v.version === r.version ? ' (live)' : ''}`).join(', ')}`].filter(Boolean).join('\n');
       }
       case 'get_app_code': {

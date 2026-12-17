@@ -379,6 +379,8 @@ test('docs are served on the platform host, rendered from docs/*.md', async () =
   assert.match(md.text, /^---\ntitle: SDK reference/);
   const llms = await req('GET', base, '/docs/llms.txt');
   assert.match(llms.text, /- \[Quickstart\]\(http:\/\/[^)]+\/docs\/quickstart\.md\): /);
+  const root = await req('GET', base, '/llms.txt');
+  assert.equal(root.text, llms.text, 'also at the root, where agents look first');
 });
 
 test('every link between docs pages points at a page and heading that exist', async () => {

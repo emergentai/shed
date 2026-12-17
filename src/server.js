@@ -1140,6 +1140,11 @@ export function createShed(opts = {}) {
     if (/^\/build(\/|$)/.test(p) && (req.method === 'GET' || req.method === 'HEAD')) return redirect(res, '/connect');
     // Getting started: a page for people, and the same steps written for coding agents.
     if (p === '/start' && req.method === 'GET') return html(res, 200, pages.start(cfg, webUser));
+    // llms.txt lives at the root by convention; the same file is also at /docs/llms.txt.
+    if (p === '/llms.txt' && req.method === 'GET') {
+      const site = cfg.baseHost === DOCS_HOST ? null : { origin: platformUrl('').replace(/\/$/, ''), host: cfg.baseHost, appsHost: cfg.appsHost };
+      return send(res, 200, llmsTxt(platformUrl('').replace(/\/$/, ''), site), { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
+    }
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/skill.md' && req.method === 'GET') return send(res, 200, skillMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/pricing' && req.method === 'GET' && cfg.site) return html(res, 200, pages.pricing(cfg, webUser));
