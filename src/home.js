@@ -27,6 +27,15 @@ html { scroll-behavior: smooth } @media (prefers-reduced-motion: reduce) { html 
 .segs .sh-tape { white-space: normal } .segs h3 { font-size: 21px; font-stretch: 112%; margin: 14px 0 8px } .segs p { color: var(--ink-2); margin: 0; max-width: 34ch }
 @media (max-width: 860px) { .segs { grid-template-columns: minmax(0, 1fr) } .segs > div, .segs > div + div { padding: 22px 0; border-right: 0; border-bottom: 1px solid var(--hair) } .segs > div:last-child { border-bottom: 0 } }
 
+/* After you publish: three chat exchanges */
+.after { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin-top: 34px }
+.after h3 { font-size: 21px } .after > div > p { margin-top: 10px; color: var(--ink-2); line-height: 1.55 }
+.after .chat { margin-top: 18px; border: 1.5px solid var(--ink); background: var(--paper); padding: 14px; display: grid; gap: 10px }
+.after .msg .who { font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--mute) }
+.after .msg p { margin: 6px 0 0; font-size: 15px; line-height: 1.5 }
+.after .msg.ai { border-left: 3px solid var(--ink); padding-left: 10px }
+.after code { font-size: 13px; overflow-wrap: anywhere }
+@media (max-width: 960px) { .after { grid-template-columns: minmax(0, 1fr) } }
 /* Four pillars, and the comparison table */
 .segs.pillars { grid-template-columns: repeat(4, minmax(0, 1fr)) }
 @media (max-width: 1080px) { .segs.pillars { grid-template-columns: repeat(2, minmax(0, 1fr)) } .segs.pillars > div:nth-child(3) { padding-left: 0 } }
@@ -201,6 +210,8 @@ const COMPARE = [
   ['Database', 'One per app, with queries, totals and live updates', 'Key-value storage (window.storage)', 'A database for the site'],
   ['Apps sharing one set of data', 'Yes, with each app’s rules intact', 'Not that we found', 'Not that we found'],
   ['File uploads', 'Yes', 'Yes', 'Yes'],
+  ['Your AI sees errors visitors hit', 'Yes: script errors, failed loads and blank pages, counted per version', 'Not that we found', 'Not that we found'],
+  ['Undo for data', 'Every change kept 30 days; your AI can put it back', 'Not that we found', 'Not that we found'],
   ['Build it with', 'Claude, ChatGPT, Cursor, any agent or by hand', 'Claude', 'ChatGPT'],
   ['Take it with you', 'Open source: run the same apps on your own server. Download all data any time', 'Copy the code out; sign-in, sharing and data stay with Claude', 'Export the code; sign-in, sharing and data stay with ChatGPT'],
 ];
@@ -215,6 +226,25 @@ function compare() {
     <tbody>${COMPARE.map(([k, a, b, c]) => `<tr><th scope="row">${esc(k)}</th>${cell(a, true)}${cell(b)}${cell(c)}</tr>`).join('')}</tbody>
   </table></div>
   <p class="sh-mute" style="margin-top:14px;font-size:14px">From each product’s own help pages, December 2026. They change often; tell us if something here is out of date.</p>
+</section>`;
+}
+
+// What the AI can still do once the app is live: Shed's own tools for the model, shown as the chat they make.
+function afterPublish() {
+  const say = (who, t) => `<div class="msg ${who}"><span class="who">${who === 'you' ? 'You' : 'Your AI'}</span><p>${t}</p></div>`;
+  const cards = [
+    ['Sees what broke', 'Every page tells Shed when a visitor’s browser hits an error, a file fails to load or the screen stays blank. Your AI reads it and fixes the line, without anyone sending a screenshot.',
+      say('you', 'Sam says the booking page is broken.') + say('ai', 'Two people on Safari hit <code>Cannot read properties of undefined (reading \'map\')</code> at line 142 since 3:10 pm. Fixed in v8, same link.')],
+    ['Knows the numbers', 'Questions about an app’s data are answered by its database, not by an AI reading rows and guessing. Exact with ten entries or ten thousand.',
+      say('you', 'How many signed up for Saturday, per team?') + say('ai', '47 in all: Design 18, Sales 16, Ops 13. Eleven came in since yesterday.')],
+    ['Undoes mistakes', 'Every change to an app’s data is kept for 30 days, with who made it and from where. Bulk edits gone wrong come back in one sentence.',
+      say('you', 'Undo what you just imported, it was the wrong list.') + say('ai', 'Removed the 120 entries I added at 2:04 pm and put back the 3 I changed. Everyone with it open sees it now.')],
+  ];
+  return `<section id="after">
+  <span class="kicker">After you publish</span>
+  <h2 class="big">Your AI keeps working on it.</h2>
+  <p class="body" style="margin-top:18px">Other hosts stop at a link. Shed gives the AI that built your app the tools to look after it: in Claude, ChatGPT or any agent, from the same chat.</p>
+  <div class="after">${cards.map(([h, p, chat]) => `<div><h3>${h}</h3><p>${p}</p><div class="chat">${chat}</div></div>`).join('')}</div>
 </section>`;
 }
 
@@ -323,6 +353,7 @@ export function home(cfg) {
   </div>
 </section>
 ${compare(cfg)}
+${afterPublish()}
 
 <section id="start">
   <span class="kicker">How it works</span>
