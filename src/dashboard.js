@@ -105,7 +105,7 @@ export function dashboard(user, cfg, initial = null) {
   return layout('Your apps', `
 <header class="sun bar"><div class="w">
   <div class="bar-row"><div><h1>Your apps</h1><div class="meter" id="meter">&nbsp;</div></div>
-    <div class="acts"><a class="sh-btn is-quiet is-small" href="/migrate">Move an app</a><a class="sh-btn is-small" href="/connect">Connect your AI</a></div></div>
+    <div class="acts"><a class="sh-btn is-quiet is-small" href="/migrate">Migrate from Claude or ChatGPT</a><a class="sh-btn is-small" href="/connect">Connect your AI</a></div></div>
   <nav class="tabs" id="tabs" aria-label="Where your apps are"></nav>
 </div></header>
 <div class="w under">
