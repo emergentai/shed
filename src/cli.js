@@ -4,7 +4,7 @@ import readline from 'node:readline/promises';
 import { parseFreePlan, parseTeamPlan, parseSoloPlan } from './plans.js';
 import { loadConfig, saveConfig, request, deployDir, login, shareNote, teamNote, shareWarnings, STARTER, DEFAULT_SERVER, NotSignedIn, gitEmail } from './client.js';
 
-const HELP = `shed: a cloud for small software
+const HELP = `shed: put apps you make with AI online
 
 Hosting
   shed serve [--port 8080] [--data ./shed-data] [--base-url URL] [--org-domain example.com] [--dev]

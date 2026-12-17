@@ -1,7 +1,7 @@
 {
   "name": "shedcloud",
   "version": "0.10.0",
-  "description": "A cloud for small software: deploy a folder, get a link, share it like a Google Doc.",
+  "description": "Your AI built it. Shed puts it online. The open alternative to Claude artifacts and ChatGPT Sites.",
   "type": "module",
   "bin": {
     "shed": "bin/shed.js",
@@ -31,9 +31,9 @@
   },
   "keywords": [
     "hosting",
-    "paas",
-    "small software",
-    "internal tools",
+    "ai-apps",
+    "claude-artifacts",
+    "chatgpt-sites",
     "mcp",
     "agents",
     "self-hosted"
@@ -43,7 +43,7 @@
     "type": "git",
     "url": "git+https://github.com/emergentai/shed.git"
   },
-  "homepage": "https://github.com/emergentai/shed#readme",
+  "homepage": "https://shedcloud.dev",
   "bugs": {
     "url": "https://github.com/emergentai/shed/issues"
   },
