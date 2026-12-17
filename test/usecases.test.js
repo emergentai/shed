@@ -32,3 +32,11 @@ test('the index links to every use case, and each page to its live demo', () => 
   assert.equal(useCasePage(cfg, null, 'nope'), null);
   assert.ok(home(cfg).includes('href="/use-cases"'));
 });
+
+test('the homepage leads with apps that have a use case, and the customer story is Shed Cloud\'s only', () => {
+  const page = home(cfg);
+  for (const [, slug] of page.matchAll(/data-slug="([^"]+)"/g)) assert.ok(USE_CASES.some((x) => x.demo === slug), slug);
+  assert.match(page, /closed the deal/);
+  assert.match(page, /the team behind Shed/, 'says who EmergentAI is to us');
+  assert.doesNotMatch(home({ ...cfg, site: false }), /EmergentAI<\/b>/);
+});

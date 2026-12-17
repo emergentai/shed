@@ -6,7 +6,7 @@ import { promptBox, PROMPT_CSS } from './onboard.js';
 import { GROUPS, USE_CASES, useCase } from './usecases-data.js';
 
 const CSS = `${LANDING_CSS}${PROMPT_CSS}
-.uc-hero { padding: 64px 0 0; overflow: hidden } .uc-hero h1 { font-size: clamp(42px, 7.6vw, 112px); line-height: .92; letter-spacing: -.045em; max-width: 12ch; text-wrap: balance }
+.uc-hero { padding: 64px 0 0; overflow: hidden } .uc-hero h1 { font-size: clamp(42px, 7.6vw, 112px); line-height: .92; letter-spacing: -.045em; max-width: 13ch; text-wrap: balance }
 .uc-hero .sub { max-width: 50ch; font-size: clamp(18px, 1.6vw, 21px) } .uc-hero .ctas { margin-top: 30px }
 .uc-fan { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-top: 56px; height: 300px; overflow: hidden }
 .uc-fan > div { display: grid; gap: 16px; align-content: start } .uc-fan > div:nth-child(odd) { margin-top: 34px } .uc-fan > div:nth-child(3) { margin-top: 0 }
@@ -38,11 +38,11 @@ const closing = (h, p) => `<div class="last sun" style="padding-bottom:120px"><d
 
 export function useCases(cfg, user) {
   const pick = (s) => USE_CASES.find((x) => x.demo === s);
-  const fan = [['lunch', 'gear'], ['golive', 'signup'], ['pulse', 'drive'], ['ideas', 'standup'], ['lessons', 'dealdesk']];
+  const fan = [['crm', 'till'], ['dispatch', 'canvas'], ['proposal', 'metrics'], ['planner', 'clinic'], ['issues', 'portal']];
   const body = `<div class="home">
 <div class="uc-hero sun"><div class="w">
-  <h1>Small apps for real jobs.</h1>
-  <p class="sub">${USE_CASES.length} working apps, each doing a job that used to live in a group chat, a spreadsheet or a meeting. Open one and try it, then make it yours in a sentence.</p>
+  <h1>Build the app you’d normally pay for.</h1>
+  <p class="sub">${USE_CASES.length} working apps, from a full CRM to a Friday lunch order. Every one was made with an AI and runs on Shed. Open one and use it, then make it yours in a sentence.</p>
   <div class="ctas"><a class="sh-btn" href="/start">Start free</a></div>
   <div class="uc-fan" aria-hidden="true">${fan.map((c) => `<div>${c.map((s) => `<img src="/_shed/demos/${pick(s).demo}.jpg" alt="" width="1280" height="800">`).join('')}</div>`).join('')}</div>
 </div></div>
@@ -53,9 +53,9 @@ export function useCases(cfg, user) {
   <a class="uc-lead" href="/use-cases/${first.slug}">${shot(first, i > 0)}<div class="tx"><h3>${esc(first.name)}</h3><p>${esc(first.line)}</p><span class="was">Instead of ${esc(first.was)}</span><span class="more">See how it works</span></div></a>
   <div class="uc-row">${rest.map(useCard).join('')}${rest.length % 3 ? `<div class="uc-own"><h3>Something else?</h3><p>If you can describe it, your AI can make it. Tell it what you need, then say “put this on Shed”.</p><a class="sh-btn" href="/start">Make your own</a></div>` : ''}</div></section>`;
   }).join('')}</div>
-${closing('What’s stuck in your group chat?', 'Turn it into an app people will use. Your first one takes about two minutes.')}
+${closing('What will you stop paying for?', 'Describe the app you wish you had. Your AI builds it, and Shed puts it online.')}
 </div>`;
-  return layout('Use cases', body, user, { head: `<style>${CSS}</style>`, nav: siteNav(cfg), description: `${USE_CASES.length} live apps you can open, copy and make your own: polls, sign-up sheets, client intake, shift swaps, quote calculators and more.` });
+  return layout('Use cases', body, user, { head: `<style>${CSS}</style>`, nav: siteNav(cfg), description: `${USE_CASES.length} live apps you can open, copy and make your own: a CRM, a project tracker, a help desk, a client portal, a shop till, a clinic diary and more.` });
 }
 
 export function useCasePage(cfg, user, slug) {

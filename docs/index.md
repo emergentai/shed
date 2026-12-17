@@ -1,7 +1,7 @@
 ---
 title: Shed documentation
 nav: Overview
-description: Shed puts the small apps you make with AI online, behind a link you share like a doc. Team tools, client demos, or something you made in a chat. Sign-in, a shared database, live updates and versions are built in.
+description: Shed puts the apps you make with AI online, behind a link you share like a doc. Team tools, client demos, or something you made in a chat. Sign-in, a shared database, live updates and versions are built in.
 ---
 
 :::cards
