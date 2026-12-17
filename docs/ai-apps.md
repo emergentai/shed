@@ -73,7 +73,9 @@ Anything that can add a remote MCP server works the same way: add `https://shedc
 | "Add these 20 names to the sign-up sheet." | It adds them to the app, as if you'd typed them in. Everyone with the app open sees them appear. |
 | "Mark Sam as paid." | It changes that one entry and keeps the rest. |
 | "Make it green and add a 'no preference' option." | It changes the code and publishes a new version at the same link. The data stays. |
-| "Undo that." | It puts the previous version back. |
+| "Undo that." | It puts the previous version back. If the mistake was in the data ("undo the names you just added"), it puts the entries back as they were. Every change to an app's data is kept for 30 days. |
+| "How many signed up for Saturday, per team?" | Shed's database works out the exact answer, even with thousands of entries. |
+| "Sam says it's broken." | It checks what went wrong in visitors' browsers (errors, files that didn't load, a blank screen), on which line and for how many people, and fixes it. |
 | "Make me a copy of https://demo.shedcloud.app/lunch/." | You get your own copy of that app at your own link, with none of its data. Then change it by asking. Works for any Shed app you can open. |
 
 ## What can be on Shed
@@ -90,10 +92,6 @@ Anything that runs in a web page: an HTML page, or a React component like a Clau
 
 Open **Move to Shed** (`/migrate`) and click **Move it with ChatGPT** or **Move it with Claude**. A new chat opens with the steps written out: it asks which app, publishes the code on Shed, brings over the data you paste (uploaded files can't come over yet), and shares it with the same people. For the best result, click **Copy the prompt** instead and paste it into the chat where you built the app, so the chat already has the code. Connect Shed to that chat app first.
 
-## Move an app from ChatGPT Sites or a Claude artifact
-
-Open **Move to Shed** (`/migrate`) and click **Move it with ChatGPT** or **Move it with Claude**. A new chat opens with the steps written out: it asks which app, publishes it on Shed, brings over the data you paste, and shares it with the same people. For the best result, click **Copy the prompt** instead and paste it into the chat where you built the app, so the chat already has the code. Connect Shed to that chat app first.
-
 ## What the connection can do
 
 When you click **Allow**, the chat app can, as you: publish and update your apps, share them and change who can open them, restore earlier versions, delete an app you ask it to delete, read your apps' data to answer questions, and add, change or remove entries when you ask. It follows each app's rules: it can't add to an anonymous survey, and it can't change entries you couldn't change yourself. It can't see your email, your password, or apps nobody shared with you.
@@ -104,4 +102,4 @@ See and disconnect your connections on [Connect AI apps](https://shedcloud.dev/c
 
 The connector is a remote [MCP](https://modelcontextprotocol.io) server at `/mcp` (Streamable HTTP). Shed is its own OAuth 2.1 authorization server: protected-resource and authorization-server metadata under `/.well-known/`, dynamic client registration at `/oauth/register`, client ID metadata documents, PKCE (S256), the `iss` response parameter, and rotating refresh tokens. Access tokens last an hour; refresh tokens sixty days. A self-hosted Shed serves the same connector at its own address.
 
-Tools: `publish_app` (a new app), `update_app` (change an existing one), `copy_app`, `share_app`, `list_apps`, `get_app`, `get_app_code`, `get_app_data`, `add_entries`, `update_entry`, `remove_entries`, `restore_version`, `delete_app`, `change_app_settings` (new-entry emails, embedding on a website), `my_account`. `publish_app` and `copy_app` take an optional `team` (a team's address or name, as `my_account` lists them) to make the new app in that team, and `share_app` takes `team` (`off`, `view`, `edit`) to set what the team can do with a team app. Each tool carries explicit `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations. Anything that replaces, removes or takes away access is marked destructive, even when it can be undone, so chat apps may ask before doing it.
+Tools: `publish_app` (a new app), `update_app` (change an existing one), `copy_app`, `share_app`, `list_apps`, `get_app`, `get_app_code`, `get_app_data`, `query_app_data` (counts, totals and filters worked out by the database), `app_data_changes` and `undo_data_changes` (the last 30 days of changes to an app's data, and putting them back), `app_problems` (errors visitors' browsers hit), `add_entries`, `update_entry`, `remove_entries`, `restore_version`, `delete_app`, `change_app_settings` (new-entry emails, embedding on a website), `my_account`. `publish_app` and `copy_app` take an optional `team` (a team's address or name, as `my_account` lists them) to make the new app in that team, and `share_app` takes `team` (`off`, `view`, `edit`) to set what the team can do with a team app. Each tool carries explicit `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations. Anything that replaces, removes or takes away access is marked destructive, even when it can be undone, so chat apps may ask before doing it.

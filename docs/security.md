@@ -63,6 +63,10 @@ Depending on its settings, Shed calls an email provider ([Resend](https://resend
 
 The usage log keeps actions (sign-ins, deploys, shares) with the account and app name, never app content or IP addresses, for about 13 months. See [Operations](operations.md#whats-recorded).
 
+## Problem reports from visitors' browsers
+
+Every HTML page an app serves starts with a small script, `/_shed/watch.js`, so the app's owner (and their AI) can see what went wrong for the people using it. It sends Shed the message of a script error with its file, line and stack; the address of a file that failed to load; unhandled promise errors and console errors; and a note when a page is still blank four seconds after it loads. With each, it sends the page's path (never its query string) and the browser's name. It never sends what's on the page or what people type. Only people who can open the app can report into it, only its owners can read the reports, and each app keeps at most 200.
+
 ## What Shed doesn't do
 
 An app's code runs in the visitor's browser like any web page, so it can call other sites. Without a rule, any editor can change any record. Treat an app like a shared doc from its author: open the ones you trust, and give edit access to people, not links.
