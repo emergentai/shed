@@ -131,7 +131,7 @@ export function createTelemetry({ db, cfg }) {
     metric('shed_app_views_total', 'counter', 'Requests for app pages, by who opened them.', ['owner', 'member', 'anonymous'].map((k) => `shed_app_views_total${lbl({ viewer: k })} ${counters.appViews[k] || 0}`));
     metric('shed_errors_total', 'counter', 'Server errors (5xx) since this process started.', [`shed_errors_total ${counters.errors}`]);
     metric('shed_alerts_total', 'counter', 'Alerts sent, and alerts that could not be delivered.', [`shed_alerts_total${lbl({ result: 'sent' })} ${counters.alerts}`, `shed_alerts_total${lbl({ result: 'failed' })} ${counters.alertFailures}`]);
-    const totals = db.prepare(`SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM apps) AS apps, (SELECT COUNT(*) FROM records) AS records`).get();
+    const totals = db.prepare(`SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM apps) AS apps, (SELECT COALESCE(SUM(n), 0) FROM record_stats) AS records`).get();
     for (const [k, v] of Object.entries(totals)) metric(`shed_${k}`, 'gauge', `Total ${k}.`, [`shed_${k} ${v}`]);
     const disk = diskUsage();
     if (disk) metric('shed_disk_used_ratio', 'gauge', 'Share of the data volume in use.', [`shed_disk_used_ratio ${disk.ratio.toFixed(4)}`]);
@@ -239,7 +239,7 @@ export function createTelemetry({ db, cfg }) {
     return {
       generated_at: new Date(t).toISOString(),
       totals: one(`SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM apps) AS apps,
-        (SELECT COUNT(*) FROM records) AS records, (SELECT COUNT(DISTINCT owner_id) FROM apps) AS publishers`),
+        (SELECT COALESCE(SUM(n), 0) FROM record_stats) AS records, (SELECT COUNT(DISTINCT owner_id) FROM apps) AS publishers`),
       signups: { day: count('signup', DAY), week: count('signup', 7 * DAY), month: count('signup', 30 * DAY) },
       active_users: { day: active(DAY), week: active(7 * DAY), month: active(30 * DAY) },
       deploys: { day: count('deploy', DAY), week: count('deploy', 7 * DAY) },
@@ -314,7 +314,7 @@ export function createTelemetry({ db, cfg }) {
     });
     const last = (k) => perMinute.slice(-k).reduce((a, m) => ({ n: a.n + m.n, e5: a.e5 + m.e5 }), { n: 0, e5: 0 });
     const dbFile = path.join(cfg.dataDir || '.', 'shed.db');
-    const tables = ['users', 'apps', 'versions', 'members', 'records', 'events', 'sessions', 'teams', 'feedback', 'visits', 'files']
+    const tables = ['users', 'apps', 'versions', 'members', 'record_stats', 'events', 'sessions', 'teams', 'feedback', 'visits', 'files']
       .filter(has).map((name) => ({ name, rows: one(`SELECT COUNT(*) AS n FROM ${name}`).n }));
     const page = one('PRAGMA page_size').page_size, pages = one('PRAGMA page_count').page_count, free = one('PRAGMA freelist_count').freelist_count;
     const disk = diskUsage();
@@ -328,12 +328,12 @@ export function createTelemetry({ db, cfg }) {
       storage: {
         deployed_bytes: one('SELECT COALESCE(SUM(bytes), 0) AS n FROM versions').n,
         live_bytes: one('SELECT COALESCE(SUM(v.bytes), 0) AS n FROM versions v JOIN apps a ON a.slug = v.app_slug AND a.current_version = v.version').n,
-        data_bytes: one('SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM records').n,
+        data_bytes: one('SELECT COALESCE(SUM(bytes), 0) AS n FROM record_stats').n,
         file_bytes: has('files') ? one('SELECT COALESCE(SUM(size), 0) AS n FROM files').n : null,
         top_apps: q(`SELECT a.slug, u.email AS owner, (SELECT COALESCE(SUM(bytes), 0) FROM versions v WHERE v.app_slug = a.slug) AS deployed_bytes,
             (SELECT COUNT(*) FROM versions v WHERE v.app_slug = a.slug) AS versions,
-            (SELECT COALESCE(SUM(LENGTH(data)), 0) FROM records r WHERE r.app_slug = a.slug) AS data_bytes,
-            (SELECT COUNT(*) FROM records r WHERE r.app_slug = a.slug) AS records${has('files') ? ', (SELECT COALESCE(SUM(size), 0) FROM files f WHERE f.app_slug = a.slug) AS file_bytes' : ''}
+            (SELECT COALESCE(SUM(bytes), 0) FROM record_stats r WHERE r.app_slug = a.slug) AS data_bytes,
+            (SELECT COALESCE(SUM(n), 0) FROM record_stats r WHERE r.app_slug = a.slug) AS records${has('files') ? ', (SELECT COALESCE(SUM(size), 0) FROM files f WHERE f.app_slug = a.slug) AS file_bytes' : ''}
           FROM apps a JOIN users u ON u.id = a.owner_id ORDER BY deployed_bytes + data_bytes DESC LIMIT 12`),
       },
       requests: {

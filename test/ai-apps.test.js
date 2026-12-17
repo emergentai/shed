@@ -409,7 +409,7 @@ test('privacy: private entries are each person\'s own, anonymous ones only the o
   const owner = await tool(t, 'get_app_data', { app: 'pulse' });
   assert.match(owner.text, /"score":2/);
   assert.doesNotMatch(owner.text, /"by":"(kim|raj)@bramble\.test".*"score"/);
-  assert.equal(shed.store.db.prepare("SELECT COUNT(*) AS n FROM records WHERE app_slug = 'pulse' AND collection = 'answers' AND created_by IS NOT NULL").get().n, 0);
+  assert.equal(shed.store.appDb('pulse').prepare("SELECT COUNT(*) AS n FROM records WHERE collection = 'answers' AND created_by IS NOT NULL").get().n, 0);
   // And a colleague's own connector can't read past the rules either.
   const { access_token: kim } = await connect('kim@bramble.test');
   const kd = await tool(kim, 'get_app_data', { app: 'pulse' });

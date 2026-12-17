@@ -139,8 +139,8 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
     // Opens counted by telemetry, for apps whose visits are older than the visits table keeps.
     const opensEv = by(q(`SELECT a.owner_id AS k, COUNT(DISTINCT e.user_id) AS n FROM events e JOIN apps a ON a.slug = e.app_slug
       WHERE e.kind = 'app_open' AND e.user_id != a.owner_id GROUP BY a.owner_id`));
-    const entries = by(q(`SELECT created_by AS k, COUNT(*) AS n FROM records WHERE created_by IS NOT NULL GROUP BY created_by`));
-    const inApps = by(q(`SELECT a.owner_id AS k, COUNT(*) AS n FROM records r JOIN apps a ON a.slug = r.app_slug GROUP BY a.owner_id`));
+    const entries = by(q(`SELECT created_by AS k, SUM(n) AS n FROM record_stats WHERE created_by != '' GROUP BY created_by`));
+    const inApps = by(q(`SELECT a.owner_id AS k, SUM(r.n) AS n FROM record_stats r JOIN apps a ON a.slug = r.app_slug GROUP BY a.owner_id`));
     const sharedWith = by(q(`SELECT email AS k, COUNT(*) AS n FROM members GROUP BY email`));
     const visitsBy = by(q(`SELECT email AS k, MAX(last_at) AS last_at, COUNT(DISTINCT app_slug) AS apps, SUM(views) AS views
       FROM {visits} WHERE email IS NOT NULL GROUP BY email`));
@@ -198,8 +198,8 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
     const apps = q(`SELECT a.*, (SELECT COUNT(*) FROM versions v WHERE v.app_slug = a.slug) AS versions,
         (SELECT MAX(created_at) FROM versions v WHERE v.app_slug = a.slug) AS last_deploy,
         (SELECT COUNT(*) FROM members m WHERE m.app_slug = a.slug) AS members,
-        (SELECT COUNT(*) FROM records r WHERE r.app_slug = a.slug) AS entries,
-        (SELECT COUNT(DISTINCT r.created_by) FROM records r WHERE r.app_slug = a.slug AND r.created_by IS NOT NULL AND r.created_by != ?) AS contributors,
+        (SELECT COALESCE(SUM(r.n), 0) FROM record_stats r WHERE r.app_slug = a.slug) AS entries,
+        (SELECT COUNT(*) FROM record_stats r WHERE r.app_slug = a.slug AND r.n > 0 AND r.created_by != '' AND r.created_by != ?) AS contributors,
         (SELECT COUNT(DISTINCT visitor) FROM {visits} v WHERE v.app_slug = a.slug AND v.day >= ?) AS visitors,
         (SELECT COALESCE(SUM(views), 0) FROM {visits} v WHERE v.app_slug = a.slug AND v.day >= ?) AS views
       FROM apps a WHERE a.owner_id = ? ORDER BY a.updated_at DESC`, u.email, d0, d0, u.id)
@@ -233,7 +233,7 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
     return q(`SELECT a.*, u.email AS owner, u.id AS owner_id,
         (SELECT COUNT(*) FROM versions v WHERE v.app_slug = a.slug) AS versions,
         (SELECT COUNT(*) FROM members m WHERE m.app_slug = a.slug) AS members,
-        (SELECT COUNT(*) FROM records r WHERE r.app_slug = a.slug) AS entries,
+        (SELECT COALESCE(SUM(r.n), 0) FROM record_stats r WHERE r.app_slug = a.slug) AS entries,
         (SELECT COUNT(DISTINCT visitor) FROM {visits} v WHERE v.app_slug = a.slug AND v.day >= ?) AS visitors,
         (SELECT COUNT(DISTINCT email) FROM {visits} v WHERE v.app_slug = a.slug AND v.day >= ? AND v.email IS NOT NULL AND v.email != u.email) AS people,
         (SELECT COALESCE(SUM(views), 0) FROM {visits} v WHERE v.app_slug = a.slug AND v.day >= ?) AS views,

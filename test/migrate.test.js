@@ -230,9 +230,9 @@ test('/migrate opens ChatGPT or Claude with the move written out, for this serve
   assert.match((await req('GET', base, '/connect')).text, /href="\/migrate"/);
 });
 
-test('uploads are off unless the server turns them on', async () => {
+test('a server can turn uploads off', async () => {
   const p2 = await freePort(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-noup-'));
-  const s2 = createShed({ port: p2, dataDir: dir, baseUrl: `http://localhost:${p2}`, log: () => {}, requestLog: false, sendEmail: async () => {} });
+  const s2 = createShed({ port: p2, dataDir: dir, baseUrl: `http://localhost:${p2}`, log: () => {}, requestLog: false, sendEmail: async () => {}, uploads: false });
   await s2.listen(p2, '127.0.0.1');
   try {
     const u = s2.store.ensureUser('o@acme.com'), h = { authorization: 'Bearer ' + s2.store.createSession(u.id, 'cli'), 'content-type': 'application/json' };
