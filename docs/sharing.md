@@ -35,9 +35,9 @@ $ npx shedcloud share standup --add ana@example.com:owner
 $ npx shedcloud share standup --remove sam@example.com
 ```
 
-Or open your dashboard, choose **Manage** next to the app, and add people there. New people start as viewers unless you pick another role.
+Or open your dashboard, choose the app, open **Sharing**, and add people there. New people start as viewers unless you pick another role.
 
-**`--invite` emails each person a link** from Shed, naming you and the app. The link signs them in as that address and opens the app after one click; it works once, for 7 days. The dashboard sends one by default (untick **Email them an invite** to skip it). You can send up to 50 invites a day.
+**`--invite` emails each person a link** from Shed, naming you and the app. The link signs them in as that address and opens the app after one click; it works once, for 7 days. The dashboard sends one by default (untick **Email an invite** to skip it). You can send up to 50 invites a day.
 
 Without `--invite`, the command prints a message for you to send instead. When the person opens the link, Shed asks for their email and sends them a sign-in link; they must use the address you shared with. People you share with can always sign in, even on a Shed that only lets some people publish.
 
@@ -105,7 +105,7 @@ standup (standup)  https://standup.shedcloud.app/
   member: lee@example.com (editor)
 ```
 
-Anyone who can open an app can run `info` on it. In the dashboard, the **Who can open it** column sums it up, and the share panel lists everyone.
+Anyone who can open an app can run `info` on it. In the dashboard, each app's card sums it up, and the app's **Sharing** tab lists everyone.
 
 ## Show people what they can do
 

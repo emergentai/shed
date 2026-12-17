@@ -173,3 +173,16 @@ test('"Reach out" uses the contact the server is given, and a self-hosted Shed h
     assert.ok(!/href="https:\/\/emergentai\.ca">(Reach out|Talk to)/.test(page), 'a contact link still goes to the website');
   } finally { await shed.close(); }
 });
+
+test('Your apps and an app\'s page: tabs, not one long list, and scripts that parse', async () => {
+  const pages = await import('../src/pages.js');
+  const user = { email: 'ann@acme.com' };
+  const cfg = { proto: 'http:', baseHost: 'shed.test', orgDomain: null, planNames: { solo: 'Solo' }, site: true };
+  const name = '</script><b>Ann\'s "app"</b>';
+  const dash = pages.dashboard(user, cfg, { onboarding: { deployed: true, shared: true, passkeys: 1, plan: { teams: [] } }, apps: [{ slug: 'a', name, owner: user.email }] });
+  const app = pages.appPage(user, cfg, 'standup');
+  for (const page of [dash, app]) for (const [, js] of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(js));
+  assert.ok(!dash.includes(name), 'an app name can\'t close the script it is written into');
+  assert.match(dash, /id="tabs"/);
+  for (const tab of ['overview', 'entries', 'sharing', 'files', 'versions', 'settings']) assert.ok(app.includes(`['${tab}', `), tab);
+});
