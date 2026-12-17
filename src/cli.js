@@ -118,7 +118,7 @@ export async function main(argv) {
         freeName: args['free-name'] || process.env.SHED_FREE_NAME || undefined,
         teamName: args['team-name'] || process.env.SHED_TEAM_NAME || undefined,
         teamPrice: args['team-price'] || process.env.SHED_TEAM_PRICE || undefined,
-        stripe: { secretKey: process.env.STRIPE_SECRET_KEY, priceId: process.env.STRIPE_PRICE_TEAM, webhookSecret: process.env.STRIPE_WEBHOOK_SECRET },
+        stripe: { secretKey: process.env.STRIPE_SECRET_KEY, priceId: process.env.STRIPE_PRICE_TEAM, webhookSecret: process.env.STRIPE_WEBHOOK_SECRET, portalConfig: process.env.STRIPE_PORTAL_CONFIG },
         appsUrl: args['apps-url'] || process.env.SHED_APPS_URL || undefined,
         legacyHosts: String(args['legacy-hosts'] || process.env.SHED_LEGACY_HOSTS || '').split(',').filter((h) => h.trim()),
         allowedEmails: allowList(args.allow || process.env.SHED_ALLOWED_EMAILS),

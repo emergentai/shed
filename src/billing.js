@@ -38,7 +38,7 @@ export function verifySignature(raw, header, secret, { now = Date.now(), toleran
   return v1.some((s) => { const got = Buffer.from(s); return got.length === want.length && timingSafeEqual(got, want); });
 }
 
-export function createStripe({ secretKey, priceId, webhookSecret, fetch = globalThis.fetch } = {}) {
+export function createStripe({ secretKey, priceId, webhookSecret, portalConfig, fetch = globalThis.fetch } = {}) {
   const enabled = !!(secretKey && priceId);
   async function call(method, path, body) {
     const r = await fetch(API + path, {
@@ -60,7 +60,9 @@ export function createStripe({ secretKey, priceId, webhookSecret, fetch = global
       subscription_data: { metadata: { team_slug: slug, team_name: name, email } },
     }),
     session: (id) => call('GET', `/checkout/sessions/${encodeURIComponent(id)}`),
-    portal: (customer, returnUrl) => call('POST', '/billing_portal/sessions', { customer, return_url: returnUrl }),
+    // The account's default portal settings unless the operator names Shed's own (STRIPE_PORTAL_CONFIG), for an
+    // account that also sells other things.
+    portal: (customer, returnUrl) => call('POST', '/billing_portal/sessions', { customer, return_url: returnUrl, configuration: portalConfig || undefined }),
     event(raw, header) {
       if (!webhookSecret) { const e = new Error('Webhooks are not set up.'); e.status = 404; throw e; }
       if (!verifySignature(raw, header, webhookSecret)) { const e = new Error('Bad signature.'); e.status = 400; throw e; }
