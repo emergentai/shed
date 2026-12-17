@@ -40,7 +40,7 @@ before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-billing-'));
   shed = createShed({ port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {}, site: true,
     freePlan: parseFreePlan('on'), teamName: 'Cloud Team', teamPrice: '$25 a month per team, flat',
-    stripe: { secretKey: 'sk_test_x', priceId: 'price_team', webhookSecret: WHSEC, fetch: stripeFetch } });
+    stripe: { secretKey: 'sk_test_x', priceId: 'price_team', webhookSecret: WHSEC, portalConfig: 'bpc_shed', fetch: stripeFetch } });
   await shed.listen(port, '127.0.0.1');
   lead = await cliToken('lead@acme.com');
   ann = await cliToken('ann@acme.com');
@@ -136,6 +136,7 @@ test('billing portal for team admins only; a cancelled plan switches nothing off
   assert.equal(p.status, 200, p.text);
   assert.match(p.json().url, /billing\.stripe\.com/);
   assert.equal(calls.at(-1).body.customer, 'cus_1');
+  assert.equal(calls.at(-1).body.configuration, 'bpc_shed', 'Shed\'s own portal settings, not the account default');
   assert.equal((await req('POST', '/api/teams/acme/billing', { headers: auth(ann), body: {} })).status, 404, 'not on the team: no such team');
   shed.store.setTeamMember('acme', 'ann@acme.com', 'member');
   assert.equal((await req('POST', '/api/teams/acme/billing', { headers: auth(ann), body: {} })).status, 403, 'members can\'t manage billing');
