@@ -38,8 +38,9 @@ export function verifySignature(raw, header, secret, { now = Date.now(), toleran
   return v1.some((s) => { const got = Buffer.from(s); return got.length === want.length && timingSafeEqual(got, want); });
 }
 
-export function createStripe({ secretKey, priceId, webhookSecret, portalConfig, fetch = globalThis.fetch } = {}) {
+export function createStripe({ secretKey, priceId, soloPriceId, webhookSecret, portalConfig, fetch = globalThis.fetch } = {}) {
   const enabled = !!(secretKey && priceId);
+  const solo = !!(secretKey && soloPriceId);
   async function call(method, path, body) {
     const r = await fetch(API + path, {
       method, headers: { authorization: `Bearer ${secretKey}`, 'content-type': 'application/x-www-form-urlencoded', 'stripe-version': '2024-06-20' },
@@ -51,14 +52,17 @@ export function createStripe({ secretKey, priceId, webhookSecret, portalConfig, 
   }
   return {
     enabled,
+    solo,
     webhooks: !!webhookSecret,
-    checkout: ({ email, slug, name, successUrl, cancelUrl }) => call('POST', '/checkout/sessions', {
-      mode: 'subscription', customer_email: email, client_reference_id: slug, allow_promotion_codes: 'true',
-      line_items: { 0: { price: priceId, quantity: 1 } },
-      success_url: successUrl, cancel_url: cancelUrl,
-      metadata: { team_slug: slug, team_name: name, email },
-      subscription_data: { metadata: { team_slug: slug, team_name: name, email } },
-    }),
+    // kind 'team' (slug and name of the team to make) or 'solo' (the person's own plan).
+    checkout: ({ kind = 'team', email, slug, name, successUrl, cancelUrl }) => {
+      const md = kind === 'solo' ? { kind, email } : { kind, team_slug: slug, team_name: name, email };
+      return call('POST', '/checkout/sessions', {
+        mode: 'subscription', customer_email: email, client_reference_id: kind === 'solo' ? 'solo' : slug, allow_promotion_codes: 'true',
+        line_items: { 0: { price: kind === 'solo' ? soloPriceId : priceId, quantity: 1 } },
+        success_url: successUrl, cancel_url: cancelUrl, metadata: md, subscription_data: { metadata: md },
+      });
+    },
     session: (id) => call('GET', `/checkout/sessions/${encodeURIComponent(id)}`),
     // The account's default portal settings unless the operator names Shed's own (STRIPE_PORTAL_CONFIG), for an
     // account that also sells other things.
@@ -80,33 +84,37 @@ const CSS = `<style>
 .up .err { color: var(--signal); min-height: 1.4em }
 </style>`;
 
-// /upgrade: name the team, then pay on Stripe's page. The signed-in person becomes the team's admin.
-export function upgradePage(user, cfg, { cancelled = false, lines = [] } = {}) {
+// /upgrade: pay for Solo (nothing to fill in) or a team (its name and address). The payer is the team's admin.
+export function upgradePage(user, cfg, { solo = false, already = false, cancelled = false } = {}) {
+  const name = solo ? cfg.planNames.solo : cfg.planNames.team;
+  const price = solo ? cfg.soloPrice : cfg.teamPrice;
   const body = `${CSS}<div class="up">
-<span class="sh-label">${esc(cfg.planNames.team)}${cfg.teamPrice ? ' · ' + esc(cfg.teamPrice) : ''}</span>
-<h1 class="h-msg" style="margin-top:14px">Start a team.</h1>
-<p class="lead" style="margin-top:18px">${cancelled ? 'No charge was made. Pick up where you left off whenever you like.' : 'Name it, pay on Stripe\'s page, and you\'re its admin. Add your people straight after.'}</p>
-<ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
-<form id="up">
-  <label>Team name <input name="name" required maxlength="80" placeholder="Acme Studio" autocomplete="organization"></label>
-  <label>Team address <span class="addr"><input name="slug" required maxlength="40" pattern="[a-z0-9-]{1,40}" placeholder="acme" autocapitalize="off" spellcheck="false"><span class="sh-mono sh-mute">.${esc(cfg.baseHost)}</span></span></label>
+<span class="sh-label">${esc(name)}${price ? ' · ' + esc(price) : ''}</span>
+<h1 class="h-msg" style="margin-top:14px">${already ? `You're on ${esc(name)}.` : solo ? 'Go Solo.' : 'Start a team.'}</h1>
+<p class="lead" style="margin-top:18px">${already ? 'Manage it from <a href="/account">your account</a>.' : cancelled ? 'No charge was made.' : solo ? 'More apps, more room, your own names.' : 'You\'re the admin. Add people after.'}</p>
+${already ? '' : `<form id="up">
+${solo ? '' : `  <label>Team name <input name="name" required maxlength="80" placeholder="Acme" autocomplete="organization"></label>
+  <label>Address <span class="addr"><input name="slug" required maxlength="40" pattern="[a-z0-9-]{1,40}" placeholder="acme" autocapitalize="off" spellcheck="false"><span class="sh-mono sh-mute">.${esc(cfg.baseHost)}</span></span></label>`}
   <p class="err" role="alert" id="err"></p>
-  <div class="row"><button id="go">Continue to payment</button><span class="sh-mute" style="font-size:14px">Signed in as ${esc(user.email)} · cancel any time</span></div>
-</form></div>
+  <div class="row"><button id="go">Continue to payment</button><span class="sh-mute" style="font-size:14px">${esc(user.email)} · cancel any time</span></div>
+</form>`}</div>
 <script>
 const f = document.getElementById('up');
-f.name.addEventListener('input', () => { if (!f.slug.dataset.touched) f.slug.value = f.name.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); });
-f.slug.addEventListener('input', () => { f.slug.dataset.touched = '1'; });
-f.addEventListener('submit', async (e) => {
+if (f && f.name && f.name.tagName === 'INPUT') {
+  f.name.addEventListener('input', () => { if (!f.slug.dataset.touched) f.slug.value = f.name.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); });
+  f.slug.addEventListener('input', () => { f.slug.dataset.touched = '1'; });
+}
+if (f) f.addEventListener('submit', async (e) => {
   e.preventDefault();
   const b = document.getElementById('go'); b.disabled = true; b.textContent = 'Opening Stripe…';
+  const body = ${solo ? "{ plan: 'solo' }" : "{ name: f.name.value, slug: f.slug.value.trim().toLowerCase() }"};
   try {
-    const r = await fetch('/api/billing/checkout', { method: 'POST', headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: JSON.stringify({ name: f.name.value, slug: f.slug.value.trim().toLowerCase() }) });
+    const r = await fetch('/api/billing/checkout', { method: 'POST', headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || 'Something went wrong.');
     location.href = j.url;
   } catch (err) { document.getElementById('err').textContent = err.message; b.disabled = false; b.textContent = 'Continue to payment'; }
 });
 </script>`;
-  return layout('Start a team', body, user);
+  return layout(solo ? 'Go Solo' : 'Start a team', body, user);
 }

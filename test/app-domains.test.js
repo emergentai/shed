@@ -143,6 +143,17 @@ test('commands find a free app by the name it was given', async () => {
   assert.equal(share.status, 200, share.text);
 });
 
+test('going Solo keeps the apps made on Free at their addresses; new ones get plain names', async () => {
+  const t = F.token('grower@gmail.com');
+  const before = (await deploy(t, 'planner')).json().slug;
+  F.shed.store.setPlan(F.shed.store.userByEmail('grower@gmail.com').id, 'solo');
+  const after = (await deploy(t, 'planner')).json();
+  assert.equal(after.slug, before);
+  assert.equal(after.version, 2);
+  assert.equal((await F.req('GET', 'free.test', '/api/apps/planner', { headers: auth(t) })).json().slug, before);
+  assert.equal((await deploy(t, 'roadmap')).json().slug, 'roadmap');
+});
+
 test('people on a full plan, and teams, keep the name as asked', async () => {
   assert.equal((await deploy(F.token('lead@team.com'), 'standup')).json().slug, 'standup');
   F.shed.store.createTeam('crew', 'Crew', F.shed.store.ensureUser('indie@gmail.com'), 'indie@gmail.com');

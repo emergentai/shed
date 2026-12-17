@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { parseFreePlan, parseTeamPlan } from './plans.js';
+import { parseFreePlan, parseTeamPlan, parseSoloPlan } from './plans.js';
 import { loadConfig, saveConfig, request, deployDir, login, shareNote, teamNote, shareWarnings, STARTER, DEFAULT_SERVER, NotSignedIn, gitEmail } from './client.js';
 
-const HELP = `shed: a cloud for small software
+const HELP = `shed: put apps you make with AI online
 
 Hosting
   shed serve [--port 8080] [--data ./shed-data] [--base-url URL] [--org-domain example.com] [--dev]
@@ -118,7 +118,10 @@ export async function main(argv) {
         freeName: args['free-name'] || process.env.SHED_FREE_NAME || undefined,
         teamName: args['team-name'] || process.env.SHED_TEAM_NAME || undefined,
         teamPrice: args['team-price'] || process.env.SHED_TEAM_PRICE || undefined,
-        stripe: { secretKey: process.env.STRIPE_SECRET_KEY, priceId: process.env.STRIPE_PRICE_TEAM, webhookSecret: process.env.STRIPE_WEBHOOK_SECRET, portalConfig: process.env.STRIPE_PORTAL_CONFIG },
+        soloName: process.env.SHED_SOLO_NAME || undefined,
+        soloPrice: process.env.SHED_SOLO_PRICE || undefined,
+        soloPlan: parseSoloPlan(process.env.SHED_SOLO_PLAN ?? 'on'),
+        stripe: { secretKey: process.env.STRIPE_SECRET_KEY, priceId: process.env.STRIPE_PRICE_TEAM, soloPriceId: process.env.STRIPE_PRICE_SOLO, webhookSecret: process.env.STRIPE_WEBHOOK_SECRET, portalConfig: process.env.STRIPE_PORTAL_CONFIG },
         appsUrl: args['apps-url'] || process.env.SHED_APPS_URL || undefined,
         legacyHosts: String(args['legacy-hosts'] || process.env.SHED_LEGACY_HOSTS || '').split(',').filter((h) => h.trim()),
         allowedEmails: allowList(args.allow || process.env.SHED_ALLOWED_EMAILS),

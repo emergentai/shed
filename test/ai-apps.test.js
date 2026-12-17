@@ -334,10 +334,10 @@ test('a chat app with a reserved title gets another address', async () => {
 
 test('onboarding pages point people in chats at the connector', async () => {
   assert.match((await req('GET', '/connect')).text, /http:\/\/shed\.test\/mcp/);
-  assert.match((await req('GET', '/')).text, /href="\/connect">I use Claude</);
-  assert.match((await req('GET', '/start')).text, /Connect Claude</);
+  assert.match((await req('GET', '/')).text, /href="\/connect">Connect Claude or ChatGPT</);
+  assert.match((await req('GET', '/start')).text, /href="\/connect">Connect your AI</);
   const dash = await req('GET', '/', { headers: { cookie: webCookie('new@acme.com') } });
-  assert.match(dash.text, /Connect Claude</);
+  assert.match(dash.text, /Connect your AI</);
   assert.match((await req('GET', '/docs/ai-apps')).text, /Add custom connector/);
   assert.equal((await req('GET', '/_shed/storage.js', { host: 'any.shed.test' })).status, 200);
 });
@@ -370,7 +370,7 @@ test('signing in from the connect window: it waits while the email link is opene
   const t = new URL(link).searchParams.get('token');
   const v = await req('POST', '/login/verify', { form: { token: t, next } });
   assert.equal(v.status, 200);
-  assert.match(v.text, /Go back to the Shed window/);
+  assert.match(v.text, /Go back to your chat app/);
   const cookie = v.headers['set-cookie'][0].split(';')[0];
   assert.deepEqual((await req('GET', '/login/status', { headers: { cookie } })).json, { signed_in: true });
 });
