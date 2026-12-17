@@ -3,7 +3,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { createAppDbs, whereSql, orderSql, fieldSql, MAX_PAGE } from './appdb.js';
+import { createAppDbs, whereSql, orderSql, fieldSql, fieldsOf, MAX_PAGE } from './appdb.js';
 
 export const ROLES = ['none', 'viewer', 'editor', 'owner'];
 export const rank = (role) => Math.max(0, ROLES.indexOf(role));
@@ -12,6 +12,8 @@ export const token = (bytes = 24) => randomBytes(bytes).toString('base64url');
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA busy_timeout = 5000;
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL);
@@ -123,6 +125,24 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
   }
   // A field for an aggregate: the same names a query uses.
   const fieldExpr = (f, params) => fieldSql(f, params);
+  // Indexes follow use: once a collection is big enough for a scan to cost something, each field its queries
+  // filter, sort or group by gets an index on that collection. At most 16 per app, so writes stay fast.
+  const INDEX_AT = 2000, MAX_INDEXES = 16;
+  const indexed = new Map(); // slug -> Set of index names
+  function autoIndex(slug, d, collection, qy) {
+    let have = indexed.get(slug);
+    if (!have) { have = new Set(P(d, "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'ix_%'").all().map((r) => r.name)); indexed.set(slug, have); }
+    if (have.size >= MAX_INDEXES) return;
+    let fields;
+    try { fields = [...fieldsOf(qy)].filter((f) => f !== 'id' && !f.startsWith('_meta.')); } catch { return; }
+    if (!fields.length) return;
+    const todo = fields.map((f) => [f, 'ix_' + createHash('sha1').update(collection + '\0' + f).digest('hex').slice(0, 16)]).filter(([, n]) => !have.has(n));
+    if (!todo.length) return;
+    if (P(d, 'SELECT COUNT(*) AS n FROM records WHERE collection = ?').get(collection).n < INDEX_AT) return;
+    for (const [f, name] of todo.slice(0, MAX_INDEXES - have.size)) {
+      try { d.exec(`CREATE INDEX IF NOT EXISTS ${name} ON records(collection, ${fieldSql(f, [])})`); have.add(name); } catch { /* a bad field: the query reports it */ }
+    }
+  }
   // Prepared statements, per app database (dropped with it when it's closed).
   const stmts = new WeakMap();
   const P = (d, sql) => { let m = stmts.get(d); if (!m) stmts.set(d, (m = new Map())); let st = m.get(sql); if (!st) { st = d.prepare(sql); if (m.size < 200) m.set(sql, st); } return st; };
@@ -336,7 +356,7 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
       if (org_role) q('UPDATE apps SET org_role = ? WHERE slug = ?').run(org_role, slug);
       if (public_role) q('UPDATE apps SET public_role = ? WHERE slug = ?').run(public_role, slug);
     },
-    deleteApp(slug) { appDbs.close(slug); q('DELETE FROM apps WHERE slug = ?').run(slug); },
+    deleteApp(slug) { appDbs.close(slug); indexed.delete(slug); q('DELETE FROM apps WHERE slug = ?').run(slug); },
     setAppTeam(slug, team) { q('UPDATE apps SET team_slug = ?, updated_at = ? WHERE slug = ?').run(team, now(), slug); },
     setTeamRole(slug, role) { q('UPDATE apps SET team_role = ? WHERE slug = ?').run(role, slug); },
     setSettings(slug, settings) { q('UPDATE apps SET settings = ? WHERE slug = ?').run(settings && Object.keys(settings).length ? JSON.stringify(settings) : null, slug); },
@@ -441,6 +461,7 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
     // A query (see appdb.js): { where, orderBy, limit, offset }. by: only this person's records (private collections).
     queryRecords(slug, collection, qy = {}, by = undefined) {
       const d = rdb(slug, false);
+      if (d) autoIndex(slug, d, collection, qy);
       const limit = Math.max(1, Math.min(Math.trunc(Number(qy.limit) || 100), MAX_PAGE)), offset = Math.max(0, Math.trunc(Number(qy.offset) || 0));
       const params = [collection];
       let sql = 'SELECT * FROM records WHERE collection = ?';
@@ -455,6 +476,7 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
     // Counts, and sums or averages, optionally per value of one field: a poll's totals, a dashboard's numbers.
     aggregateRecords(slug, collection, qy = {}, by = undefined) {
       const d = rdb(slug, false);
+      if (d) autoIndex(slug, d, collection, qy);
       const params = [], sel = [];
       let group = null;
       if (qy.groupBy !== undefined) { group = fieldExpr(qy.groupBy, params); sel.push(`${group} AS value`); }

@@ -64,9 +64,11 @@ export class QueryError extends Error {}
 export function fieldSql(field, params) {
   if (typeof field !== 'string' || !FIELD_RE.test(field)) throw new QueryError(`"${String(field).slice(0, 40)}" isn't a field name. Use letters, digits and _, with dots for nested fields.`);
   if (META[field]) return META[field];
-  params.push('$.' + field.split('.').map((p) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(p) ? p : `"${p}"`)).join('.'));
-  return 'json_extract(data, ?)';
+  // The path is written into the SQL, not bound, so SQLite can use an index on the same expression. It's safe:
+  // FIELD_RE allows no quote characters, and every part is checked above.
+  return `json_extract(data, '${jsonPath(field)}')`;
 }
+export const jsonPath = (field) => '$.' + field.split('.').map((p) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(p) ? p : `"${p}"`)).join('.');
 // JSON booleans come out of json_extract as 1 and 0.
 const val = (v) => (v === true ? 1 : v === false ? 0 : v);
 function scalar(v, field, op) {
@@ -97,9 +99,9 @@ function cond(field, test, params) {
     if (op === 'contains') {
       // A list contains the value; text contains it, ignoring case.
       if (META[field]) { params.push(...p, String(v)); parts.push(`instr(lower(${col}), lower(?)) > 0`); continue; }
-      const s = scalar(v, field, op);
-      params.push(...p, ...p, s, ...p, String(v));
-      parts.push(`(CASE json_type(data, ?) WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(data, ?) WHERE value = ?) ELSE instr(lower(${col}), lower(?)) > 0 END)`);
+      const s = scalar(v, field, op), jp = jsonPath(field);
+      params.push(s, String(v));
+      parts.push(`(CASE json_type(data, '${jp}') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(data, '${jp}') WHERE value = ?) ELSE instr(lower(${col}), lower(?)) > 0 END)`);
       continue;
     }
     if (op === 'startsWith') {

@@ -218,6 +218,14 @@ test('field names are checked before they reach SQL', () => {
   assert.throws(() => whereSql({ "x') OR 1=1 --": 1 }, []), QueryError);
   assert.throws(() => whereSql({ 'a.b.c.d.e.f.g': 1 }, []), QueryError);
   const params = [];
-  assert.equal(whereSql({ 'weird-name': 1 }, params), 'json_extract(data, ?) = ?');
-  assert.deepEqual(params, ['$."weird-name"', 1]);
+  assert.equal(whereSql({ 'weird-name': 1 }, params), `json_extract(data, '$."weird-name"') = ?`);
+  assert.deepEqual(params, [1]);
+});
+
+test('a big collection gets indexes on the fields its queries use', () => {
+  shed.store.appTx('dash', () => { for (let i = 0; i < 2100; i++) shed.store.putRecord('dash', 'big', 'r' + i, { status: i % 2 ? 'open' : 'done', n: i }, 'owner@acme.com'); });
+  const r = shed.store.queryRecords('dash', 'big', { where: { status: 'open' }, orderBy: '-n', limit: 5 });
+  assert.equal(r.records[0].n, 2099);
+  const plan = shed.store.appDb('dash').prepare(`EXPLAIN QUERY PLAN SELECT * FROM records WHERE collection = 'big' AND json_extract(data, '$.status') = 'open'`).all().map((x) => x.detail).join(' ');
+  assert.match(plan, /USING INDEX ix_/);
 });
