@@ -253,6 +253,7 @@ export function createShed(opts = {}) {
   const ops = {
     me: (user) => ({ email: user.email, plan: planInfo(user) }),
     apps: (user) => appsFor(user),
+    teams: (user) => store.teamsFor(user.email).map(teamSummary),
     app(user, slug, { owner = false } = {}) {
       const s = String(slug || '').trim().toLowerCase();
       const app = SLUG_RE.test(s) ? store.app(s) || ownSuffixedApp(user, s) : null;
@@ -262,8 +263,9 @@ export function createShed(opts = {}) {
       return app;
     },
     // A new app's address: the title's slug, or slug-2, slug-3... never someone else's (or the user's own) existing app.
-    freeSlug(base, user) {
-      if (cfg.freeSuffix && user && planFor(user) === 'free') {
+    // A team's apps keep plain names, as they do from the CLI.
+    freeSlug(base, user, team = null) {
+      if (cfg.freeSuffix && user && !team && planFor(user) === 'free') {
         for (let n = 0; n < 50; n++) { const s = suffixed(user, base, n); if (!takenSlug(s)) return s; }
       }
       const b = RESERVED.has(base) ? base + '-app' : base;

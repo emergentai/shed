@@ -453,3 +453,48 @@ test('a page that saves in the browser can share what it saves', () => {
   const [f] = filesFromChat({ html: '<html><head></head><body><script>localStorage.setItem("a","b")</script></body></html>', shareSaved: true });
   assert.match(Buffer.from(f.data, 'base64').toString(), /<head><script src="\/_shed\/sdk.js"><\/script><script src="\/_shed\/shared-storage.js"><\/script>/);
 });
+
+test('teams from a chat: publish or copy into a team the user is on, and the whole team can use it', async () => {
+  const store = shed.store;
+  store.createTeam('crew', 'Crew', store.ensureUser('tia@crew.io'), 'tia@crew.io');
+  store.setTeamMember('crew', 'max@crew.io', 'member');
+  const { access_token: tia } = await connect('tia@crew.io');
+  const { access_token: max } = await connect('max@crew.io');
+  const { access_token: out } = await connect('oz@else.io');
+
+  const acct = await tool(tia, 'my_account', {});
+  assert.match(acct.text, /Team Crew \("crew", admin\).*team "crew"/);
+
+  // Their own plan is full: a personal app is refused, with the team named, and the team takes it.
+  for (const t of ['Tia one', 'Tia two', 'Tia three']) assert.ok(!(await tool(tia, 'publish_app', { title: t, html: '<p>x</p>' })).isError);
+  const full = await tool(tia, 'publish_app', { title: 'Crew rota', html: '<p>x</p>' });
+  assert.ok(full.isError);
+  assert.match(full.text, /team "crew"/);
+  const pub = await tool(tia, 'publish_app', { title: 'Crew rota', html: '<script src="/_shed/sdk.js"></script><p>rota</p>', team: 'Crew' });
+  assert.ok(!pub.isError, pub.text);
+  assert.match(pub.text, /in the team Crew: http:\/\/crew-rota\./);
+  assert.match(pub.text, /Everyone on Crew can open and edit it/);
+  assert.equal(store.app('crew-rota').team_slug, 'crew');
+
+  // A teammate can open it and add to it; someone outside the team can't see it.
+  assert.ok(!(await tool(max, 'get_app', { app: 'crew-rota' })).isError);
+  assert.ok(!(await tool(max, 'add_entries', { app: 'crew-rota', collection: 'shifts', records: [{ who: 'Max' }] })).isError);
+  assert.ok((await tool(out, 'get_app', { app: 'crew-rota' })).isError);
+
+  // The team's access can be narrowed from the chat.
+  const narrow = await tool(tia, 'share_app', { app: 'crew-rota', team: 'view' });
+  assert.match(narrow.text, /team crew can view/i);
+  assert.ok((await tool(max, 'add_entries', { app: 'crew-rota', collection: 'shifts', records: [{ who: 'Max' }] })).isError);
+
+  // Not a team of theirs, not on update, not for a personal app.
+  assert.match((await tool(out, 'publish_app', { title: 'Sneak', html: '<p>x</p>', team: 'crew' })).text, /isn't on any team/);
+  assert.match((await tool(max, 'publish_app', { title: 'Typo', html: '<p>x</p>', team: 'crw' })).text, /Their teams: Crew \("crew"\)/);
+  assert.match((await tool(tia, 'update_app', { app: 'crew-rota', title: 'x', html: '<p>x</p>', team: 'crew' })).text, /keeps the app where it is/);
+  assert.match((await tool(max, 'share_app', { app: (await tool(max, 'publish_app', { title: 'Max own', html: '<p>x</p>' })).text.match(/\/\/([a-z0-9-]+)\./)[1], team: 'edit' })).text, /isn't in a team/);
+
+  // copy_app into the team.
+  const copy = await tool(max, 'copy_app', { link: pub.text.match(/http:\/\/\S+/)[0], title: 'Crew rota two', team: 'crew' });
+  assert.ok(!copy.isError, copy.text);
+  assert.match(copy.text, /a copy in the team Crew/);
+  assert.equal(store.app('crew-rota-two').team_slug, 'crew');
+});
