@@ -1,46 +1,63 @@
 ---
 title: Operations
-description: Watch your own Shed.
+description: Watch a self-hosted Shed: the admin page, alerts, health checks, metrics and logs.
 ---
+
+Shed watches itself and keeps everything on your own server.
 
 | What | Where |
 |---|---|
-| **Admin** | `/admin`, for `SHED_ADMIN_EMAILS` |
-| **Alerts** | `SHED_ALERT_EMAILS` and `SHED_ALERT_WEBHOOK` |
+| **Admin page** | `/admin`, for the people in `SHED_ADMIN_EMAILS` |
+| **Alerts** | Email to `SHED_ALERT_EMAILS` (or the admins), and a Slack or Discord webhook |
 | **Health** | `/healthz` |
-| **Metrics** | `/metrics` on `SHED_METRICS_PORT` |
-| **Logs** | stdout, as JSON |
+| **Metrics** | Prometheus, at `/metrics` on `SHED_METRICS_PORT` |
+| **Logs** | stdout, one JSON object per line |
 
-## Admin page
+## The admin page
 
-Overview, people, apps, feedback, errors, teams and the server itself. It shows counts and names, never what's inside apps. As JSON: `/api/admin/usage?days=30`, `/api/admin/people` and `/api/admin/infra`. Server numbers reset on restart.
+Tabs, so each question fits on one screen:
+
+- **Overview:** people, activity, publishes, shares, opens by others and errors, each with a 14-day trend; how far new people get (signed up, published, shared, someone else opened it); who has been around lately; and a live feed of what people do.
+- **People:** everyone who has signed in, with how far they've got, when they were last seen, a square for each of the last 14 days they did something, their apps, publishes, shares, reach (who opened their apps), entries, and any limits or errors they hit. Search by email or app, filter by stage, sort by any column. Click a person for their page.
+- **A person** (`/admin/people/<id or email>`): their activity by day for 30 days, their apps with visitors and entries, who opened them, the apps shared with them, the AI apps they connected, how they sign in, their feedback, and everything they did, latest first.
+- **Infra:** how the server itself is doing. Requests a minute, server errors and response times, each with a trend; requests over the last hour and the last 24 hours, split into OK, 4xx and 5xx; every route with its requests, errors, average and 95th-percentile time; the process's memory, CPU and event-loop delay, sampled every minute; disk; the database file and its rows; and what's stored, with the biggest apps. Requests and samples are kept in memory, so they start again when the server restarts; for history, scrape `/metrics` (see above). JSON at `/api/admin/infra`.
+- **Apps, Feedback, Errors and Teams:** every app with its owner, sharing and visitors; the feedback inbox; recent server errors with who hit them; and the teams on the server.
+
+**Hide admins** leaves out the people in `SHED_ADMIN_EMAILS`, so you see your users and not yourself. The pages show counts and names, never what people put in their apps (see [Viewing as someone](#viewing-as-someone) for when you need that). The same numbers are JSON at `/api/admin/usage?days=30`, `/api/admin/people` and `/api/admin/people/<id or email>`.
 
 ### Viewing as someone
 
-To check abuse or a security problem, admins can choose **View as them, read only** on a person's page. They see that person's apps and data.
+For security, or to check an app against your terms (for example after an abuse report), an admin can see Shed exactly as one person sees it: **View as them, read only** on their page in `/admin`. You get their dashboard, their apps' settings, and their apps and data as they can open them, with a bar across the top that says whose view it is.
 
-- Nothing can be changed.
-- It ends after an hour, or when you stop.
-- It's logged under your account.
+- **Read only.** Nothing can be changed: publishing, sharing, deleting, adding or changing entries, connecting an AI app and every other change is refused, on Shed's pages, its API and inside apps.
+- **An hour at most.** It ends after an hour, when you click **Stop viewing**, when you sign out, or as soon as you're no longer in `SHED_ADMIN_EMAILS`. It only works in the browser you're signed in to as yourself.
+- **Logged under you.** `view_as_start`, `view_as_open` (each app opened) and `view_as_stop` are recorded with your account and the person's email. What you do while viewing never counts as their activity or as visits to their apps.
+- The admin pages stay your own while you view.
 
-Tell your users that admins can do this.
+Tell the people who use your server that admins can do this, for example in your privacy policy.
 
 ## Alerts
 
-You hear about server errors, failed emails, crashes and a disk that's 80% full. Each problem alerts once every 30 minutes at most. Email needs `RESEND_API_KEY`. Add a Slack or Discord webhook too, in case email is what broke.
+Shed alerts you when a request fails with a server error, an email can't be sent, the process crashes, or the disk is 80% full. Each problem alerts at most once every 30 minutes.
+
+Email alerts need `RESEND_API_KEY`. Set `SHED_ALERT_WEBHOOK` to a [Slack](https://api.slack.com/messaging/webhooks) or [Discord](https://support.discord.com/hc/en-us/articles/228383668) webhook as well, so you still hear about it when email is what broke.
 
 ## Health
 
-`200` is healthy and `503` isn't. Check it from outside too.
+`/healthz` returns `200` when the database answers and the disk has room, and `503` when it doesn't. Point your platform's health check at it, and an outside uptime check too: a machine can't report that it's down.
 
 ## Metrics
 
-Prometheus, starting with `shed_`. No app names, emails or tokens. Keep the port private.
+Set `SHED_METRICS_PORT` and Shed serves Prometheus metrics on that port only, never the public one: requests and response times by route, errors, sign-ups, deploys and shares, open live connections, and how full the disk is. Metric names start with `shed_`. Routes are names like `api_deploy`, never paths, so metrics hold no app names, emails or tokens.
 
 ## Logs
 
-Filter for `"level":"error"`. Levels: `info`, `warn`, `error`, `alert`, `fatal`.
+```json
+{"t":"2026-12-03T10:12:04.511Z","level":"info","msg":"request","method":"POST","route":"api_deploy","status":200,"ms":84}
+```
+
+Levels are `info`, `warn`, `error`, `alert` and `fatal`. Filter for `"level":"error"` to see problems.
 
 ## What's recorded
 
-Sign-ups, sign-ins, deploys, shares, invites, deletions, limits hit, errors, and the first time each day someone opens an app shared with them. With the account and app name, for about 13 months. Never app content or IP addresses.
+The usage log stores the account, the app's name and a few numbers for each sign-up, sign-in, deploy, share, invite, deletion, limit reached and server error, plus the first time each day someone opens an app shared with them. It never stores what's inside an app, or IP addresses, and deletes entries after about 13 months. Logs and metrics never contain full addresses, so sign-in tokens never reach them.

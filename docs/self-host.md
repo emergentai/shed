@@ -1,9 +1,16 @@
 ---
 title: Self-host
-description: One process, one data folder, your server.
+description: Run Shed for your company on any server with a disk and wildcard DNS: settings, TLS, email, backups and upgrades.
 ---
 
-You need a domain with wildcard DNS, TLS for it, a disk, and a [Resend](https://resend.com) key for email.
+Shed is one Node process and one data folder: a SQLite file (`shed.db`) plus the files of every app version (`apps/`). Anything that can run a container with a disk and wildcard DNS can run it.
+
+You need:
+
+1. **A domain with wildcard DNS.** Shed lives at `shed.example.com`, and each app gets its own subdomain, `<app>.shed.example.com`. That is what keeps apps isolated from each other, so it isn't optional.
+2. **TLS for both.** A certificate for `shed.example.com` and a wildcard certificate for `*.shed.example.com`.
+3. **A way to send email** for sign-in links. Shed sends it through the Resend API, the one provider supported today. Without it, links are printed in the server log, which is enough to sign yourself in on day one.
+4. **A persistent disk** mounted at `/data`.
 
 ## Run it
 
@@ -19,84 +26,90 @@ docker run -d --name shed -p 8080:8080 -v shed-data:/data \
   shed
 ```
 
-Point `shed.example.com` and `*.shed.example.com` at a TLS proxy that forwards to port 8080 and keeps the `Host` header. Without an email key, sign-in links print in the log.
+Without Docker: `npx shedcloud serve --base-url https://shed.example.com --data ./shed-data` (Node 22.13 or later).
+
+Put any TLS-terminating proxy or load balancer in front that sends both `shed.example.com` and `*.shed.example.com` to port 8080 and keeps the `Host` header. The wildcard certificate usually needs a DNS challenge, so pick a proxy or certificate tool that supports your DNS provider.
 
 ## Settings
 
-Most have a flag too: `SHED_BASE_URL` is `--base-url`.
+| Variable | Flag | What it does |
+|---|---|---|
+| `SHED_BASE_URL` | `--base-url` | The public address. Apps live at its subdomains. **Required in production.** |
+| `SHED_APPS_URL` | `--apps-url` | Optional: a separate domain for apps, such as `https://example-apps.com`, so apps live at `<app>.example-apps.com` and the platform keeps `SHED_BASE_URL` to itself. Recommended when strangers can publish: apps then count as a different site from the platform, so a bad page can't set cookies for it or get its domain flagged. For the strongest separation, also add the apps domain to the [Public Suffix List](https://publicsuffix.org). Apps' old addresses under `SHED_BASE_URL` redirect to the new ones; team addresses stay under `SHED_BASE_URL`. Needs its own wildcard certificate and DNS. |
+| `SHED_FREE_SUFFIX` | `--free-suffix` | With `SHED_FREE_PLAN`: `on` gives new free apps a short suffix (`standup-k7f2`). Team apps and people with full limits keep plain names. |
+| `SHED_ABUSE_EMAIL` | `--abuse-email` | Optional: an address for abuse reports, shown on `/abuse` beside the report form. |
+| `SHED_CONTACT` | `--contact` | Optional: where "Reach out" links go, such as `mailto:it@example.com`. Without it, people are told to ask the server's admins. |
+| `SHED_LEGAL_DIR` | `--legal-dir` | Optional: a folder with your own `privacy.md` and `terms.md`. Shed serves them at `/privacy` and `/terms` and links them in the footer. Read once at start. |
+| `SHED_REVIEW_EMAIL`, `SHED_REVIEW_PASSWORD` | | Optional: a password sign-in for one account, for app-directory reviewers who can't receive a sign-in email. Typing that email on the sign-in page asks for the password instead. Off unless both are set; the password must be at least 16 characters. |
+| `SHED_CLAUDE_PLUGIN_URL` | `--claude-plugin-url` | Optional: your Shed's plugin page in Claude's directory, if you've published one (`https://claude.ai/plugins/id/…`). `/connect` then sends people there to add Shed in one click, and keeps the connector-address steps as a fallback. Only `https://claude.ai` links are used. |
+| `SHED_CHATGPT_APP_URL` | `--chatgpt-app-url` | Optional: your Shed's plugin page in ChatGPT's directory, if you've published one (`https://chatgpt.com/plugins/…`). `/connect` then sends people there to install it, and keeps the connector-address steps as a fallback. Without it, `/connect` says ChatGPT Free, Plus and Pro can't add Shed. Only `https://chatgpt.com` links are used. |
+| `SHED_OPENAI_APPS_CHALLENGE` | | Optional: the token OpenAI gives you to prove you own the domain when listing your Shed in ChatGPT. Served at `/.well-known/openai-apps-challenge`. |
+| `SHED_SITE` | `--site` | `on` serves a public homepage at `/` and a pricing page at `/pricing`, as on Shed Cloud. Off by default: `/` opens on sign-in. |
+| `SHED_FREE_NAME`, `SHED_SOLO_NAME`, `SHED_TEAM_NAME` | `--free-name`, `--team-name` | With `SHED_FREE_PLAN`: what the plans are called. |
+| `SHED_SOLO_PRICE`, `SHED_TEAM_PRICE` | `--team-price` | With `SHED_FREE_PLAN`: the prices as people read them, such as `$25 per team / month`. Unset, no price is shown, and there is no Solo plan. |
+| `STRIPE_SECRET_KEY`, `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_SOLO`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PORTAL_CONFIG` | | Optional: take payment by card for the Solo and team plans. Off unless the key and a price are set. |
+| `SHED_LEGACY_HOSTS` | `--legacy-hosts` | Domains this Shed used to live on, comma-separated. Pages and apps there redirect to the same path on `SHED_BASE_URL`; the API keeps answering, so CLIs signed in to the old address keep working. Keep their DNS and certificates. |
+| `SHED_ORG_DOMAIN` | `--org-domain` | Your company's email domain. Turns on "everyone at example.com" sharing. |
+| `SHED_ALLOWED_EMAILS` | `--allow` | Who may publish apps: emails and `@domains`, comma-separated. Leave empty to let anyone who can sign in publish. People an app is shared with can always sign in to open it. |
+| `RESEND_API_KEY` | | Sends sign-in emails through Resend. |
+| `SHED_FREE_PLAN` | `--free-plan` | Run Shed as an open cloud: anyone can sign up and publish within free limits, and the people in `SHED_ALLOWED_EMAILS` get your full limits. `on` for the defaults (3 apps, 5 MB deploys, 10,000 records and 10 MB of data per app, 5 versions), or override some: `apps=5,deploy_mb=2`. Keys: `apps`, `deploy_mb`, `records`, `data_mb`, `versions`. |
+| `SHED_ADMIN_EMAILS` | `--admins` | Emails that may delete any app, to take down abuse on an open server (`shed rm <app> --yes`), see `/admin`, and create [teams](teams.md). |
+| `SHED_SOLO_PLAN` | | Limits for people on the Solo plan. `on` (the default) for 20 apps, 25 MB deploys, 50,000 records and 100 MB of data per app, 10 versions; or override some, with the same keys as `SHED_FREE_PLAN`. |
+| `SHED_TEAM_PLAN` | `--team-plan` | Limits for team apps when `SHED_FREE_PLAN` is on. `on` (the default) for 20 apps, 10 members, 25 MB deploys, 50,000 records and 100 MB of data per app, 10 versions; or override some: `apps=40,members=100`. Keys: `apps`, `members`, `deploy_mb`, `records`, `data_mb`, `versions`. Never above the server's own limits. |
+| `SHED_GOOGLE_CLIENT_ID`, `SHED_GOOGLE_CLIENT_SECRET` | | Turn on **Continue with Google** (through [Better Auth](https://better-auth.com)). Make an OAuth client ("Web application") in the [Google Cloud console](https://console.cloud.google.com/apis/credentials) with the redirect URI `<SHED_BASE_URL>/api/auth/callback/google`. |
+| `BETTER_AUTH_SECRET` | | Signs Google sign-in's short-lived state. 32+ random characters (`openssl rand -base64 32`). If unset, one is generated and kept in the data folder. |
+| `SHED_EMAIL_FROM` | | The sender, e.g. `Shed <login@shed.example.com>`. Its domain must be verified in Resend. |
+| `SHED_DATA` | `--data` | Where the data folder lives (`/data` in the image). |
+| `PORT`, `HOST` | `--port`, `--host` | Where to listen (8080). |
+| `SHED_MAX_DEPLOY_MB` | `--max-deploy-mb` | Largest deploy accepted (50). |
+| `SHED_UPLOADS` | `--uploads` | Pages can upload files (`shed.files`): photos, receipts, documents. On by default; `off` turns it off. Files go to object storage when it's set (below), or else into the data folder, so size your disk for them. |
+| `SHED_S3_BUCKET`, `SHED_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | | Optional: keep uploads in any S3-compatible store (Tigris, Cloudflare R2, AWS S3, MinIO) instead of on the server's disk. Downloads then go straight from the store through links that last five minutes. `SHED_S3_REGION` defaults to `auto`; `SHED_S3_PREFIX` puts every key under a folder. On Fly, `fly storage create` sets `BUCKET_NAME`, `AWS_ENDPOINT_URL_S3` and the keys, and Shed reads those names too. |
+| `SHED_MAX_STREAMS`, `SHED_MAX_STREAMS_PER_APP` | | Live connections (open tabs) the server holds, in all and per app (150 and 60). Raise them on a bigger machine: each costs a socket and a few KB. |
+| `SHED_MAX_UPLOAD_MB`, `SHED_MAX_UPLOADS_MB` | `--max-upload-mb`, `--max-uploads-mb` | With `SHED_UPLOADS`: largest file a page can upload (25), and the most uploads one app can hold (1024). |
+| `SHED_CLIENT_IP_HEADER` | `--client-ip-header` | Behind a proxy, the header holding the visitor's IP, such as `fly-client-ip` or `x-real-ip`, for per-visitor limits. Only set it if your proxy overwrites that header. |
+| `SHED_ALERT_EMAILS` | `--alert-emails` | Who gets alert emails (server errors, failing sign-in emails, crashes, a filling disk). Defaults to the addresses in `SHED_ADMIN_EMAILS`. Needs `RESEND_API_KEY`. |
+| `SHED_ALERT_WEBHOOK` | `--alert-webhook` | A Slack or Discord incoming-webhook URL that also gets alerts. |
+| `SHED_METRICS_PORT` | `--metrics-port` | Serve Prometheus metrics at `/metrics` on this port. Keep the port private. |
+| `SHED_DEV=1` | `--dev` | Shows sign-in links on screen instead of emailing them. Never use it on a server other people can reach. |
 
-### Basics
+Monitoring, alerts and the admin page are covered in [Operations](operations.md).
 
-| Variable | Sets |
-|---|---|
-| `SHED_BASE_URL` | Public address. **Required** |
-| `SHED_APPS_URL` | Separate domain for apps. Use it if strangers can publish |
-| `SHED_ORG_DOMAIN` | Your company's email domain |
-| `SHED_ALLOWED_EMAILS` | Who may publish: emails and `@domains`. Empty means anyone |
-| `SHED_ADMIN_EMAILS` | Who runs the server |
-| `SHED_DATA`, `PORT`, `HOST` | Data folder, port, address |
-| `SHED_LEGACY_HOSTS` | Old domains to redirect |
-| `SHED_CLIENT_IP_HEADER` | Visitor IP header, only if your proxy overwrites it |
-| `SHED_DEV=1` | Shows sign-in links on screen. Local only |
+## DNS
 
-### Sign-in and email
-
-| Variable | Sets |
-|---|---|
-| `RESEND_API_KEY`, `SHED_EMAIL_FROM` | Email, and its verified sender |
-| `SHED_GOOGLE_CLIENT_ID`, `SHED_GOOGLE_CLIENT_SECRET` | Google sign-in. Redirect to `<SHED_BASE_URL>/api/auth/callback/google` |
-| `BETTER_AUTH_SECRET` | Signs Google's state. Generated if unset |
-| `SHED_REVIEW_EMAIL`, `SHED_REVIEW_PASSWORD` | One password account, for app reviewers |
-
-### Limits and uploads
-
-| Variable | Sets |
-|---|---|
-| `SHED_MAX_DEPLOY_MB` | Largest deploy (50) |
-| `SHED_UPLOADS` | `off` stops uploads |
-| `SHED_MAX_UPLOAD_MB`, `SHED_MAX_UPLOADS_MB` | Per file (25), per app (1024) |
-| `SHED_S3_BUCKET`, `SHED_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Keep uploads in S3-compatible storage. Also `SHED_S3_REGION`, `SHED_S3_PREFIX` |
-| `SHED_MAX_STREAMS`, `SHED_MAX_STREAMS_PER_APP` | Live connections (150, 60) |
-
-### Watching it
-
-| Variable | Sets |
-|---|---|
-| `SHED_ALERT_EMAILS`, `SHED_ALERT_WEBHOOK` | Where [alerts](operations.md) go |
-| `SHED_METRICS_PORT` | Prometheus port |
-
-### Running an open cloud
-
-| Variable | Sets |
-|---|---|
-| `SHED_FREE_PLAN`, `SHED_SOLO_PLAN`, `SHED_TEAM_PLAN` | Plan limits: `on`, or `apps=5,deploy_mb=2,records=10000,data_mb=10,versions=5`. Teams add `members` |
-| `SHED_FREE_NAME`, `SHED_SOLO_NAME`, `SHED_TEAM_NAME` | Plan names |
-| `SHED_SOLO_PRICE`, `SHED_TEAM_PRICE` | Prices as shown |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_SOLO`, `STRIPE_PRICE_TEAM`, `STRIPE_PORTAL_CONFIG` | Payment by card |
-| `SHED_FREE_SUFFIX` | `on` adds a suffix to free apps |
-| `SHED_SITE` | `on` shows the homepage and pricing |
-| `SHED_CONTACT`, `SHED_ABUSE_EMAIL` | Contact addresses |
-| `SHED_LEGAL_DIR` | Folder with `privacy.md` and `terms.md` |
-| `SHED_CLAUDE_PLUGIN_URL`, `SHED_CHATGPT_APP_URL` | Your directory listings |
-| `SHED_OPENAI_APPS_CHALLENGE` | OpenAI's domain check |
+| Type | Name | Value |
+|---|---|---|
+| A / CNAME | `shed` | your server or proxy |
+| A / CNAME | `*.shed` | the same |
 
 ## Backups
 
-Back up `shed.db` and `apps/`, where each app keeps its own `data.db`. Stop Shed and copy the folder, or copy each database live:
+Everything is in the data folder. Back up both parts:
 
 ```sh
+# A consistent copy of the database while Shed runs:
 docker exec shed node -e "new (require('node:sqlite').DatabaseSync)('/data/shed.db').exec(\"VACUUM INTO '/data/backup.db'\")"
+docker cp shed:/data/backup.db ./shed-$(date +%F).db
+# App files never change once deployed, so a plain copy is enough:
+docker cp shed:/data/apps ./shed-apps-$(date +%F)
 ```
 
-To restore, stop Shed and put both back. Object storage needs its own backup.
+Each app's data is in `apps/<app>/data.db`, so the copy of `apps/` above includes it. Copy it while Shed is stopped, or use `VACUUM INTO` on each `data.db` the same way, for a consistent copy. Uploads in object storage are backed up by the store, not by this.
+
+To restore, stop Shed, put `shed.db` and `apps/` back in the data folder, and start it again.
 
 ## Upgrades
 
-Back up, `git pull`, rebuild, restart. Shed updates its own tables.
+Pull, rebuild and restart. Shed creates any new tables it needs when it starts.
 
-## Checklist
+```sh
+git pull && docker build -t shed . && docker rm -f shed && docker run ... (same command as above)
+```
 
-- HTTPS only.
-- `SHED_ALLOWED_EMAILS` set.
-- Never `--dev` in public.
-- Backups kept elsewhere.
+Take a backup first. Changes are listed in the [commit history](https://github.com/emergentai/shed/commits/main) and on [npm](https://www.npmjs.com/package/shedcloud).
+
+## Security checklist
+
+- Serve only over HTTPS, and set `SHED_BASE_URL` to the `https://` address. Cookies are marked `Secure` automatically.
+- Set `SHED_ALLOWED_EMAILS` so only your people can publish.
+- Never run with `--dev` where others can reach it.
+- Keep backups off the server.

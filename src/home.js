@@ -1,147 +1,255 @@
-// The landing page. Same kit as the rest of Shed. Few words: each section says one thing.
+// The landing page. Real apps do the selling: the hero and the gallery are screenshots of the live demos.
+// Full-width bands (.band) hold a centred column (.w); .sun and .night re-scope the kit's colours inside a band.
 import { esc, layout, siteNav } from './pages.js';
-import { FREE_DEFAULTS } from './plans.js';
+import { plans, FREE_DEFAULTS, TEAM_DEFAULTS } from './plans.js';
 
 const CSS = `
-.home section { margin-top: 140px }
-.home h2.big { font-size: clamp(30px, 3.6vw, 48px); line-height: 1.02; font-stretch: 120%; letter-spacing: -.02em; max-width: 26ch; text-wrap: balance }
-.home .kicker { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--mute); margin-bottom: 16px; display: block }
+main.page { max-width: none; padding: 0 } body > .sh-foot { margin-top: 0; border-top: 0 }
+.sh-top .sh-frame, .sh-foot .sh-frame, .w { max-width: 1240px }
+.w { margin: 0 auto; padding: 0 28px }
+.sun { --ink: #15140f; --ink-2: #39331d; --paper: #f2c200; --paper-2: #e2b400; --mute: #5d4d0c; --hair: rgba(21, 20, 15, .22); --signal: #fffdf3; background: var(--paper); color: var(--ink) }
+.night { --ink: #f4f2ea; --ink-2: #c3bfb2; --paper: #15140f; --paper-2: #24221b; --mute: #948f81; --hair: rgba(244, 242, 234, .17); background: var(--paper); color: var(--ink) }
+body > .sh-top { --ink: #15140f; --ink-2: #39331d; --paper: #f2c200; --mute: #5d4d0c; --hair: rgba(21, 20, 15, .35); --signal: #fffdf3; background: #f2c200; color: #15140f; border-bottom: 0 }
+.home h2 { font-size: clamp(34px, 4.7vw, 64px); line-height: .98; font-weight: 800; font-stretch: 122%; letter-spacing: -.03em; max-width: 18ch; text-wrap: balance }
+.home .sub { font-size: 19px; line-height: 1.5; color: var(--ink-2); max-width: 52ch; margin: 20px 0 0 }
+.home .band { padding: 128px 0 }
+.home .ctas { display: flex; gap: 12px; flex-wrap: wrap }
+.home .sh-btn { padding: 16px 24px; font-size: 16.5px }
+@media (max-width: 760px) { .home .band { padding: 80px 0 } }
 
-/* Hero: one idea, centered, with the product below it */
-.home .hero { text-align: center; padding: 88px 0 0; max-width: none }
-.hero h1 { font-size: clamp(44px, 6.4vw, 92px); line-height: .94; letter-spacing: -.035em; font-stretch: 122%; margin: 18px auto 0; max-width: 14ch }
-.hero .lead { font-size: 20px; line-height: 1.45; color: var(--ink-2); max-width: 36ch; margin: 26px auto 0 }
-.hero .ctas { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 34px }
-.hero .kicker { margin: 0 }
+/* Hero: the promise, then a real app filling the window */
+.home .hero { max-width: none; padding: 64px 0 0; text-align: center; background: linear-gradient(#f2c200 calc(100% - 190px), var(--under) 0) } .home { --under: #f4f4f0 }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .home { --under: #12110d } } :root[data-theme="dark"] .home { --under: #12110d }
+.hero h1 { font-size: clamp(39px, 7.3vw, 108px); line-height: .92; text-wrap: balance; letter-spacing: -.045em; margin: 0 auto; max-width: none } .hero h1 span { display: block }
+.hero .sub { margin: 26px auto 0; text-wrap: balance; font-size: clamp(18px, 1.7vw, 22px); max-width: 60ch }
+.hero .ctas { justify-content: center; margin-top: 32px }
+.hero .fine { margin: 16px auto 0; font-size: 14.5px; color: var(--ink-2) }
+.picks { display: inline-flex; margin-top: 44px; border: 2px solid var(--ink); max-width: 100% }
+.picks button { border: 0; background: transparent; color: var(--ink); padding: 12px 20px; font-size: 15px } .picks button + button { border-left: 2px solid var(--ink) }
+.picks button[aria-selected=true] { background: var(--ink); color: var(--paper) }
+.stage { position: relative; max-width: 1060px; margin: 22px auto 0; text-align: left; padding-bottom: 72px }
+.win { border: 2px solid #15140f; background: #15140f; box-shadow: 0 34px 70px -24px rgba(21, 20, 15, .55) }
+.win .bar { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 14px; background: #15140f; color: #bcb8ac; font: 400 13px/1 var(--mono) }
+.win .bar i { width: 10px; height: 10px; border-radius: 50%; background: #55513f; box-shadow: 16px 0 #55513f, 32px 0 #55513f; margin-right: 32px; flex: none }
+.win .bar .url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .win .bar a { margin-left: auto; color: #f2c200; white-space: nowrap }
+.win img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top }
+.say { position: absolute; left: -44px; bottom: 26px; width: 340px; background: #fffdf3; color: #15140f; border: 2px solid #15140f; padding: 18px 20px; box-shadow: 8px 8px 0 #15140f }
+.say b { display: block; font: 500 11.5px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: #6b675c; margin-bottom: 9px }
+.say p { margin: 0; font-size: 18px; line-height: 1.36; font-weight: 600 }
+.who-card { position: absolute; right: -44px; top: 128px; width: 268px; background: #fffdf3; color: #15140f; border: 2px solid #15140f; padding: 16px 18px; box-shadow: 8px 8px 0 #15140f }
+@media (max-width: 1200px) { .say { left: -10px } .who-card { right: -10px } }
+@media (max-width: 860px) { .who-card { display: none } .say { position: static; width: auto; margin-top: -2px; box-shadow: none } .stage { padding-bottom: 0 } .home .hero { padding-top: 48px; background: linear-gradient(#f2c200 calc(100% - 120px), var(--under) 0) } .picks button { padding: 11px 10px; font-size: 13.5px } .win .bar i { display: none } }
 
-/* The product, as one still frame: a chat on the left, the app it made on the right */
-.frame { margin: 72px auto 0; max-width: 1040px; border: 2px solid var(--ink); display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); text-align: left; background: var(--paper) }
-.frame .chat { padding: 28px; border-right: 2px solid var(--ink); display: flex; flex-direction: column; gap: 16px; justify-content: center; background: var(--paper-2) }
-.msg { max-width: 30ch; padding: 12px 14px; font-size: 16px; line-height: 1.45 }
-.msg.you { align-self: flex-end; background: var(--ink); color: var(--paper) }
-.msg.ai { border: 1.5px solid var(--ink); background: var(--paper) }
-.msg .who { display: block; font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; opacity: .65; margin-bottom: 6px }
-.msg b { font-weight: 650 }
-.app .bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1.5px solid var(--hair); font: 400 13px/1 var(--mono); color: var(--mute) }
-.app .bar .url { flex: 1; padding: 7px 10px; background: var(--paper-2) }
-.app .in { padding: 22px 24px 26px }
-.app .top { display: flex; justify-content: space-between; align-items: center; gap: 12px }
-.app h3 { font-size: 24px; font-stretch: 115% }
-.chip { font: 500 12px/1 var(--mono); padding: 6px 8px; border: 1.5px solid var(--ink) }
-.chip .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #2f9e44; margin-right: 6px; vertical-align: 1px }
-.app ul { list-style: none; margin: 18px 0 0; padding: 0; border-top: 1.5px solid var(--ink) }
-.app li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hair); font-size: 15.5px }
-.app li span:last-child { color: var(--mute); font: 400 13px/1.6 var(--mono) }
-.app li.new span:first-child { background: var(--signal); color: #15140f; padding: 0 4px }
-@media (prefers-reduced-motion: no-preference) {
-  .frame .msg, .app li { animation: rise .6s cubic-bezier(.2,.7,.2,1) both }
-  .msg.ai { animation-delay: .5s } .app li:nth-child(1) { animation-delay: .8s } .app li:nth-child(2) { animation-delay: .9s } .app li:nth-child(3) { animation-delay: 1.4s }
-}
-@keyframes rise { from { opacity: 0; transform: translateY(8px) } }
-@media (max-width: 860px) { .hero { padding-top: 40px } .frame { grid-template-columns: 1fr } .frame .chat { border-right: 0; border-bottom: 2px solid var(--ink) } }
+/* A list of people or things: used in the share card and the feature cards */
+.mini { list-style: none; margin: 0; padding: 0; font-size: 15px }
+.mini li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--hair) } .mini li:first-child { border-top: 0 }
+.mini span + span { color: var(--mute); font: 400 13px/1.3 var(--mono); white-space: nowrap }
+.who-card .mini { --hair: rgba(21, 20, 15, .16); --mute: #6b675c } .home .who-card h3 { font-size: 16px; margin-bottom: 6px }
 
-/* Steps and grids: a title and a few words each */
-.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 2px solid var(--ink); margin-top: 36px }
-.grid > div { padding: 24px 24px 28px 0; border-bottom: 1px solid var(--hair) }
-.grid > div:not(:nth-child(3n+1)) { padding-left: 24px; border-left: 1px solid var(--hair) }
-.grid h3 { font-size: 21px; font-stretch: 112% } .grid p { color: var(--ink-2); margin: 8px 0 0 }
-.grid .n { font: 800 44px/1 var(--sans); font-stretch: 125%; letter-spacing: -.03em; display: block; margin-bottom: 16px }
-.grid .ex { margin-top: 14px; padding-left: 10px; border-left: 3px solid var(--ink); font-size: 15px; color: var(--ink) }
-.grid .ex b { display: block; font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--mute); margin-bottom: 5px }
-@media (max-width: 860px) { .grid { grid-template-columns: 1fr } .grid > div:not(:nth-child(3n+1)) { padding-left: 0; border-left: 0 } }
+.works { display: flex; align-items: baseline; justify-content: center; gap: 12px 38px; flex-wrap: wrap; padding: 68px 0 0; font: 750 21px/1 var(--sans); font-stretch: 115%; letter-spacing: -.01em }
+.works span:first-child { font: 400 15px/1 var(--sans); color: var(--mute); letter-spacing: 0 }
 
-.cmp-wrap { overflow-x: auto; margin-top: 36px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink) }
-.cmp { width: 100%; border-collapse: collapse; min-width: 640px }
-.cmp th, .cmp td { text-align: left; padding: 14px 16px 14px 0; border-bottom: 1px solid var(--hair); font-size: 15.5px }
-.cmp thead th { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--mute) }
-.cmp tbody th { font-weight: 650; width: 28% } .cmp td { color: var(--ink-2) } .cmp .us { color: var(--ink); font-weight: 650 }
-.cmp tbody tr:last-child > * { border-bottom: 0 }
+/* Three steps, big numerals */
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px; margin-top: 60px }
+.steps > div { border-top: 4px solid var(--ink); padding-top: 22px }
+.steps .n { font: 800 88px/.8 var(--sans); font-stretch: 125%; letter-spacing: -.06em; display: block; margin-bottom: 30px }
+.home h3 { font-size: 24px; line-height: 1.12; font-stretch: 114%; letter-spacing: -.012em } .home h3 + p { margin: 10px 0 0; color: var(--ink-2); font-size: 16.5px }
+@media (max-width: 860px) { .steps { grid-template-columns: 1fr } }
 
-.end { text-align: center; padding: 120px 0 40px }
-.end h2.big { margin: 0 auto }
-.end .ctas { display: flex; gap: 14px; justify-content: center; margin-top: 30px }
+/* Features: cards of different sizes, each with a piece of the product in it */
+.cards { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-top: 60px }
+.card { grid-column: span 4; background: var(--paper-2); color: var(--ink); padding: 30px 30px 0; display: flex; flex-direction: column; min-height: 400px; overflow: hidden }
+.card.sun { --paper-2: #f2c200 } .card.short { min-height: 316px }
+.card.big { grid-column: span 7 } .card.mid { grid-column: span 5 }
+.card .shot { margin: auto 0 0; padding-top: 34px } .card .pane { background: #fffdf3; color: #15140f; --hair: rgba(21, 20, 15, .15); --mute: #6b675c; border: 2px solid #15140f; border-bottom: 0; padding: 14px 18px 18px }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px } .pane h4 { margin: 0 0 8px; font: 500 12.5px/1 var(--mono); color: #6b675c }
+.hit { background: #f2c200; color: #15140f !important; padding: 1px 6px; margin-left: -6px }
+.vote { margin: 10px 0 0; font-size: 14.5px } .vote div { display: flex; justify-content: space-between } .vote i { display: block; height: 12px; background: #15140f; margin-top: 5px } .vote.lead-v i { background: #f2c200; box-shadow: inset 0 0 0 1.5px #15140f }
+.key { display: block; border: 2px solid #15140f; padding: 13px 16px; font-weight: 650; background: #fffdf3; color: #15140f } .key + .key { margin-top: 8px } .keys { padding-bottom: 30px } .key.on { background: #15140f; color: #fffdf3 }
+@media (max-width: 960px) { .card, .card.big, .card.mid { grid-column: 1 / -1; min-height: 0 } }
+@media (max-width: 560px) { .card { padding: 24px 20px 0 } }
+
+/* After publishing: what you say and what your AI does */
+.talks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px; margin-top: 60px } @media (max-width: 900px) { .talks { grid-template-columns: 1fr } }
+.talk { display: flex; flex-direction: column } .talk .chat { margin-bottom: 28px; display: grid; gap: 12px; align-content: end; flex: 0 0 216px }
+.bub { padding: 14px 16px; font-size: 16.5px; line-height: 1.4; max-width: 88% } .bub.you { background: #f2c200; color: #15140f; justify-self: end; font-weight: 600 } .bub.ai { background: var(--paper-2) }
+@media (max-width: 900px) { .talk .chat { flex-basis: auto } }
+
+/* Live demos */
+.split-head { display: flex; justify-content: space-between; align-items: end; gap: 28px; flex-wrap: wrap }
+.gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin-top: 56px } @media (max-width: 860px) { .gallery { grid-template-columns: 1fr } }
+.gallery a { text-decoration: none; display: block } .gallery a:hover { background: none; color: inherit } .gallery a:hover h3 { text-decoration: underline }
+.gallery .pic { overflow: hidden; border: 2px solid var(--ink); margin-bottom: 20px } .gallery img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 11; object-fit: cover; object-position: top; transition: transform .35s } .gallery a:hover img { transform: scale(1.03) }
+@media (prefers-reduced-motion: reduce) { .gallery img { transition: none } }
+
+.cmp-wrap { overflow-x: auto; margin-top: 52px }
+.cmp { width: 100%; border-collapse: collapse; min-width: 760px }
+.cmp th, .cmp td { text-align: left; vertical-align: top; padding: 18px 20px; border-bottom: 1px solid var(--hair); font-size: 16px; line-height: 1.4 }
+.cmp thead th { font: 750 19px/1 var(--sans); font-stretch: 112%; border-bottom: 2px solid var(--ink) } .cmp tbody th { font-weight: 650; width: 21%; padding-left: 0 } .cmp td { color: var(--ink-2); width: 25% }
+.cmp .us { background: #f2c200; color: #15140f; font-weight: 600; width: 29%; border-bottom-color: rgba(21, 20, 15, .2) }
+
+.tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 56px }
+.tier { background: var(--paper-2); padding: 30px; display: flex; flex-direction: column } .tier .price { font: 800 68px/1 var(--sans); font-stretch: 122%; letter-spacing: -.045em; margin-top: 22px } .tier .per { color: var(--mute); font-size: 15px; margin-top: 6px }
+.tier ul { list-style: none; padding: 0; margin: 24px 0 30px; flex: 1 } .tier li { padding: 9px 0; border-top: 1px solid var(--hair) } .tier .sh-btn { justify-content: center }
+.tier.sun { --paper-2: #f2c200 }
+
+.qa { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px } @media (max-width: 860px) { .qa { grid-template-columns: 1fr; gap: 32px } }
+.qa details { border-top: 2px solid var(--ink); padding: 20px 0 } .qa details:last-child { border-bottom: 2px solid var(--ink) }
+.qa summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 20px; font: 700 20px/1.25 var(--sans); font-stretch: 110% } .qa summary::-webkit-details-marker { display: none } .qa summary::after { content: '+'; font: 400 26px/1 var(--sans) } .qa details[open] summary::after { content: '–' }
+.qa details p { margin: 12px 0 2px; color: var(--ink-2); font-size: 17px }
+
+.home .last { padding: 120px 0 0; text-align: center; overflow: hidden } .last h2 { font-size: clamp(42px, 7vw, 104px); line-height: .9; margin: 0 auto; max-width: 13ch } .last .sub { margin: 26px auto 0 } .last .ctas { justify-content: center; margin-top: 32px }
+.last .wordmark { font: 800 min(27vw, 430px)/.72 var(--sans); font-stretch: 125%; letter-spacing: -.07em; margin: 96px 0 -.1em; user-select: none }
 `;
 
-// Facts we can stand behind; anything we couldn't confirm says so. From each product's help pages, December 2026.
+// The live demos, with the kind of sentence that makes one. Screenshots are in site/demos.
+const HERO = [
+  { slug: 'pulse', tab: 'A team poll', say: 'Make a poll for the Q1 offsite. Put it on Shed so the whole team can vote.', alt: 'A live poll asking where the Q1 offsite should be, with vote bars for each answer' },
+  { slug: 'lunch', tab: 'Lunch orders', say: 'Make a Friday lunch order page. Put it on Shed and show me who ordered what.', alt: 'A lunch menu next to a live table of who ordered what' },
+  { slug: 'golive', tab: 'A launch board', say: 'Make a go / no-go board for our release. Put it on Shed. Only I can press launch.', alt: 'Six team tiles on a launch board: four at go, one no-go, one waiting' },
+];
+const GALLERY = [
+  { slug: 'gear', name: 'The gear shelf', text: 'Borrow the team camera and bring it back. Every hand-off is signed, so you always know who has it.', alt: 'Counts of items out and overdue above a grid of equipment cards' },
+  { slug: 'retro', name: 'Sprint retro', text: 'Everyone writes in private, then votes together. Claude Code built it from one sentence.', alt: 'Sticky notes in three columns on a retro board' },
+  { slug: 'styles', name: 'Kudos wall', text: 'Thank a teammate in front of everyone. One app in eight different looks, so yours can look like yours.', alt: 'A pastel wall of thank-you notes' },
+];
+
+// Claims about Claude artifacts and ChatGPT Sites come from their own help pages (December 2026, see src/migrate.js):
+// keep them short, checkable and fair, and recheck before changing.
 const COMPARE = [
-  ['Guests need', 'An email address', 'A Claude account', 'A ChatGPT account'],
-  ['Guests can edit data', 'Yes', 'View only', 'View only'],
-  ['Database', 'One per app', 'Key-value storage', 'One per site'],
-  ['Apps share data', 'Yes', 'Not that we found', 'Not that we found'],
-  ['Your AI sees visitor errors', 'Yes', 'Not that we found', 'Not that we found'],
-  ['Undo for data', 'Yes, 30 days', 'Not that we found', 'Not that we found'],
-  ['Works with', 'Any AI', 'Claude', 'ChatGPT'],
-  ['Open source', 'Yes', 'No', 'No'],
+  ['Who can open it', 'Anyone you share it with, by email, Google or passkey', 'People outside your workspace need a Claude account', 'Invited viewers need a ChatGPT account'],
+  ['Can guests change data?', 'Yes. You choose who views and who edits', 'Outsiders can only view', 'Invited viewers can only view'],
+  ['Database', 'One per app, with live updates and exact totals', 'Key-value storage', 'One per site'],
+  ['Apps that share data', 'Yes, live', 'Not that we found', 'Not that we found'],
+  ['Undo for data', 'Yes, for 30 days', 'Not that we found', 'Not that we found'],
+  ['Build it with', 'Claude, ChatGPT, Cursor or any agent', 'Claude', 'ChatGPT'],
+  ['Run it on your own server', 'Yes. It’s open source', 'No', 'No'],
 ];
 
 export function home(cfg) {
-  const host = (cfg.appsHost || cfg.baseHost).replace(/:\d+$/, '');
+  const apps = (cfg.appsHost || cfg.baseHost);
+  const host = apps.replace(/:\d+$/, '');
+  const demo = `demo.${apps}`;
   const f = cfg.freePlan || FREE_DEFAULTS;
-  const grid = (items) => `<div class="grid">${items.map(([h, p, ex]) => `<div><h3>${h}</h3>${p ? `<p>${p}</p>` : ''}${ex || ''}</div>`).join('')}</div>`;
-  const ex = (you, ai) => `<div class="ex"><b>You</b>${you}</div><div class="ex"><b>Your AI</b>${ai}</div>`;
+  const t = cfg.teamPlan || TEAM_DEFAULTS;
+  const list = plans(cfg);
+  const pick = list.some((p) => p.id === 'solo') ? 'solo' : 'free';
+  const row = (a, b, hit) => `<li><span${hit ? ' class="hit"' : ''}>${a}</span><span>${b}</span></li>`;
+  const poll = (who) => `<div class="pane"><h4>${who}</h4><div class="vote lead-v"><div><span>Lisbon</span><span>5</span></div><i style="width:100%"></i></div><div class="vote"><div><span>Cabin</span><span>3</span></div><i style="width:60%"></i></div><div class="vote"><div><span>Montréal</span><span>1</span></div><i style="width:20%"></i></div></div>`;
+  const talk = (you, ai, h, p) => `<div class="talk"><div class="chat"><div class="bub you">${you}</div><div class="bub ai">${ai}</div></div><h3>${h}</h3><p>${p}</p></div>`;
+  const qa = (q, a) => `<details><summary>${q}</summary><p>${a}</p></details>`;
+  const first = HERO[0];
+
   const body = `<div class="home">
-<div class="hero">
-  <span class="kicker">The open alternative to Claude artifacts and ChatGPT Sites</span>
-  <h1>Your AI built it. Shed puts it online.</h1>
-  <p class="lead">A real link with sign-in, a database and sharing. From any chat, in one sentence.</p>
+<div class="hero sun"><div class="w">
+  <h1><span>Your AI built it.</span> <span>Shed puts it online.</span></h1>
+  <p class="sub">Turn what you made in Claude, ChatGPT or Cursor into a real app, with its own link, <span style="white-space:nowrap">sign-in</span> and database. Then share it like a Google Doc.</p>
   <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/connect">Connect Claude or ChatGPT</a></div>
-  <div class="frame" role="img" aria-label="A chat puts a standup app on Shed and shares it with a team of four">
-    <div class="chat">
-      <div class="msg you"><span class="who">You</span>Put this on Shed and share it with my team.</div>
-      <div class="msg ai"><span class="who">Claude</span>Done. It’s live at <b>standup.${esc(host)}</b> and your team can edit it.</div>
-    </div>
-    <div class="app">
-      <div class="bar"><span>●●●</span><span class="url">standup.${esc(host)}</span></div>
-      <div class="in">
-        <div class="top"><h3>Standup</h3><span class="chip"><span class="dot"></span>4 people</span></div>
-        <ul><li><span>Shipped the login fix</span><span>ana</span></li><li><span>Demo for Acme at 3pm</span><span>sam</span></li><li class="new"><span>Reviewing the PR</span><span>you · now</span></li></ul>
-      </div>
-    </div>
+  ${cfg.freePlan ? `<p class="fine">${f.apps} apps free. No card needed.</p>` : ''}
+  <div class="picks" role="tablist" aria-label="Pick an app to see">${HERO.map((d, i) => `<button type="button" role="tab" id="pick-${d.slug}" aria-controls="stage" aria-selected="${!i}" tabindex="${i ? -1 : 0}" data-slug="${d.slug}" data-say="${esc(d.say)}" data-alt="${esc(d.alt)}">${d.tab}</button>`).join('')}</div>
+  <div class="stage" id="stage" role="tabpanel" aria-labelledby="pick-${first.slug}">
+    <div class="win"><div class="bar"><i></i><span class="url">${esc(demo)}/${first.slug}</span><a href="https://${esc(demo)}/${first.slug}/" target="_blank" rel="noopener">Open it live ↗</a></div>
+      <img src="/_shed/demos/${first.slug}.jpg" alt="${esc(first.alt)}" width="1280" height="800"></div>
+    <div class="say"><b>You, in any chat</b><p>${first.say}</p></div>
+    <div class="who-card" aria-hidden="true"><h3>Who can open it</h3><ul class="mini">${row('You', 'owner')}${row('sam@acme.com', 'can edit')}${row('ana@acme.com', 'can edit')}${row('Everyone else', 'no access')}</ul></div>
   </div>
-</div>
+</div></div>
 
-<section>
-  <span class="kicker">How it works</span>
-  <h2 class="big">One sentence. A real app.</h2>
-  <div class="grid">
-    <div><span class="n">01</span><h3>Build it in any AI.</h3></div>
-    <div><span class="n">02</span><h3>Say “put this on Shed”.</h3></div>
-    <div><span class="n">03</span><h3>Send the link.</h3></div>
+<div class="w"><div class="works"><span>Works with</span><span>Claude</span><span>ChatGPT</span><span>Claude Code</span><span>Cursor</span><span>Codex</span><span>any agent that speaks MCP</span></div></div>
+
+<section class="band"><div class="w">
+  <h2>From chat to live app in one sentence.</h2>
+  <p class="sub">There’s no server to rent, no code to copy and nothing to set up. If your AI can make it, you can send it to someone today.</p>
+  <div class="steps">
+    <div><span class="n">1</span><h3>Build it where you like</h3><p>A poll, a tracker, a sign-up form, a client portal. Make it in the AI you already use, the way you already do.</p></div>
+    <div><span class="n">2</span><h3>Say “put this on Shed”</h3><p>Your AI publishes it and hands you a link. Ask for a change later and the link stays the same.</p></div>
+    <div><span class="n">3</span><h3>Share it with your people</h3><p>Add them by email, open it to your company, or let anyone with the link in. They sign in and start using it.</p></div>
   </div>
-</section>
+</div></section>
 
-<section>
-  <span class="kicker">Included</span>
-  <h2 class="big">Everything an app needs.</h2>
-  ${grid([['Sign-in', 'Email, Google or passkey.'], ['A database', 'One per app. Live everywhere.'], ['Sharing', 'Like a Google Doc.'],
-    ['Uploads', 'Photos, PDFs, receipts.'], ['Versions', 'Roll back in one click.'], ['Connected apps', 'Two apps, one set of data.']])}
-</section>
+<section class="band" style="padding-top:0"><div class="w">
+  <h2>Everything a real app needs. Already in.</h2>
+  <p class="sub">A page in a chat is a demo. These are the parts that make it something people can rely on, and every Shed app has them from the first minute.</p>
+  <div class="cards">
+    <div class="card big"><h3>A database that updates every screen</h3><p>People’s answers, orders and votes are saved, and everyone with the app open sees them arrive. Each app has its own database, kept apart from the rest.</p><div class="shot pair">${poll('Ana’s laptop')}${poll('Sam’s phone')}</div></div>
+    <div class="card mid sun"><h3>Share it like a Google Doc</h3><p>Choose who can view, who can edit and who owns it. Change your mind any time.</p><div class="shot"><div class="pane"><ul class="mini">${row('sam@acme.com', 'can edit')}${row('client@studio.com', 'can view')}${row('Anyone at acme.com', 'can view')}${row('Anyone with the link', 'off')}</ul></div></div></div>
+    <div class="card night"><h3>Sign-in that just works</h3><p>No passwords to remember and no AI account needed. Your app knows who’s using it.</p><div class="shot keys"><span class="key on">Email me a link</span><span class="key">Continue with Google</span><span class="key">Use a passkey</span></div></div>
+    <div class="card"><h3>Photos, PDFs and receipts</h3><p>People can upload files, and each one stays with the entry it belongs to.</p><div class="shot"><div class="pane"><ul class="mini">${row('taxi.jpg', 'sam · 1.2 MB')}${row('hotel.pdf', 'ana · 340 KB')}${row('lunch.png', 'you · now', true)}</ul></div></div></div>
+    <div class="card"><h3>Undo for everything</h3><p>Go back to an earlier version of the app in one click. The data people entered stays put.</p><div class="shot"><div class="pane"><ul class="mini">${row('Version 4', 'live', true)}${row('Version 3', 'Restore')}${row('Version 2', 'Restore')}</ul></div></div></div>
+    <div class="card mid short"><h3>Its own address</h3><p>A short link that looks like a real product, because it is one. It works on any phone or laptop, with nothing to install.</p><div class="shot"><div class="pane" style="font:600 clamp(17px,2vw,23px)/1.2 var(--mono);padding:24px 18px 28px">standup.${esc(host)}</div></div></div>
+    <div class="card big short"><h3>Apps that work together</h3><p>Clients fill in one app, your team works from another, and both use the same data. Each person still sees only what you let them.</p><div class="shot pair"><div class="pane"><h4>Client request form</h4><ul class="mini">${row('Logo refresh', 'sent', true)}${row('New brochure', 'sent')}</ul></div><div class="pane"><h4>Your team’s board</h4><ul class="mini">${row('Logo refresh', 'new', true)}${row('New brochure', 'sam')}</ul></div></div></div>
+  </div>
+</div></section>
 
-<section>
-  <span class="kicker">After you publish</span>
-  <h2 class="big">Your AI keeps working on it.</h2>
-  ${grid([['Sees what broke', '', ex('Sam says it’s broken.', 'Line 142 failed on Safari. Fixed.')],
-    ['Knows the numbers', '', ex('How many signed up?', '47: Design 18, Sales 16, Ops 13.')],
-    ['Undoes mistakes', '', ex('Undo that import.', 'Removed 120 entries. Back as it was.')]])}
-</section>
+<section class="band night"><div class="w">
+  <h2>Your AI keeps looking after it.</h2>
+  <p class="sub">Most hosts stop at the link. Shed lets the AI that built your app see how it’s doing, so you can run it from the same chat.</p>
+  <div class="talks">
+    ${talk('Sam says the booking page is broken.', 'Two people on Safari hit an error on line 142. It’s fixed, and the link hasn’t changed.', 'It sees what broke', 'Shed notices errors and blank pages in visitors’ browsers. Your AI reads the report and fixes the cause.')}
+    ${talk('How many signed up for Saturday?', '47 in all: Design 18, Sales 16, Ops 13.', 'It knows the numbers', 'The database does the counting, so the answer is exact with ten entries or ten thousand.')}
+    ${talk('Undo that import. It was the wrong list.', 'Done. I took out the 120 entries I’d added and put back the 3 I’d changed.', 'It can undo mistakes', 'Changes to your data are kept for 30 days, with who made each one, so a bad edit is easy to reverse.')}
+  </div>
+</div></section>
 
-<section>
-  <span class="kicker">Compare</span>
-  <h2 class="big">Built in a chat. Not stuck in one.</h2>
+<section class="band"><div class="w">
+  <div class="split-head"><div><h2>Open one. They’re real.</h2><p class="sub">These demo apps run on Shed right now. Try one with a friend and watch each other’s changes appear.</p></div><a class="sh-btn is-quiet" href="https://${esc(demo)}/" target="_blank" rel="noopener">See every demo</a></div>
+  <div class="gallery">${GALLERY.map((d) => `<a href="https://${esc(demo)}/${d.slug}/" target="_blank" rel="noopener"><div class="pic"><img src="/_shed/demos/${d.slug}.jpg" alt="${esc(d.alt)}" width="1280" height="800" loading="lazy" decoding="async"></div><h3>${d.name}</h3><p>${d.text}</p></a>`).join('')}</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="w">
+  <h2>Built in a chat. Not stuck in one.</h2>
+  <p class="sub">Claude and ChatGPT are great places to make an app. Shed is where it lives once other people need it. Already made one? <a href="/migrate">Move it to Shed</a>.</p>
   <div class="cmp-wrap"><table class="cmp">
     <thead><tr><th></th><th class="us">Shed</th><th>Claude artifacts</th><th>ChatGPT Sites</th></tr></thead>
-    <tbody>${COMPARE.map(([k, a, b, c]) => `<tr><th scope="row">${esc(k)}</th><td class="us">${esc(a)}</td><td>${esc(b)}</td><td>${esc(c)}</td></tr>`).join('')}</tbody>
+    <tbody>${COMPARE.map(([k, a, b, c]) => `<tr><th scope="row">${k}</th><td class="us">${a}</td><td>${b}</td><td>${c}</td></tr>`).join('')}</tbody>
   </table></div>
-  <p class="sh-mute" style="margin-top:12px;font-size:13px">From each product’s help pages, December 2026.</p>
-</section>
+  <p class="sh-mute" style="margin-top:16px;font-size:14px">From each product’s own help pages, December 2026. Tell us if something has changed.</p>
+</div></section>
 
-<div class="end">
-  <h2 class="big">${cfg.freePlan ? `Free for ${f.apps} apps. No card.` : 'Free and open source.'}</h2>
-  <div class="ctas"><a class="sh-btn" href="/start">Start free</a>${cfg.site ? '<a class="sh-btn is-quiet" href="/pricing">Pricing</a>' : ''}</div>
+${cfg.site ? `<section class="band" style="padding-top:0"><div class="w">
+  <h2>Only makers pay. Viewers never do.</h2>
+  <p class="sub">Start free and stay free for as long as you like. Upgrade when you run out of room.</p>
+  <div class="tiers">${list.map((p) => `<div class="tier${p.id === pick ? ' sun' : ''}"><h3>${esc(p.name)}</h3><div class="price">${esc(p.price)}</div><div class="per">${esc(p.per)}</div><ul>${p.lines(f, t, cfg.baseHost).map((l) => `<li>${esc(l)}</li>`).join('')}</ul><a class="sh-btn${p.id === pick ? '' : ' is-quiet'}" href="${esc(p.href)}">${esc(p.cta)}</a></div>`).join('')}</div>
+</div></section>` : ''}
+
+<section class="band" style="padding-top:0"><div class="w qa">
+  <h2>Good questions.</h2>
+  <div>
+    ${qa('Do I need to know how to code?', 'No. If you can ask Claude or ChatGPT for an app, you can put it on Shed. <a href="/connect">Connect it once</a>, then ask in plain words.')}
+    ${qa('Do the people I share with need an account?', 'They need an email address. Shed sends them a link to sign in, or they can use Google or a passkey. They never pay, and they don’t need Claude or ChatGPT.')}
+    ${qa('Is my data private?', 'A new app opens only for you until you share it. Every app has its own address and its own database, so one app can’t read another’s data unless you connect them. <a href="/docs/security">How Shed is secured</a>.')}
+    ${qa('What kinds of apps work?', 'Anything that runs in a browser: polls, forms, trackers, dashboards, calculators, portals, games. Apps that need their own server code don’t fit yet. <a href="/docs/limits">See the limits</a>.')}
+    ${qa('Can I take my apps with me?', 'Yes. Download the code and the data whenever you like. Shed is open source, so you can also <a href="/docs/self-host">run it on your own server</a>.')}
+  </div>
+</div></section>
+
+<div class="last sun"><div class="w">
+  <h2>You made it. Now let people use it.</h2>
+  <p class="sub">Your first app can be online in about two minutes.</p>
+  <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/docs">Read the docs</a></div>
+  <div class="wordmark" aria-hidden="true">shed</div>
+</div></div>
 </div>
-</div>`;
+<script>
+(() => {
+  const tabs = [...document.querySelectorAll('.picks [role=tab]')], stage = document.getElementById('stage');
+  const img = stage.querySelector('img'), url = stage.querySelector('.url'), open = stage.querySelector('.bar a'), say = stage.querySelector('.say p');
+  const base = ${JSON.stringify(demo)};
+  function show(t, focus) {
+    tabs.forEach((x) => { x.setAttribute('aria-selected', x === t); x.tabIndex = x === t ? 0 : -1; });
+    const d = t.dataset; img.src = '/_shed/demos/' + d.slug + '.jpg'; img.alt = d.alt; url.textContent = base + '/' + d.slug; open.href = 'https://' + base + '/' + d.slug + '/'; say.textContent = d.say;
+    stage.setAttribute('aria-labelledby', t.id); if (focus) t.focus();
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => show(t));
+    t.addEventListener('keydown', (e) => { const n = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (n) { e.preventDefault(); show(tabs[(i + n + tabs.length) % tabs.length], true); } });
+  });
+  // Fetch the other pictures once the page is quiet, so switching is instant.
+  addEventListener('load', () => tabs.slice(1).forEach((t) => { new Image().src = '/_shed/demos/' + t.dataset.slug + '.jpg'; }));
+})();
+</script>`;
   return layout('The open alternative to Claude artifacts and ChatGPT Sites', body, null, {
-    head: `<style>${CSS}</style>`, wide: true, nav: siteNav(cfg),
-    description: 'Your AI built it. Shed puts it online: a real link with sign-in, a database and sharing, from any chat.',
+    head: `<style>${CSS}</style>`, nav: siteNav(cfg),
+    description: 'The open alternative to Claude artifacts and ChatGPT Sites. Turn what your AI made into a real app with its own link, sign-in and database, and share it like a Google Doc.',
   });
 }

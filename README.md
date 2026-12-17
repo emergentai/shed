@@ -22,37 +22,36 @@ The open alternative to Claude artifacts and ChatGPT Sites.</p>
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-dark.png">
-    <img src="docs/images/app-light.png" alt="The standup example app: a form for yesterday, today and blockers, and the team's updates below it" width="860">
-  </picture>
+  <a href="https://shedcloud.dev"><img src="docs/images/hero.png" alt="A team poll made with AI, running on Shed. Beside it: the sentence that made it, and the list of people who can open it" width="860"></a>
 </p>
+
+Claude and ChatGPT can make a useful app in minutes. Shed is where it lives once other people need it: a real link, sign-in for anyone with an email address, and a database of its own.
+
+Try some real ones: [a team poll](https://demo.shedcloud.app/pulse/), [lunch orders](https://demo.shedcloud.app/lunch/), [a launch board](https://demo.shedcloud.app/golive/) and [more](https://demo.shedcloud.app/).
 
 ## Start
 
-**In Claude or ChatGPT:** [connect Shed](https://shedcloud.dev/connect), then say *"Put this on Shed."*
+**In Claude or ChatGPT:** [connect Shed](https://shedcloud.dev/connect) once, then say *"Put this on Shed."*
 
-**In a coding agent:**
+**In Claude Code, Cursor, Codex or any coding agent,** open your project and say:
 
 ```text
 Put this on Shed so I can share it. Follow https://shedcloud.dev/start.md
 ```
 
-**In a terminal** (Node 22.13+):
-
-```sh
-npx shedcloud deploy ./standup
-npx shedcloud share standup --add sam@example.com:editor --invite
-```
+Your AI publishes the app and gives you the link. Ask for changes later and the link stays the same. There's also a [command line](https://shedcloud.dev/docs/cli).
 
 ## Every app gets
 
-- **An address** of its own, like `standup.shedcloud.app`
-- **Sign-in** by email, Google or passkey
-- **Sharing** like a Google Doc
-- **A database**, live in every tab
-- **Uploads**, versions and undo
-- **Connected apps** that share data
+- **An address of its own**, like `standup.shedcloud.app`.
+- **Sign-in** by email link, Google or passkey. Nobody needs a Claude or ChatGPT account.
+- **Sharing like a Google Doc.** Choose who views, who edits and who owns it, or open it to your company or anyone with the link.
+- **A database** that updates every open screen, with filters, totals and 30 days of undo.
+- **File uploads**, kept with the entry they belong to.
+- **Versions.** Go back to an earlier one without losing data.
+- **Connected apps.** A client form and your team's dashboard can use the same data.
+
+Your AI can also look after the app: it can see errors visitors hit, answer questions about the data, and undo a bad edit.
 
 ## Write one
 

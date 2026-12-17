@@ -53,7 +53,7 @@ export function connect(cfg, user, connections = []) {
   // With a plugin in Claude's directory (SHED_CLAUDE_PLUGIN_URL), adding Shed is one click. The custom
   // connector stays as the fallback, for an organization that hasn't made the plugin available yet.
   const plugin = cfg.claudePluginUrl && esc(cfg.claudePluginUrl);
-  const claudeNote = '<p class="plan-note">Works on every plan. On a phone, set up in the browser first. On Team or Enterprise, an owner adds it first.</p>';
+  const claudeNote = '<p class="plan-note">Works on every Claude plan, including Free. On a phone, connect in the browser first, and then it works in the app too. On Claude Team or Enterprise, an owner has to add it before you can.</p>';
   const claude = plugin ? `<ol class="howto">
     <li><span><a class="sh-btn" href="${plugin}" target="_blank" rel="noopener">Add Shed to Claude</a></span></li>
     ${allow}
@@ -83,14 +83,18 @@ export function connect(cfg, user, connections = []) {
   const other = `<ol class="howto">
     <li><span>Add a remote MCP server:</span>${addressBox(cfg)}</li>
     ${allow}
-    <li><span>In a terminal? <a href="/start">One command</a>.</span></li>
-  </ol>`;
+    ${say}
+  </ol>
+  <p class="plan-note">This works in any app that can add a remote MCP server. Using Claude Code, Cursor or Codex? They have <a href="/docs/agents">a shorter setup</a>.</p>
+`;
 
   const conns = user && connections.length ? `<div><span class="sh-label">Connected</span>
     <ul class="conns" id="conns">${connections.map((c) => `<li><span><b>${esc(c.name)}</b></span><button class="sh-btn is-quiet is-small" data-disconnect="${esc(c.id)}">Disconnect</button></li>`).join('')}</ul></div>` : '';
 
   const body = `<div class="cx">
-<h1>Add Shed to your AI.</h1>
+<span class="sh-label">Connect</span>
+<h1 style="margin-top:14px">Add Shed to your AI.</h1>
+<p class="lead" style="margin-top:22px;max-width:56ch">Do this once, and anything you make in a chat can go online with a link. After that, ask for changes, share it or check on it without leaving the conversation.</p>
 <div class="cx-grid">
   <div>
     <div class="tabs" role="tablist">
@@ -107,11 +111,11 @@ export function connect(cfg, user, connections = []) {
     <div>
       <span class="sh-label">Then ask</span>
       <ul class="say">${SAYINGS.map((v) => `<li>${esc(v)}</li>`).join('')}</ul>
-      <p style="margin-top:14px">Already have an app? <a href="/migrate">Move it</a>.</p>
+      <p style="margin-top:14px">Already made one somewhere else? <a href="/migrate">Move it to Shed</a> with its data.</p>
     </div>
     <div>
       <span class="sh-label">What it can do</span>
-      <p style="margin-top:10px">As you: publish, share and delete apps; read their data; add, change and remove entries. It never sees your inbox or password. Disconnect any time.</p>
+      <p style="margin-top:10px">Your AI acts as you. It can publish, share and delete your apps, read the data in them, and add, change and remove entries. It never sees your inbox or a password, and you can disconnect it here whenever you like.</p>
     </div>
   </div>
 </div>

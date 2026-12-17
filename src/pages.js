@@ -200,7 +200,7 @@ export function login(next, { email = '', error = '', appName = '', google = fal
   return layout(appName ? `Sign in to open ${appName}` : connecting ? 'Sign in to connect' : 'Sign in', `
 <div class="narrow">
   <h1 class="h-msg">${appName ? `Sign in to open ${esc(appName)}.` : connecting ? 'Sign in to connect your AI app.' : 'Sign in.'}</h1>
-  ${appName ? '<p class="lead">Use the email it was shared with.</p>' : connecting ? '<p class="lead">Keep this window open.</p>' : ''}
+  ${appName ? '<p class="lead">Use the email address it was shared with. We’ll send you a link to sign in, and there’s no password to make.</p>' : connecting ? '<p class="lead">Keep this window open. We’ll email you a link, and this page carries on when you click it.</p>' : '<p class="lead">We’ll email you a link, so there’s no password to remember. New here? This makes your account too.</p>'}
   <form method="post" action="/login" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}">
     ${error ? `<p class="form-error" id="login-error" role="alert">${esc(error)}</p>` : ''}
     <label>Email<input type="email" name="email" value="${esc(email)}" placeholder="you@example.com" autocomplete="email webauthn" required autofocus${error ? ' aria-invalid="true" aria-describedby="login-error"' : ''}></label>
@@ -271,6 +271,7 @@ export function account(user, cfg, passkeys, { plan = null, billing = false } = 
   return layout('Your account', `
 <div class="narrow">
   <h1 class="h-msg">Account</h1>
+  <p class="lead">Your plan, and how you sign in.</p>
   ${plan && cfg.freePlan ? `<div class="row" style="margin-top:26px"><span class="sh-tape">${esc(plan.label)}</span>${billing ? '<button class="is-quiet is-small" id="billing">Billing</button>' : plan.name === 'free' && cfg.site ? '<a class="sh-btn is-quiet is-small" href="/pricing">Upgrade</a>' : ''}</div>` : ''}
   <section style="margin-top:36px">
     <h2>Passkeys</h2>
@@ -278,7 +279,7 @@ export function account(user, cfg, passkeys, { plan = null, billing = false } = 
     <table class="sh-ledger" id="pk-list" style="margin-top:18px"${passkeys.length ? '' : ' hidden'}><thead><tr><th>Passkey</th><th>Added</th><th>Last used</th><th></th></tr></thead><tbody>${passkeys.map((k) => `
       <tr data-id="${esc(k.id)}"><td>${esc(k.name)}</td><td class="sh-mono">${new Date(k.created_at).toISOString().slice(0, 10)}</td><td class="sh-mono">${k.last_used_at ? new Date(k.last_used_at).toISOString().slice(0, 10) : 'Never'}</td>
       <td style="text-align:right;white-space:nowrap"><button class="is-quiet is-small" data-rename>Rename</button> <button class="is-quiet is-small" data-remove>Remove</button></td></tr>`).join('')}</tbody></table>
-    <p class="sh-mute" id="pk-none"${passkeys.length ? ' hidden' : ''} style="margin-top:14px">Sign in with your face or fingerprint.</p>
+    <p class="sh-mute" id="pk-none"${passkeys.length ? ' hidden' : ''} style="margin-top:14px">Sign in with your face, fingerprint or screen lock, without waiting for an email. A passkey stays on your device or in your password manager, and you can remove it here.</p>
     <div class="row" style="margin-top:20px"><button id="pk-add">${KEY_ICON}Add a passkey</button></div>
     <p class="sh-mute" id="pk-unsupported" hidden>This browser can't make passkeys.</p>
   </section>
@@ -400,6 +401,7 @@ export function noAccess(email, app, ownerEmail, home) {
 }
 
 const OB_CSS = `
+.nexts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 40px; margin-top: 22px } .nexts > div { border-top: 2px solid var(--ink); padding: 16px 0 22px } .nexts h3 { font-size: 18px } .nexts p { color: var(--ink-2); margin: 6px 0 0 } @media (max-width: 760px) { .nexts { grid-template-columns: 1fr } }
 #onboard { margin: 40px 0 56px }
 .ob-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 12px; border-bottom: 2px solid var(--ink) }
 .ob { list-style: none; margin: 0; padding: 0; counter-reset: ob }
@@ -458,21 +460,24 @@ export function dashboard(user, cfg, initial = null) {
 <div class="section-head"><div class="stack"><div class="sh-label" id="count">&nbsp;</div><h1 class="h-msg">Your apps</h1></div><div class="head-acts" style="display:flex;gap:10px;flex-wrap:wrap"><a class="sh-btn is-quiet is-small" href="/migrate">Move an app</a><a class="sh-btn is-small" href="/connect">Connect your AI</a></div></div>
 ${initial?.welcome ? `<p class="sh-note" role="status">You're on ${esc(cfg.planNames.solo)}. Thank you.</p>` : ''}
 <div id="onboard" hidden>
-  <div class="ob-head"><h2>Your first app</h2></div>
+  <div class="ob-head"><h2>Your first app</h2><span class="sh-mute">About two minutes</span></div>
   <ol class="ob">
-    <li data-step="deployed"><b>Put something online</b>
+    <li data-step="deployed"><b>Put something online</b><span>Connect Claude or ChatGPT once, then say “put this on Shed” about anything you’ve made there.</span>
       <span class="ob-acts"><a class="sh-btn is-small" href="/connect">Connect your AI</a><span class="sh-mute" data-connected hidden>✓ Connected. Say “put this on Shed”.</span></span>
       ${promptBox(agentPrompt(cfg), 'Or tell your coding agent')}</li>
-    <li data-step="shared"><b>Share it</b><span>Choose <b>Manage</b>.</span></li>
+    <li data-step="shared"><b>Share it</b><span>Choose <b>Manage</b> next to your app and add people by email, or ask your AI to share it. They get a link to sign in with, and you decide who can edit.</span></li>
   </ol>
 </div>
 <div class="sh-note pk-nudge" id="pk-nudge" hidden><span>${KEY_ICON}<b>Skip the email next time.</b></span>
   <span class="pk-acts"><button class="is-small" id="pk-nudge-add">Add a passkey</button><button class="is-quiet is-small" id="pk-nudge-no" aria-label="Don't show this again">Not now</button></span></div>
 <div id="apps"><p class="sh-mute">Loading…</p></div>
 
-<details class="section dev-box"${initial?.onboarding?.terminal ? ' open' : ''}><summary class="sh-label" style="cursor:pointer">Terminal</summary>
-<div style="margin-top:18px">${cmd([...(server(cfg) === DEFAULT_SERVER ? [] : ['npx shedcloud login --server ' + server(cfg)]), 'npx shedcloud deploy ./my-app', 'claude mcp add shed -- npx -y shedcloud@latest mcp'])}</div>
-</details>
+<section class="section"><h2>What to try next</h2>
+<div class="nexts">
+  <div><h3>Ask for a change</h3><p>Tell your AI what to fix or add. It updates the app and the link stays the same.</p></div>
+  <div><h3>Ask about your app</h3><p>“Who signed up this week?” “Did anyone hit an error?” Your AI can look it up for you.</p></div>
+  <div><h3>Make another</h3><p>A poll, a sign-up form, a tracker, a lunch order. ${cfg.site ? `<a href="https://demo.${esc(cfg.appsHost || cfg.baseHost)}/" target="_blank" rel="noopener">See some examples</a> or <a href="/docs/build-an-app">build one step by step</a>.` : '<a href="/docs/build-an-app">Build one step by step</a>.'}</p></div>
+</div></section>
 
 <script>${clientBase(user, cfg)}${PASSKEY_JS}
 let plan = null;
@@ -797,13 +802,13 @@ export function feedbackPage(user, { kind = 'idea', message = '', email = '', pa
   <h1 class="h-msg" style="margin-top:12px">${abuse ? 'Report an app.' : 'What should we fix or build?'}</h1>
   <p class="lead">${abuse
     ? `Phishing, malware, spam or anything illegal. We review every report.${page ? ` You're reporting <b class="sh-mono">${esc(page)}</b>.` : ' Include the app\'s address.'}${abuseEmail ? ` Or email <a href="mailto:${esc(abuseEmail)}">${esc(abuseEmail)}</a>.` : ''}`
-    : 'We read every message.'}</p>
+    : 'Tell us what got in your way, or what you wish Shed could do. We read every message. Leave your email if you’d like a reply.'}</p>
   <form method="post" action="/feedback" class="stack" style="margin-top:30px">
     ${error ? `<p class="form-error" id="fb-error" role="alert">${esc(error)}</p>` : ''}
     <fieldset class="kinds"><legend class="skip">Kind</legend>
       ${Object.entries(FEEDBACK_KINDS).map(([k, [t, d]]) => `<label><input type="radio" name="kind" value="${k}"${k === kind ? ' checked' : ''}><span><b>${esc(t)}</b>${esc(d)}</span></label>`).join('')}
     </fieldset>
-    <label>Message<textarea name="message" maxlength="4000" required placeholder="${abuse ? 'What does it do?' : 'Tell us.'}"${error ? ' aria-invalid="true" aria-describedby="fb-error"' : ''}>${esc(message)}</textarea></label>
+    <label>Message<textarea name="message" maxlength="4000" required placeholder="${abuse ? 'What does it do, and where did you find it?' : 'What were you trying to do, and what happened?'}"${error ? ' aria-invalid="true" aria-describedby="fb-error"' : ''}>${esc(message)}</textarea></label>
     ${user ? ``
       : `<label>Email, for a reply<input type="email" name="email" value="${esc(email)}" placeholder="you@company.com" autocomplete="email"></label>`}
     <input type="hidden" name="page" value="${esc(page)}">
@@ -817,7 +822,7 @@ export function feedbackSent(user, kind) {
   return layout('Thanks', `
 <div class="narrow">
   <h1 class="h-msg" style="margin-top:12px">Thank you.</h1>
-  <p class="lead">${kind === 'abuse' ? 'We\'ll look at it.' : 'We read every message.'}</p>
+  <p class="lead">${kind === 'abuse' ? 'We\'ll look at the app and take it down if it breaks the rules.' : 'We read every message, and what people tell us decides what we fix next.'}</p>
   <div class="row" style="margin-top:28px"><a class="sh-btn" href="/">${user ? 'Back to your apps' : 'Back to Shed'}</a><a class="sh-btn is-quiet" href="/feedback">Send more</a></div>
 </div>`, user);
 }
