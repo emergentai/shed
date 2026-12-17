@@ -51,7 +51,9 @@ async function load() {
   const head = '<header class="t-head"><div class="row"><span class="sh-label">' + esc(t.plan) + '</span><span class="sh-tape' + (t.role === 'admin' ? '' : ' is-ghost') + '">' + esc(t.role || 'shed admin') + '</span></div>' +
     '<h1 class="h-msg">' + esc(t.name) + '</h1>' +
     '<div class="t-meta"><a href="' + esc(t.url) + '">' + esc(host(t.url)) + '</a><span>' + plural(U.apps, 'app') + (L.apps ? ' of ' + L.apps : '') + '</span><span>' + plural(U.members, 'member') + (L.members ? ' of ' + L.members : '') + '</span></div>' +
-    '<div class="row" style="margin-top:24px"><a class="sh-btn" href="' + esc(t.url) + '">Open team page</a></div></header>';
+    (t.billing && t.billing !== 'active' && t.billing !== 'trialing' ? '<p role="status" style="margin-top:18px;padding:10px 14px;border-left:3px solid var(--ink);background:var(--paper-2)">The team\'s payment is ' + esc(t.billing.replace('_', ' ')) + '. Its apps still work. ' + (admin ? 'Update the card under Billing to keep it that way.' : 'Ask a team admin to update the card.') + '</p>' : '') +
+    (new URLSearchParams(location.search).has('welcome') ? '<p role="status" style="margin-top:18px;padding:10px 14px;border-left:3px solid var(--ink);background:var(--paper-2)">Your team is ready. Add your people below, then publish into it: say “make it for ' + esc(t.name) + '” in Claude or ChatGPT.</p>' : '') +
+    '<div class="row" style="margin-top:24px"><a class="sh-btn" href="' + esc(t.url) + '">Open team page</a>' + (admin && t.billing ? '<button class="is-quiet" id="billing">Billing</button>' : '') + '</div></header>';
   const apps = t.apps.length ? '<div class="rows">' + t.apps.map((a) => '<div><span><a href="/apps/' + encodeURIComponent(a.slug) + '">' + esc(a.name) + '</a> <span class="sh-mute sh-mono">' + esc(host(a.url)) + '</span><br><small class="sh-mute">by ' + esc(a.owner) + ', v' + a.version + ', ' + ago(a.updated_at) + ' · team can ' + (a.team_role === 'editor' ? 'edit' : a.team_role === 'viewer' ? 'view' : 'not open it') + '</small></span><span class="sh-tape is-ghost">' + esc(a.role) + '</span></div>').join('') + '</div>'
     : '<p class="sh-mute">No apps yet. Deploy one into the team:</p>';
   const deployHint = '<pre class="sh-cmd" style="margin-top:14px"><span class="l"><span class="p">$ </span>npx shedcloud deploy ./my-tool --team ' + esc(SLUG) + '</span><span class="l"><span class="c"># or move one you have: npx shedcloud team move my-tool ' + esc(SLUG) + '</span></span></pre>';
@@ -71,6 +73,11 @@ async function load() {
     section('People', admin ? 'Members open and deploy team apps. Admins also manage people and every team app.' : 'Only a team admin can add or remove people.', people) +
     section('Plan', esc(t.plan) + (t.price ? ': ' + esc(t.price) + '.' : '.'), limits);
 }
+document.addEventListener('click', async (e) => {
+  if (e.target.id !== 'billing') return;
+  e.target.disabled = true;
+  try { location.href = (await api('/api/teams/' + SLUG + '/billing', {})).url; } catch (err) { alert(err.message); e.target.disabled = false; }
+});
 const change = async (members, invite) => {
   try {
     const r = await api('/api/teams/' + SLUG + '/members', { members, invite });

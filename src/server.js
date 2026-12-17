@@ -25,6 +25,7 @@ import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage, personPage } from './admin.js';
 import { createInsights } from './insights.js';
 import { HttpError } from './errors.js';
+import { createStripe, upgradePage, LAPSED } from './billing.js';
 import { createOAuth } from './oauth.js';
 import { createRemoteMcp } from './remote.js';
 import { STORAGE_JS, SHARED_STORAGE_JS } from './wrap.js';
@@ -188,6 +189,9 @@ export function createShed(opts = {}) {
     site: !!opts.site,
     planNames: { free: opts.freeName || 'Free plan', team: opts.teamName || 'Team plan' },
     teamPrice: opts.teamPrice || null,
+    // Paying for the team plan with Stripe (STRIPE_SECRET_KEY, STRIPE_PRICE_TEAM, STRIPE_WEBHOOK_SECRET).
+    // Off when unset: the team plan is then switched on by an admin, as before.
+    stripe: opts.stripe || null,
     // Where abuse reports can also go by email (shown on /abuse). The report form works without it.
     abuseEmail: opts.abuseEmail || null,
     // The operator's own privacy policy and terms (SHED_LEGAL_DIR: privacy.md and terms.md), served at
@@ -224,6 +228,8 @@ export function createShed(opts = {}) {
   const google = () => (googleSignIn ??= createGoogleSignIn({ ...cfg.google, baseUrl: `${base.protocol}//${base.host}`, dataDir: cfg.dataDir, secure: cfg.secure, quiet: !!opts.log }));
   if (cfg.google) google().catch((e) => cfg.log(`Google sign-in is off: ${e.message}`));
   const tel = createTelemetry({ db: store.db, cfg });
+  const stripe = createStripe(cfg.stripe || {});
+  cfg.billing = stripe.enabled;
   // What an admin does while viewing as someone is theirs, not the person's: their numbers stay true,
   // and the log says who looked. (Writes are refused anyway; this covers sign-ins, opens and the like.)
   const rawTrack = tel.track;
@@ -586,7 +592,7 @@ export function createShed(opts = {}) {
   function teamSummary(t) {
     const l = teamLimits();
     return { slug: t.slug, name: t.name, url: teamUrl(t.slug), role: t.role || null, plan: cfg.freePlan ? cfg.planNames.team : 'Self-hosted', price: cfg.freePlan ? cfg.teamPrice : null,
-      usage: { apps: t.apps, members: t.members },
+      usage: { apps: t.apps, members: t.members }, billing: store.billing(t.slug)?.status || null,
       limits: { apps: fin(l.apps), members: fin(l.members), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), versions: l.keepVersions } };
   }
   // The contact as people read it in a message: the address, not the mailto: link.
@@ -1111,6 +1117,14 @@ export function createShed(opts = {}) {
     if (p === '/mcp') return mcpEndpoint(req, res);
     if (await oauth(req, res, url, webUser)) return;
     // The admin API is the admin's own, like the admin pages; everything else is the person being viewed.
+    // Stripe calls this with no session: its signature is the authentication.
+    if (p === '/api/billing/webhook' && req.method === 'POST' && stripe.enabled) {
+      const raw = (await readBody(req, 256 * 1024)).toString();
+      let ev;
+      try { ev = stripe.event(raw, req.headers['stripe-signature']); } catch (e) { return send(res, e.status || 400, JSON.stringify({ error: e.message }), { 'Content-Type': 'application/json' }); }
+      billingEvent(ev);
+      return send(res, 200, '{"received":true}', { 'Content-Type': 'application/json' });
+    }
     if (p.startsWith('/api/')) return api(req, res, url, p.startsWith('/api/admin/') ? self : webUser);
     // For people in a chat: connect Shed to Claude. (/new, the old paste page, is gone: its links land here.)
     if (p === '/connect' && req.method === 'GET') return html(res, 200, pages.connect(cfg, webUser, webUser ? connectionsFor(webUser) : []));
@@ -1125,6 +1139,19 @@ export function createShed(opts = {}) {
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/skill.md' && req.method === 'GET') return send(res, 200, skillMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/pricing' && req.method === 'GET' && cfg.site) return html(res, 200, pages.pricing(cfg, webUser));
+    // ---- Paying for a team: /upgrade (name it), Stripe's page, /upgrade/done (make it), the webhook (keep it current).
+    if (p === '/upgrade' && req.method === 'GET' && stripe.enabled) {
+      if (!webUser) return redirect(res, '/login?next=/upgrade');
+      const t = cfg.teamPlan;
+      return html(res, 200, upgradePage(webUser, cfg, { cancelled: url.searchParams.has('cancelled'), lines: [`${t.apps} apps for the team, on top of everyone's own`, `Up to ${t.members} members, unlimited viewers`, `A team address with all its apps`, `${t.data_mb} MB data and ${t.files_mb >= 1024 ? t.files_mb / 1024 + ' GB' : t.files_mb + ' MB'} of uploads per app`, `Last ${t.versions} versions of every app`] }));
+    }
+    if (p === '/upgrade/done' && req.method === 'GET' && stripe.enabled) {
+      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(p + url.search));
+      const s = await stripe.session(String(url.searchParams.get('session_id') || '').slice(0, 200)).catch(() => null);
+      if (!s || (s.status !== 'complete' && s.payment_status !== 'paid')) return html(res, 200, pages.message('That payment isn\'t finished yet.', '/', { linkText: 'Your apps', detail: 'If you paid, your team appears on your dashboard within a minute.' }));
+      const team = provisionTeam(s);
+      return redirect(res, `/teams/${encodeURIComponent(team.slug)}?welcome=1`);
+    }
     if ((p === '/privacy' || p === '/terms') && req.method === 'GET' && cfg.legal[p.slice(1)]) {
       const d = cfg.legal[p.slice(1)];
       return html(res, 200, pages.layout(d.title, `${LEGAL_CSS}<article class="narrow legal"><h1 class="h-msg">${pages.esc(d.title)}</h1>${d.html}</article>`, webUser));
@@ -1253,6 +1280,26 @@ export function createShed(opts = {}) {
       if (!store.disconnect(user.id, decodeSeg(conn[1]))) throw new HttpError(404, 'No such connection.');
       tel.track('ai_disconnect', { user });
       return json(res, 200, { ok: true });
+    }
+    if (p === '/api/billing/checkout' && m === 'POST') {
+      if (!stripe.enabled) throw new HttpError(404, 'Not found.');
+      if (user.readOnly) throw new HttpError(403, 'Read only.');
+      const body = await readJson(req);
+      const slug = String(body.slug || '').trim().toLowerCase();
+      checkTeamSlug(slug);
+      const name = String(body.name || slug).trim().slice(0, 80) || slug;
+      limit('checkout:' + user.email, 20, 60 * 60e3, 'Too many tries. Wait a few minutes.');
+      const s = await stripe.checkout({ email: user.email, slug, name, successUrl: platformUrl('/upgrade/done') + '?session_id={CHECKOUT_SESSION_ID}', cancelUrl: platformUrl('/upgrade') + '?cancelled=1' });
+      tel.track('checkout_started', { user, meta: { team: slug } });
+      return json(res, 200, { url: s.url });
+    }
+    const portal = p.match(/^\/api\/teams\/([^/]+)\/billing$/);
+    if (portal && m === 'POST') {
+      teamFor(portal[1], user, { admin: true });
+      const b = store.billing(portal[1]);
+      if (!stripe.enabled || !b?.customer) throw new HttpError(404, 'This team isn\'t paid through Stripe.');
+      const s = await stripe.portal(b.customer, platformUrl(`/teams/${portal[1]}`));
+      return json(res, 200, { url: s.url });
     }
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return teamsApi(req, res, url, user);
     // Passkeys: list, add (options, then the browser's answer), rename, remove.
@@ -1467,6 +1514,36 @@ export function createShed(opts = {}) {
     const counts = { role: store.teamRole(team.slug, user.email), apps: store.teamAppCount(team.slug), members: store.teamMembers(team.slug).length };
     return { ...teamSummary({ ...team, ...counts }), members: store.teamMembers(team.slug),
       apps: store.teamApps(team.slug).map((a) => ({ ...describe(a, user), members: store.members(a.slug).length })) };
+  }
+  // A paid checkout becomes a team, once: the payer is its admin. If its address went to someone else
+  // in the meantime, the team gets a free one nearby rather than failing after payment.
+  function provisionTeam(s) {
+    const md = s.metadata || {};
+    const email = normEmail(md.email || s.customer_details?.email || s.customer_email);
+    const customer = typeof s.customer === 'string' ? s.customer : s.customer?.id || null;
+    const subscription = typeof s.subscription === 'string' ? s.subscription : s.subscription?.id || null;
+    const known = store.billingBySubscription(subscription);
+    if (known && store.team(known.team_slug)) return store.team(known.team_slug);
+    let slug = String(md.team_slug || '').toLowerCase();
+    if (!SLUG_RE.test(slug) || RESERVED.has(slug)) slug = 'team';
+    const base = slug;
+    for (let i = 0; store.team(slug) || store.app(slug); i++) slug = `${base.slice(0, 34)}-${randomBytes(2).toString('hex')}`;
+    const team = store.createTeam(slug, String(md.team_name || slug).slice(0, 80), store.ensureUser(email), email);
+    store.setBilling(slug, { customer, subscription, status: 'active', email });
+    tel.track('team_created', { user: store.userByEmail(email), meta: { team: slug, via: 'stripe' } });
+    tel.notify(`[Shed] New paid team: ${team.name}`, `💳 ${email} started ${team.name} (${slug}) on ${cfg.planNames.team}.`).catch(() => {});
+    return team;
+  }
+  function billingEvent(ev) {
+    const o = ev?.data?.object || {};
+    if (ev.type === 'checkout.session.completed' && o.mode === 'subscription' && (o.payment_status === 'paid' || o.status === 'complete')) provisionTeam(o);
+    if (ev.type === 'customer.subscription.updated' || ev.type === 'customer.subscription.deleted') {
+      const b = store.billingBySubscription(o.id) || (o.metadata?.team_slug && store.billing(o.metadata.team_slug));
+      if (!b) return;
+      const status = ev.type === 'customer.subscription.deleted' ? 'canceled' : String(o.status || 'active');
+      store.setBilling(b.team_slug, { status });
+      if (LAPSED.has(status)) tel.notify(`[Shed] Team payment ${status}: ${b.team_slug}`, `⚠️ ${b.team_slug}'s subscription is ${status}. Nothing was switched off. Decide what to do: /admin`).catch(() => {});
+    }
   }
   function checkTeamSlug(slug) {
     if (!SLUG_RE.test(slug) || RESERVED.has(slug)) throw new HttpError(400, 'A team address is 1-40 lowercase letters, digits or dashes, and not a reserved word.');

@@ -54,6 +54,10 @@ CREATE TABLE IF NOT EXISTS team_members (
 CREATE TABLE IF NOT EXISTS feedback (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, message TEXT NOT NULL, email TEXT, page TEXT, via TEXT NOT NULL,
   created_at INTEGER NOT NULL, done_at INTEGER);
+-- A team's paid plan, as Stripe last told us: who pays (customer), which subscription, and its state.
+CREATE TABLE IF NOT EXISTS billing (
+  team_slug TEXT PRIMARY KEY, customer TEXT, subscription TEXT, status TEXT NOT NULL, email TEXT, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS billing_subscription ON billing(subscription);
 CREATE TABLE IF NOT EXISTS passkeys (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, public_key TEXT NOT NULL, alg INTEGER NOT NULL,
   sign_count INTEGER NOT NULL DEFAULT 0, transports TEXT, name TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER);
@@ -422,6 +426,14 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
         FROM teams t JOIN team_members tm ON tm.team_slug = t.slug WHERE tm.email = ? ORDER BY t.name`).all(email);
     },
     teamRole(slug, email) { return slug && email ? q('SELECT role FROM team_members WHERE team_slug = ? AND email = ?').get(slug, email)?.role || null : null; },
+    billing(slug) { return q('SELECT * FROM billing WHERE team_slug = ?').get(slug) || null; },
+    billingBySubscription(sub) { return sub ? q('SELECT * FROM billing WHERE subscription = ?').get(sub) || null : null; },
+    setBilling(slug, { customer = null, subscription = null, status, email = null }) {
+      q(`INSERT INTO billing VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET customer = COALESCE(excluded.customer, customer),
+         subscription = COALESCE(excluded.subscription, subscription), status = excluded.status, email = COALESCE(excluded.email, email), updated_at = excluded.updated_at`)
+        .run(slug, customer, subscription, status, email, now());
+    },
+    allBilling() { return q('SELECT * FROM billing ORDER BY updated_at DESC').all(); },
     teamMembers(slug) { return q("SELECT email, role, added_at FROM team_members WHERE team_slug = ? ORDER BY role = 'admin' DESC, email").all(slug); },
     setTeamMember(slug, email, role) {
       if (role === 'none') q('DELETE FROM team_members WHERE team_slug = ? AND email = ?').run(slug, email);
