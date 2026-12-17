@@ -45,6 +45,8 @@ const ASSETS = new Map([
   ['/_shed/shared-storage.js', { body: Buffer.from(SHARED_STORAGE_JS), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
   // shadcn/ui for Claude artifacts: "@/components/ui/button" maps to /_shed/ui/components/ui/button, which re-exports this.
   ['/_shed/ui.js', { body: fs.readFileSync(path.join(SDK_DIR, 'ui.js')), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
+  // Reports errors visitors' browsers hit to the app's maker and their AI (see sdk/watch.js). Put into every page.
+  ['/_shed/watch.js', { body: fs.readFileSync(path.join(SDK_DIR, 'watch.js')), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }],
   ['/_shed/kit.css', { body: fs.readFileSync(path.join(SDK_DIR, 'kit.css')), type: 'text/css; charset=utf-8', cache: 'public, max-age=300' }],
   // Shed's icon, for its own pages on any host. The platform host also answers the root paths browsers ask for.
   ['/_shed/favicon.svg', { body: fs.readFileSync(path.join(SDK_DIR, 'favicon.svg')), type: 'image/svg+xml', cache: 'public, max-age=86400' }],
@@ -316,6 +318,8 @@ export function createShed(opts = {}) {
     appUrl: (slug) => appUrl(slug),
     visits: (app) => visitsFor(app),
     settingsOf: (app) => settingsOut(app),
+    problems: (app, opts) => store.problems(app.slug, opts),
+    problemCounts: (app) => store.problemCounts(app.slug),
     files: (app) => { const f = store.fileBytes(app.slug); return { count: f.c, bytes: f.n }; },
     share: (user, app, body) => shareApp(user, app, body),
     info: (user, app) => ({ ...describe(app, user), members: store.members(app.slug), versions: store.versions(app.slug), records: store.countRecords(app.slug) }),
@@ -1821,6 +1825,23 @@ export function createShed(opts = {}) {
     }
     if (p.startsWith('/_shed/db/')) { const src = dataSource(url, app, user, role); return data(req, res, url, src.app, user, src.role); }
     if (cfg.uploads && (p === '/_shed/files' || p.startsWith('/_shed/files/'))) return filesRoute(req, res, url, app, user, role);
+    if (p === '/_shed/problems' && req.method === 'POST') {
+      // Owners testing their own app count too: "it's broken for me" is the first report that matters.
+      limit(`problems:${slug}:${clientIp(req)}`, 30, 10 * 60e3, 'Too many reports.');
+      const b = await readJson(req, 8 * 1024);
+      const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+      const kind = ['error', 'load', 'promise', 'console', 'blank'].includes(b.kind) ? b.kind : null;
+      const message = str(b.message, 300).trim();
+      if (kind && message && !user?.readOnly) {
+        const day = Math.floor(Date.now() / DAY_MS);
+        const visitor = user ? 'u:' + user.email : 'a:' + createHmac('sha256', visitKey).update(`${day}|${clientIp(req)}|${req.headers['user-agent'] || ''}`).digest('hex').slice(0, 16);
+        try {
+          store.reportProblem(slug, { version: app.current_version, kind, message, source: str(b.source, 300), line: Number.isSafeInteger(b.line) ? b.line : null,
+            col: Number.isSafeInteger(b.col) ? b.col : null, stack: str(b.stack, 1200), page: str(b.page, 200).split('?')[0], browser: str(b.browser, 40) }, visitor);
+        } catch { /* a report never breaks anything */ }
+      }
+      return send(res, 204, '');
+    }
     if (p.startsWith('/_shed/')) throw new HttpError(404, 'Not found.');
     if (req.method === 'GET' && (p === '/' || p.endsWith('.html') || !path.extname(p))) {
       // An admin viewing as the person isn't one of the app's visitors: log who looked, and don't count it.
@@ -2051,13 +2072,23 @@ export function createShed(opts = {}) {
     if (st?.isDirectory()) { file = path.join(file, 'index.html'); st = await fsp.stat(file).catch(() => null); }
     if (!st && !path.extname(file)) { file = path.join(root, 'index.html'); st = await fsp.stat(file).catch(() => null); } // SPA fallback
     if (!st?.isFile()) return html(res, 404, pages.message('Not found.', null, { home: platformUrl() }));
+    // HTML pages get Shed's error watcher first thing, on the same line, so line numbers in reports match the file.
+    let body = null;
+    if (/\.html?$/i.test(file) && st.size < 4 * 1024 * 1024) {
+      const text = await fsp.readFile(file, 'utf8');
+      const tag = '<script src="/_shed/watch.js"></script>';
+      // After <head>, else <html>, else the doctype (never before it: that would put the page in quirks mode).
+      const m = text.match(/<head(\s[^>]*)?>/i) || text.match(/<html(\s[^>]*)?>/i) || text.match(/^\s*<!doctype[^>]*>/i);
+      body = Buffer.from(m ? text.slice(0, m.index + m[0].length) + tag + text.slice(m.index + m[0].length) : tag + text);
+    }
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'Content-Length': st.size, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+      'Content-Length': body ? body.length : st.size, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
       // Other sites can't frame an app to trick people into clicking its buttons, except the sites its owner named.
       'Content-Security-Policy': `frame-ancestors 'self'${appSettings(app).embed.map((h) => ` https://${h}`).join('')}`,
     });
     if (req.method === 'HEAD') return res.end();
+    if (body) return res.end(body);
     fs.createReadStream(file).pipe(res);
   }
 

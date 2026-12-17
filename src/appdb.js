@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS history (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, op TEXT NOT NULL, collection TEXT NOT NULL, id TEXT NOT NULL,
   before TEXT, by TEXT, via TEXT);
 CREATE INDEX IF NOT EXISTS history_at ON history(at);
+-- What went wrong in visitors' browsers (sdk/watch.js), one row per distinct problem in a version.
+CREATE TABLE IF NOT EXISTS problems (
+  key TEXT PRIMARY KEY, version INTEGER, kind TEXT NOT NULL, message TEXT NOT NULL, source TEXT, line INTEGER, col INTEGER,
+  stack TEXT, page TEXT, browsers TEXT NOT NULL, visitors TEXT NOT NULL, count INTEGER NOT NULL, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS problems_last ON problems(last_at);
 `;
 
 export function createAppDbs(appsDir, { max = 256 } = {}) {

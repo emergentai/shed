@@ -22,6 +22,7 @@ How to help:
    Set it with publish_app's privacy, e.g. { "responses": "anonymous" }, and write the page to match (with private/anonymous, a person's list only shows their own entries, or none). Tell respondents on the page what happens to their answers.
 4. To change an app later, call get_app_code, edit that code, and call update_app with app set to its name. The address stays the same and the data people entered is kept.
 5. To answer "what did people submit / who signed up / summarise the responses", call get_app_data. For counts, totals, "per option" results or filters ("how many from Acme?", "votes per choice"), call query_app_data: Shed's database works it out exactly, even with thousands of entries.
+5f. Shed watches every page for problems in visitors' browsers: script errors, files that didn't load, and pages left blank. After publishing or updating, and whenever the user says something "doesn't work" or "is broken for someone", call app_problems: it shows what real people hit, with the line, the browser and how many people, so you can fix it with update_app without guessing. Problem reports never contain what people typed.
 5e. Data has an undo. "Who changed this?" or "what happened today?": app_data_changes. "Undo that" after a change you made with add_entries, update_entry or remove_entries, or a mistake by anyone: undo_data_changes. Changes are kept for 30 days.
 4b. If the user is on a team (my_account lists their teams), ask whether a new app is for the team or just for them, unless they already said ("for my team", "for Acme"). For the team, pass team to publish_app or copy_app: everyone on the team can open and edit it straight away, and it counts toward the team's apps, not the user's own.
 5b. When the user gives you a Shed app's link and wants their own ("make this mine", "put a copy of the lunch demo in my Shed"), call copy_app with the link. They get a new app with the same code and none of the data, private to them. Then offer to change it to fit them, and ask who should have it.
@@ -141,6 +142,9 @@ export const TOOLS = [
   { name: 'delete_app', title: 'Delete an app', description: 'Delete an app for good: its page, every version, all of its data, and its address. There is no undo. Only when the user has asked, in this conversation, to delete this app by name.',
     inputSchema: { type: 'object', properties: { app: APP, confirm: str('The app name again, exactly, to confirm.') }, required: ['app', 'confirm'] },
     annotations: { title: 'Delete an app', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true } },
+  { name: 'app_problems', title: 'See what went wrong for visitors', description: 'Errors real visitors\' browsers hit in an app, grouped and counted: script errors with the file, line and stack; files that failed to load (a library from a CDN, an image); unhandled promise errors; console errors; and pages that stayed blank. For the live version by default. Use after publishing, after an update, and whenever the user says it doesn\'t work for someone. Then fix it with get_app_code and update_app. For an app the user owns.',
+    inputSchema: { type: 'object', properties: { app: APP, all_versions: { type: 'boolean', description: 'Include problems from earlier versions too (marked with their version).' } }, required: ['app'] },
+    annotations: { title: 'See what went wrong for visitors', ...READ } },
   { name: 'query_app_data', title: 'Ask an app\'s data a question', description: 'Answer a question about an app\'s data exactly, worked out by Shed\'s database instead of by reading every entry: "how many signed up for Saturday?", "votes per option", "total hours per team this week", "the 10 newest open requests". Prefer it to get_app_data when a collection is big or the question is a count, a total or a filter. Same privacy as the page: private entries only count the user\'s own unless they own the app; anonymous answers only for owners. get_app_data shows each collection\'s fields.',
     inputSchema: { type: 'object', properties: { app: APP, collection: str('The collection, as get_app_data shows it.'),
       where: { type: 'object', description: 'Conditions, all of which must hold. { "status": "open" } is equality; { "votes": { "gte": 3 } } uses an operator: eq ne gt gte lt lte in nin contains startsWith exists. Nested fields with dots ("address.city"); the entry\'s own fields as "_meta.created_by", "_meta.created_at" (milliseconds). Either-or: { "$or": [ {...}, {...} ] }.' },
@@ -242,7 +246,7 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
         const r = await orTeam(ops, user, team, () => ops.deploy(user, slug, { name: title, files, ...(team ? { team: team.slug } : {}), ...(rules !== undefined ? { rules } : {}) }));
         tel?.track('ai_publish', { user, app: slug, meta: { kind: a.react != null ? 'react' : 'html', update, team: !!team } });
         const said = r.rules && Object.keys(r.rules).length ? `\nEntries: ${Object.entries(r.rules).map(([c, v]) => `"${c}" ${v === 'private' ? 'is private: each person sees only their own; the user sees all' : v === 'anonymous' ? 'is anonymous: only the user sees answers, without names' : 'is shared; people change only their own'}`).join('; ')}.` : '';
-        if (update) return `Updated "${r.name}": ${r.url}\nThis is version ${r.version}. Same link as before; the data people entered is unchanged. If the user wants the previous version back, use restore_version with version ${r.version - 1}.${said}`;
+        if (update) return `Updated "${r.name}": ${r.url}\nThis is version ${r.version}. Same link as before; the data people entered is unchanged. If the user wants the previous version back, use restore_version with version ${r.version - 1}. Once someone has opened it, app_problems shows any errors their browsers hit in this version.${said}`;
         if (team) return `Published "${r.name}" in the team ${team.name}: ${r.url}\nEveryone on ${team.name} ${teamOpen(r)} (they sign in with their work email); nobody else can yet. Give the user the link to send to the team. To also add people outside the team, or change what the team can do, use share_app.${said}${said ? '' : ' Everyone who can open it will see everything entered in it, with who entered it; for a survey or form, use update_app with privacy if that isn\'t what the user wants.'}`;
         return `Published "${r.name}": ${r.url}\nRight now only the user can open it (they'll be asked to sign in with ${user.email}). Give them the link, then ask who should have it: specific people by email (they get an invite), everyone at their company, or anyone with the link. Use share_app. If people need to add or change things in it (a poll, form, sign-up sheet, tracker), they need "edit".${said}${said ? '' : ' Everyone who can open it will see everything entered in it, with who entered it; for a survey or form, use update_app with privacy if that isn\'t what the user wants.'}`;
       }
@@ -317,6 +321,7 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
           r.members.length ? 'People: ' + r.members.map((m) => `${m.email} (${CAN[m.role] || m.role})`).join(', ') : '',
           `Data: ${r.records} record${r.records === 1 ? '' : 's'}${f.count ? `, ${f.count} uploaded file${f.count === 1 ? '' : 's'}` : ''}.`,
           v ? `Visitors, last 30 days (not counting owners): ${v.visitors} (${v.views} views).${v.people.length ? ' Signed-in people who opened it: ' + v.people.slice(0, 30).map((p) => `${p.email} (${ago(p.last_at)})`).join(', ') + '.' : ''}` : '',
+          own ? (() => { const c = ops.problemCounts(app).find((x) => x.version === r.version); return c ? `Problems in visitors' browsers on the live version: ${c.problems} (seen ${c.times} times). Call app_problems for details.` : 'No problems reported by visitors\' browsers on the live version.'; })() : '',
           st ? `Settings: new-entry emails ${st.notify ? 'on' : 'off'}; ${st.embed.length ? `can be shown inside ${st.embed.join(', ')}` : 'not embedded in other sites'}}.` : '',
           `Versions (newest first): ${r.versions.map((v) => `v${v.version} ${new Date(v.created_at).toISOString().slice(0, 16).replace('T', ' ')} UTC${v.version === r.version ? ' (live)' : ''}`).join(', ')}`].filter(Boolean).join('\n');
       }
@@ -351,6 +356,23 @@ export function createRemoteMcp({ ops, origin, tel, uploads = false }) {
         const app = ops.app(user, a.app, { owner: true });
         const r = await ops.remove(user, app);
         return `Deleted ${r.slug}: ${r.versions} version${r.versions === 1 ? '' : 's'} and ${r.records} record${r.records === 1 ? '' : 's'}. Its link no longer works.`;
+      }
+      case 'app_problems': {
+        const app = ops.app(user, a.app, { owner: true });
+        const live = app.current_version;
+        const list = ops.problems(app, a.all_versions ? { limit: 40 } : { version: live, limit: 30 });
+        const counts = ops.problemCounts(app);
+        const older = counts.filter((c) => c.version !== live).reduce((n, c) => n + c.problems, 0);
+        if (!list.length) return `No problems reported in ${app.slug} v${live}${a.all_versions ? ' or earlier versions' : ''}.${older && !a.all_versions ? ` (${older} from earlier versions; all_versions shows them.)` : ''} Shed hears about script errors, failed loads and blank pages from every visitor's browser, so if people have opened it, it ran without errors for them. get_app shows how many have opened it.`;
+        const ago = (t) => { const m = Math.round((Date.now() - t) / 60e3); return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+        const what = { error: 'Script error', load: 'Failed to load', promise: 'Unhandled promise error', console: 'Console error', blank: 'Blank page' };
+        return `Problems visitors hit in ${app.slug}${a.all_versions ? '' : ` v${live} (live)`}, most frequent first. Line numbers are in the file named (for HTML, the page itself).\n` + list.map((p, i) =>
+          `${i + 1}. ${what[p.kind] || p.kind}${a.all_versions ? ` [v${p.version}]` : ''}: ${p.message}` +
+          `${p.source ? `\n   at ${p.source}${p.line ? `:${p.line}${p.col ? ':' + p.col : ''}` : ''}` : ''}` +
+          `\n   ${p.count} time${p.count === 1 ? '' : 's'}, ${p.visitors} ${p.visitors === 1 ? 'person' : 'people'}, ${p.browsers.join(', ') || 'unknown browser'}, on ${p.page || '/'}; first ${ago(p.first_at)}, last ${ago(p.last_at)}` +
+          (p.stack ? `\n   stack: ${p.stack.split('\n').slice(0, 4).map((x) => x.trim()).join(' | ')}` : '')).join('\n') +
+          (older && !a.all_versions ? `\n\n(${older} more from earlier versions: all_versions shows them.)` : '') +
+          `\n\nTo fix: get_app_code, change it, update_app. Reports for the new version start fresh.`;
       }
       case 'query_app_data': {
         const app = ops.app(user, a.app);

@@ -542,6 +542,30 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
       stat(slug, old.created_by, -1, -old.n);
       return true;
     },
+    // ---- problems: errors visitors' browsers reported, grouped per version and message.
+    reportProblem(slug, p, visitor) {
+      const d = rdb(slug);
+      const key = createHash('sha1').update([p.version, p.kind, p.message, p.source, p.line].join('|')).digest('hex').slice(0, 20);
+      const old = P(d, 'SELECT browsers, visitors FROM problems WHERE key = ?').get(key);
+      const add = (json, v, max) => { const a = JSON.parse(json || '[]'); if (v && !a.includes(v) && a.length < max) a.push(v); return JSON.stringify(a); };
+      if (old) P(d, 'UPDATE problems SET count = count + 1, last_at = ?, browsers = ?, visitors = ? WHERE key = ?').run(now(), add(old.browsers, p.browser, 8), add(old.visitors, visitor, 100), key);
+      else {
+        if (P(d, 'SELECT COUNT(*) AS n FROM problems').get().n >= 200) P(d, 'DELETE FROM problems WHERE key = (SELECT key FROM problems ORDER BY last_at LIMIT 1)').run();
+        P(d, 'INSERT INTO problems VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)').run(key, p.version, p.kind, p.message, p.source || null, p.line || null, p.col || null,
+          p.stack || null, p.page || null, add('[]', p.browser, 8), add('[]', visitor, 100), now(), now());
+      }
+    },
+    problems(slug, { version, limit = 30 } = {}) {
+      const d = rdb(slug, false);
+      if (!d) return [];
+      const rows = version === undefined ? P(d, 'SELECT * FROM problems ORDER BY last_at DESC LIMIT ?').all(limit)
+        : P(d, 'SELECT * FROM problems WHERE version = ? ORDER BY count DESC, last_at DESC LIMIT ?').all(version, limit);
+      return rows.map((r) => ({ ...r, browsers: JSON.parse(r.browsers), visitors: JSON.parse(r.visitors).length }));
+    },
+    problemCounts(slug) {
+      const d = rdb(slug, false);
+      return d ? P(d, 'SELECT version, COUNT(*) AS problems, SUM(count) AS times FROM problems GROUP BY version').all() : [];
+    },
     // ---- history: the last 30 days of changes, newest first. Filters: collection, by, via, since (ms), ids (seq).
     history(slug, { collection, by, via, since, seqs, limit = 50 } = {}) {
       const d = rdb(slug, false);

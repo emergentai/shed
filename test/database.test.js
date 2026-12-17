@@ -282,3 +282,34 @@ test('data has an undo: every change is kept, and a chat can put things back', a
   assert.equal(back._meta.created_at, real._meta.created_at);
   assert.equal(shed.store.countRecords('board'), shed.store.appDb('board').prepare('SELECT COUNT(*) AS n FROM records').get().n, 'counts stay right through undo');
 });
+
+test('your AI sees what visitors hit: pages carry the watcher, reports group per version, owners read them from a chat', async () => {
+  const page = await inApp('board', 'GET', '/', 'vi@acme.com');
+  assert.equal(page.status, 200);
+  assert.match(page.text, /^<script src="\/_shed\/watch\.js"><\/script><h1>board<\/h1>$/, 'no <head>: the watcher goes first, on the same line');
+  const err = { kind: 'error', message: "TypeError: Cannot read properties of undefined (reading 'map')", source: '/', line: 42, col: 7, stack: 'TypeError: x\n    at render (/:42:7)', page: '/?secret=1', browser: 'Chrome' };
+  for (const who of ['vi@acme.com', 'vi@acme.com', 'ed@acme.com']) assert.equal((await inApp('board', 'POST', '/_shed/problems', who, err)).status, 204);
+  await inApp('board', 'POST', '/_shed/problems', 'ed@acme.com', { kind: 'load', message: "Couldn't load script https://esm.sh/nope", page: '/', browser: 'Safari (phone)' });
+  await inApp('board', 'POST', '/_shed/problems', 'ed@acme.com', { kind: 'nonsense', message: 'ignored' });
+  // People who can't open the app can't report into it.
+  assert.equal((await inApp('board', 'POST', '/_shed/problems', 'eve@evil.com', err)).status, 403);
+  const list = shed.store.problems('board', { version: shed.store.app('board').current_version });
+  assert.equal(list.length, 2);
+  assert.equal(list[0].count, 3);
+  assert.equal(list[0].visitors, 2);
+  assert.equal(list[0].page, '/', 'query strings are dropped');
+  const out = await tool('owner@acme.com', 'app_problems', { app: 'board' });
+  assert.match(out.text, /Script error: TypeError: Cannot read properties of undefined \(reading 'map'\)\n   at \/:42:7\n   3 times, 2 people, Chrome/);
+  assert.match(out.text, /Failed to load: Couldn't load script https:\/\/esm\.sh\/nope/);
+  assert.match((await tool('owner@acme.com', 'get_app', { app: 'board' })).text, /Problems in visitors' browsers on the live version: 2/);
+  assert.ok((await tool('ed@acme.com', 'app_problems', { app: 'board' })).isError, 'editors can\'t read them');
+  // A new version starts fresh; the old problems are still there on request.
+  assert.equal((await api('POST', '/api/apps/board/deploy', 'owner@acme.com', { files: files({ 'index.html': '<!doctype html><html><head lang="en"><title>b</title></head><body>v2</body></html>' }) })).status, 200);
+  const v2 = await inApp('board', 'GET', '/', 'vi@acme.com');
+  assert.ok(v2.text.startsWith('<!doctype html><html>'), 'never before the doctype');
+  assert.match(v2.text, /<head lang="en"><script src="\/_shed\/watch\.js"><\/script><title>/);
+  assert.match((await tool('owner@acme.com', 'app_problems', { app: 'board' })).text, /No problems reported in board v\d+\. \(2 from earlier versions/);
+  assert.match((await tool('owner@acme.com', 'app_problems', { app: 'board', all_versions: true })).text, /\[v\d+\]/);
+  const js = await req('GET', `board.${base}`, '/_shed/watch.js');
+  assert.match(js.text, /\/_shed\/problems/);
+});
