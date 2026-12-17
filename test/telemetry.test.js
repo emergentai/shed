@@ -217,3 +217,25 @@ test('/admin/people: each person\'s usage, for admins only', async () => {
   assert.match(admin.text, new RegExp(`href="/admin/people/${pamId}"`));
   assert.match(admin.text, /id="people-tbl"/);
 });
+
+test('/admin Infra: requests by route and minute, the process, the database and storage, for admins only', async () => {
+  const pam = await webCookie('pam@startup.test');
+  const ops = await webCookie('ops@shed.test');
+  assert.equal((await req('GET', base, '/api/admin/infra', { headers: { cookie: pam, 'x-shed-csrf': '1' } })).status, 404);
+  const f = (await req('GET', base, '/api/admin/infra', { headers: { cookie: ops, 'x-shed-csrf': '1' } })).json();
+  assert.ok(f.requests.total > 0);
+  assert.equal(f.requests.per_minute.length, 60);
+  assert.equal(f.requests.per_hour.length, 24);
+  assert.ok(f.requests.per_minute.at(-1).n > 0, 'this minute has requests');
+  assert.ok(f.requests.routes.some((r) => r.route === 'api_deploy' && r.n >= 1 && r.p95_ms > 0));
+  assert.ok(f.requests.routes.some((r) => r.route === 'api_other' && r.e5 >= 3), 'the failed requests from the error test');
+  assert.ok(f.process.rss > 0 && f.process.uptime_seconds >= 0);
+  assert.ok(f.samples.length >= 1);
+  assert.ok(f.database.file_bytes > 0);
+  assert.ok(f.database.tables.some((t) => t.name === 'events' && t.rows > 0));
+  assert.ok(f.storage.top_apps.some((a) => a.slug === 'board' && a.deployed_bytes > 0));
+  assert.equal(typeof f.streams.open, 'number');
+  const page = await req('GET', base, '/admin', { headers: { cookie: ops } });
+  assert.match(page.text, /id="infra"/);
+  assert.match(page.text, /api_deploy/);
+});

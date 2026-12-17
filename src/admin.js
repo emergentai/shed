@@ -126,6 +126,16 @@ main.page:has(.adm) { padding-top: 0 }
 .chart > div { display: flex; flex-direction: column-reverse; height: 100%; justify-content: flex-start; min-width: 0 }
 .chart > div:hover { background: var(--paper-2) }
 .chart i { display: block; width: 100% }
+.chart.is-short { height: 72px }
+.c-4xx { background: var(--signal) } .c-5xx { background: var(--stop) } .c-ok { background: var(--ink) }
+.spark.is-wide { width: 100%; height: 40px; gap: 1px }
+.infra { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start }
+@media (max-width: 1180px) { .infra { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) } .infra > :first-child { grid-column: 1 / -1 } }
+@media (max-width: 760px) { .infra { grid-template-columns: 1fr } }
+.infra section { margin-bottom: 24px }
+.facts-line { font: 400 12.5px/1.6 var(--mono); color: var(--mute); margin: -14px 0 22px; max-width: none }
+.facts-line b { color: var(--ink-2); font-weight: 500 }
+.proc { display: grid; gap: 14px } .proc .row { display: grid; grid-template-columns: 112px minmax(0, 1fr) 72px; gap: 10px; align-items: end; font: 400 12.5px/1.2 var(--mono); color: var(--mute) } .proc .row b { color: var(--ink); font-weight: 500; text-align: right }
 .c-build { background: var(--ink) } .c-share { background: var(--signal) } .c-use { background: var(--go) } .c-other { background: var(--mute); opacity: .55 } .c-trouble { background: var(--stop) }
 .axis { display: flex; justify-content: space-between; font: 400 11.5px/1 var(--mono); color: var(--mute); margin-top: 6px }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font: 400 12px/1 var(--mono); color: var(--mute); margin-top: 10px }
@@ -151,9 +161,18 @@ function ago(t, now = Date.now()) {
 }
 const cell = (v, extra = '') => `<td class="num${v ? '' : ' zero'}${extra}" data-v="${Number(v) || 0}">${n(v)}</td>`;
 
-function spark(values, bad = false) {
+const bytes = (b) => { if (b === null || b === undefined) return '–'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; let x = Number(b); while (x >= 1024 && i < u.length - 1) { x /= 1024; i++; } return `${x >= 100 || i === 0 ? Math.round(x) : x.toFixed(1)} ${u[i]}`; };
+const ms = (x) => (x === null || x === undefined ? '–' : x > 10000 ? '>10 s' : x >= 1000 ? (x / 1000).toFixed(1) + ' s' : `${Math.round(x * 10) / 10} ms`);
+const dur = (sec) => { const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
+const hhmm = (t) => new Date(t).toISOString().slice(11, 16);
+// Stacked bars over time: each slot is { t, parts: [[class, value, label]] }.
+function bars(slots, { short = false } = {}) {
+  const max = Math.max(1, ...slots.map((x) => x.parts.reduce((a, [, v]) => a + v, 0)));
+  return `<div class="chart${short ? ' is-short' : ''}" style="--n:${slots.length};gap:1px">${slots.map((x) => `<div title="${esc(x.title)}">${x.parts.map(([c, v]) => v ? `<i class="${c}" style="height:${(v / max) * 100}%"></i>` : '').join('')}</div>`).join('')}</div>`;
+}
+function spark(values, bad = false, wide = false) {
   const max = Math.max(1, ...values);
-  return `<div class="spark${bad ? ' is-bad' : ''}" aria-hidden="true">${values.map((v) => `<i${v ? '' : ' class="z"'} style="height:${v ? Math.max(8, Math.round((v / max) * 100)) : 4}%"></i>`).join('')}</div>`;
+  return `<div class="spark${bad ? ' is-bad' : ''}${wide ? ' is-wide' : ''}" aria-hidden="true">${values.map((v) => `<i${v ? '' : ' class="z"'} style="height:${v ? Math.max(8, Math.round((v / max) * 100)) : 4}%"></i>`).join('')}</div>`;
 }
 function strip(values, firstDay) {
   const lvl = (v) => (v <= 0 ? 0 : v < 2 ? 1 : v < 5 ? 2 : v < 15 ? 3 : 4);
@@ -249,6 +268,7 @@ export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [],
   <a href="#apps">Apps <b>${n(u.totals.apps)}</b></a>
   <a href="#feedback">Feedback <b${openFb ? ' class="hot" title="Open"' : ''}>${n(openFb)}</b></a>
   <a href="#errors">Errors <b${u.errors.day ? ' class="hot" title="Last 24 hours"' : ''}>${n(u.errors.day)}</b></a>
+  <a href="#infra">Infra${x.infra?.requests.last_hour.e5 ? ` <b class="hot" title="Server errors, last hour">${n(x.infra.requests.last_hour.e5)}</b>` : ''}</a>
   <a href="#teams">Teams <b>${n(teams.length)}</b></a>
 </nav>
 <div class="adm-tools"><label title="Leave out the people in SHED_ADMIN_EMAILS"><input type="checkbox" id="hide-admins" checked> Hide admins</label><span>${esc(u.generated_at.replace('T', ' ').slice(0, 16))} UTC</span></div>
@@ -356,6 +376,9 @@ ${u.limits_hit.length ? `<table class="mini"><thead><tr><th>Limit</th><th class=
 ${people.some((p) => p.limits + p.errors) ? `<table class="mini"><thead><tr><th>Person</th><th class="num w-n">Limits</th><th class="num w-n">Errors</th></tr></thead><tbody>${people.filter((p) => p.limits + p.errors).sort((a, b) => b.limits + b.errors - a.limits - a.errors).slice(0, 15).map((p) => `<tr class="${p.admin ? 'is-admin' : ''}"><td class="cut"><a href="${personUrl(p)}">${esc(p.email)}</a></td><td class="num">${n(p.limits)}</td><td class="num">${n(p.errors)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody.</p>'}
 </div></div></section>`;
 
+  // ------------------------------------------------------------------- infra
+  const infraTab = x.infra ? infraSection(x.infra) : '';
+
   // ------------------------------------------------------------------- teams
   const teamsTab = `<section class="tab" id="teams"><div class="two"><div>
 <h2>Teams</h2>
@@ -386,8 +409,64 @@ document.querySelectorAll('[data-fb]').forEach((b) => b.addEventListener('click'
 }));
 ${SCRIPT}</script>`;
 
-  const body = `<div class="adm">${head}${overview}${peopleTab}${appsTab}${fbTab}${errTab}${teamsTab}</div>${actions}`;
+  const body = `<div class="adm">${head}${overview}${peopleTab}${appsTab}${fbTab}${errTab}${infraTab}${teamsTab}</div>${actions}`;
   return layout('Admin', `<style>${CSS}</style>${body}`, user, { wide: true });
+}
+
+// The Infra tab: how the server is doing. Requests and process samples are kept in memory, so they start again when it restarts.
+function infraSection(f) {
+  const r = f.requests, pr = f.process, h = f.host, db = f.database, st = f.storage;
+  const errRate = r.last_hour.n ? (r.last_hour.e5 / r.last_hour.n) * 100 : 0;
+  const memSeries = f.samples.map((x) => x.rss), cpuSeries = f.samples.map((x) => x.cpu), lagSeries = f.samples.map((x) => x.loop_p99_ms);
+  const kpi = (label, value, sub, series, bad) => `<div><span class="sh-label">${label}</span><div class="n${bad ? ' bad' : ''}"><span>${value}</span>${series ? spark(series, bad) : ''}</div><div class="s">${sub}</div></div>`;
+  const reqSlots = (rows, label) => rows.map((m) => ({ title: `${label(m)}: ${m.n} requests${m.e4 ? `, ${m.e4} 4xx` : ''}${m.e5 ? `, ${m.e5} 5xx` : ''}${m.avg_ms ? `, avg ${ms(m.avg_ms)}` : ''}`, parts: [['c-ok', m.n - m.e4 - m.e5], ['c-4xx', m.e4], ['c-5xx', m.e5]] }));
+  const proc = (label, series, now, fmt) => `<div class="row"><span>${label}</span>${series.length >= 10 ? spark(series, false, true) : `<span class="mute">collecting: ${series.length} of 10 samples, one a minute</span>`}<b>${fmt(now)}</b></div>`;
+  const disk = f.disk;
+  return `<section class="tab" id="infra">
+<div class="kpis">
+  ${kpi('Requests / min', n(r.per_min_5 >= 10 ? Math.round(r.per_min_5) : r.per_min_5), `last 5 min · ${n(r.total)} since restart`, r.per_minute.map((m) => m.n))}
+  ${kpi('Server errors, 1 h', n(r.last_hour.e5), `${errRate ? errRate.toFixed(2) + '% of requests' : 'none'} · ${n(r.e5)} since restart`, r.per_minute.map((m) => m.e5), r.last_hour.e5 > 0)}
+  ${kpi('Response p95', ms(r.p95_ms), `p50 ${ms(r.p50_ms)} · avg ${ms(r.avg_ms)}`, r.per_minute.map((m) => m.avg_ms))}
+  ${kpi('CPU', `${pr.cpu_pct}%`, `event loop p99 ${ms(pr.loop_p99_ms)} · load ${h.load[0]}`, null)}
+  ${kpi('Memory', bytes(pr.rss), `heap ${bytes(pr.heap_used)} · host ${bytes(h.total_mem - h.free_mem)} of ${bytes(h.total_mem)}`, null)}
+  ${kpi('Disk', disk ? Math.round(disk.used_ratio * 100) + '%' : '–', disk ? `${bytes(disk.free_bytes)} free of ${bytes(disk.total_bytes)}` : 'not measured', null, disk && disk.used_ratio >= 0.8)}
+</div>
+<p class="facts-line">Up <b>${dur(pr.uptime_seconds)}</b> (since ${esc(pr.started_at.replace('T', ' ').slice(0, 16))} UTC) · Node <b>${esc(pr.node)}</b> · ${esc(h.hostname)}, ${esc(h.platform)}, ${n(h.cpus)} CPU${h.cpus === 1 ? '' : 's'} · live-update streams <b>${n(f.streams?.open)}</b> of ${n(f.streams?.max)} across ${n(f.streams?.apps)} app${f.streams?.apps === 1 ? '' : 's'} · alerts sent ${n(f.alerts.sent)}${f.alerts.failed ? `, <span class="bad">${n(f.alerts.failed)} failed</span>` : ''}. Requests and process samples are kept in memory and start again after a restart.</p>
+<div class="infra">
+<div>
+<section><h2>Requests <small>last 60 minutes</small></h2>${bars(reqSlots(r.per_minute, (m) => hhmm(m.t) + ' UTC'))}
+<div class="axis"><span>${hhmm(r.per_minute[0].t)}</span><span>${hhmm(r.per_minute[30].t)}</span><span>now</span></div>
+<div class="legend"><span style="--c:var(--ink)">OK</span><span style="--c:var(--signal)">4xx (refused, not found)</span><span style="--c:var(--stop)">5xx (our fault)</span></div></section>
+<section><h2>Requests <small>last 24 hours, by hour</small></h2>${bars(reqSlots(r.per_hour, (m) => hhmm(m.t) + ' UTC, the hour from'), { short: true })}
+<div class="axis"><span>${hhmm(r.per_hour[0].t)}</span><span>${hhmm(r.per_hour[12].t)}</span><span>now</span></div></section>
+<section><h2>The process <small>a sample a minute, 24 hours</small></h2><div class="proc">
+${proc('Memory (RSS)', memSeries, pr.rss, bytes)}
+${proc('CPU', cpuSeries, pr.cpu_pct, (v) => v + '%')}
+${proc('Event loop p99', lagSeries, pr.loop_p99_ms, ms)}
+${proc('Avg response', r.per_minute.map((m) => m.avg_ms), r.avg_ms, ms)}
+</div></section>
+</div>
+<div>
+<section><h2>Routes <small>since restart</small></h2>
+${r.routes.length ? `<div class="tbl-wrap" style="max-height:calc(100vh - 330px)"><table class="tbl"><thead><tr><th data-sort>Route</th><th data-sort class="num">Requests</th><th data-sort class="num">4xx</th><th data-sort class="num">5xx</th><th data-sort class="num">Avg</th><th data-sort class="num">p95</th></tr></thead><tbody>
+${r.routes.map((x) => `<tr><td class="mono">${esc(x.route)}</td>${cell(x.n)}${cell(x.e4)}${cell(x.e5, x.e5 ? ' bad' : '')}<td class="num mono" data-v="${x.avg_ms ?? 0}">${ms(x.avg_ms)}</td><td class="num mono${x.p95_ms >= 1000 ? ' bad' : ''}" data-v="${x.p95_ms ?? 0}">${ms(x.p95_ms)}</td></tr>`).join('')}
+</tbody></table></div>` : '<p class="empty">No requests since the server started.</p>'}</section>
+</div>
+<div>
+<section><h2>Database <small>SQLite</small></h2><dl class="kv">
+<dt>File</dt><dd>${bytes(db.file_bytes)} <span class="mute mono">· ${bytes(db.wal_bytes)} write-ahead log</span></dd>
+<dt>In use</dt><dd>${bytes(db.used_bytes)} <span class="mute mono">· ${bytes(db.free_pages_bytes)} free inside</span></dd>
+<dt>Rows</dt><dd class="mono" style="font-size:12.5px">${db.tables.map((t) => `${esc(t.name)} <b>${n(t.rows)}</b>`).join(' · ')}</dd>
+</dl></section>
+<section><h2>What's stored</h2><dl class="kv">
+<dt>Live apps</dt><dd>${bytes(st.live_bytes)} <span class="mute mono">· ${bytes(st.deployed_bytes)} with every version kept</span></dd>
+<dt>Entries</dt><dd>${bytes(st.data_bytes)}</dd>
+${st.file_bytes === null ? '' : `<dt>Uploads</dt><dd>${bytes(st.file_bytes)}</dd>`}
+</dl></section>
+<section><h2>Biggest apps</h2>
+${st.top_apps.length ? `<table class="mini"><thead><tr><th>App</th><th class="num w-n">Versions</th><th class="num" style="width:76px">Files</th><th class="num" style="width:76px">Entries</th></tr></thead><tbody>${st.top_apps.map((a) => `<tr><td class="cut"><span class="mono">${esc(a.slug)}</span><br><span class="mute mono" style="font-size:12px">${esc(a.owner)}</span></td><td class="num">${n(a.versions)}</td><td class="num mono">${bytes(a.deployed_bytes + (a.file_bytes || 0))}</td><td class="num mono" title="${n(a.records)} entries">${bytes(a.data_bytes)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">No apps yet.</p>'}</section>
+</div>
+</div></section>`;
 }
 
 // /admin/people/<id>: everything one person has done, on one screen.
