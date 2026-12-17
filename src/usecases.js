@@ -3,6 +3,7 @@
 import { esc, layout, siteNav } from './pages.js';
 import { LANDING_CSS } from './home.js';
 import { promptBox, PROMPT_CSS } from './onboard.js';
+import { picture, SIZES } from './pictures.js';
 import { GROUPS, USE_CASES, useCase } from './usecases-data.js';
 
 const CSS = `${LANDING_CSS}${PROMPT_CSS}
@@ -28,9 +29,8 @@ const CSS = `${LANDING_CSS}${PROMPT_CSS}
 @media (max-width: 560px) { .uc-two > div { padding: 24px 18px } }
 `;
 
-const shot = (x, lazy = true) => `<img src="/_shed/demos/${x.demo}.jpg" alt="${esc(x.alt)}" width="1280" height="800"${lazy ? ' loading="lazy" decoding="async"' : ''}>`;
 /** A small card: picture, what it replaces, name. Shared with the landing page. */
-export const useCard = (x) => `<a class="uc-card" href="/use-cases/${x.slug}"><div class="pic">${shot(x)}</div><h3>${esc(x.name)}</h3><p>${esc(x.line)}</p><span class="was">Instead of ${esc(x.was)}</span></a>`;
+export const useCard = (x) => `<a class="uc-card" href="/use-cases/${x.slug}"><div class="pic">${picture(x.demo, x.alt, SIZES.card)}</div><h3>${esc(x.name)}</h3><p>${esc(x.line)}</p><span class="was">Instead of ${esc(x.was)}</span></a>`;
 
 const demoUrl = (cfg, x) => `https://demo.${cfg.appsHost || cfg.baseHost}/${x.demo}/`;
 const inClaude = (text) => `https://claude.ai/new?q=${encodeURIComponent(text)}`;
@@ -44,13 +44,13 @@ export function useCases(cfg, user) {
   <h1>Build the app you’d normally pay for.</h1>
   <p class="sub">${USE_CASES.length} working apps, from a full CRM to a Friday lunch order. Every one was made with an AI and runs on Shed. Open one and use it, then make it yours in a sentence.</p>
   <div class="ctas"><a class="sh-btn" href="/start">Start free</a></div>
-  <div class="uc-fan" aria-hidden="true">${fan.map((c) => `<div>${c.map((s) => `<img src="/_shed/demos/${pick(s).demo}.jpg" alt="" width="1280" height="800">`).join('')}</div>`).join('')}</div>
+  <div class="uc-fan" aria-hidden="true">${fan.map((c) => `<div>${c.map((s) => picture(s, '', SIZES.fan, false)).join('')}</div>`).join('')}</div>
 </div></div>
 <nav class="uc-nav" aria-label="Kinds of use case"><div class="w">${GROUPS.map((g) => `<a href="#${g.id}">${esc(g.name)}</a>`).join('')}</div></nav>
 <div class="w">${GROUPS.map((g, i) => {
     const [first, ...rest] = USE_CASES.filter((x) => x.group === g.id);
     return `<section class="uc-group" id="${g.id}"><h2>${esc(g.title)}</h2><p class="sub">${esc(g.text)}</p>
-  <a class="uc-lead" href="/use-cases/${first.slug}">${shot(first, i > 0)}<div class="tx"><h3>${esc(first.name)}</h3><p>${esc(first.line)}</p><span class="was">Instead of ${esc(first.was)}</span><span class="more">See how it works</span></div></a>
+  <a class="uc-lead" href="/use-cases/${first.slug}">${picture(first.demo, first.alt, SIZES.lead, i > 0)}<div class="tx"><h3>${esc(first.name)}</h3><p>${esc(first.line)}</p><span class="was">Instead of ${esc(first.was)}</span><span class="more">See how it works</span></div></a>
   <div class="uc-row">${rest.map(useCard).join('')}${rest.length % 3 ? `<div class="uc-own"><h3>Something else?</h3><p>If you can describe it, your AI can make it. Tell it what you need, then say “put this on Shed”.</p><a class="sh-btn" href="/start">Make your own</a></div>` : ''}</div></section>`;
   }).join('')}</div>
 ${closing('What will you stop paying for?', 'Describe the app you wish you had. Your AI builds it, and Shed puts it online.')}
@@ -71,7 +71,7 @@ export function useCasePage(cfg, user, slug) {
   <h1>${esc(x.head)}</h1>
   <p class="sub">${esc(x.line)} Use it instead of ${esc(x.was)}.</p>
   <div class="ctas"><a class="sh-btn" href="#yours">Make it yours</a><a class="sh-btn is-quiet" href="${esc(url)}" target="_blank" rel="noopener">Try the live app</a></div>
-  <div class="stage"><div class="win"><div class="bar"><i></i><span class="url">${esc(url.replace(/^https:\/\/|\/$/g, ''))}</span><a href="${esc(url)}" target="_blank" rel="noopener">Open it live ↗</a></div>${shot(x, false)}</div>
+  <div class="stage"><div class="win"><div class="bar"><i></i><span class="url">${esc(url.replace(/^https:\/\/|\/$/g, ''))}</span><a href="${esc(url)}" target="_blank" rel="noopener">Open it live ↗</a></div>${picture(x.demo, x.alt, SIZES.stage, false)}</div>
     <div class="say"><b>You, in any chat</b><p>${esc(x.say)}</p></div></div>
 </div></div>
 <section class="band"><div class="w">

@@ -2,6 +2,7 @@
 // Full-width bands (.band) hold a centred column (.w); .sun and .night re-scope the kit's colours inside a band.
 import { esc, layout, siteNav } from './pages.js';
 import { plans, FREE_DEFAULTS, TEAM_DEFAULTS } from './plans.js';
+import { picture, srcset, SIZES } from './pictures.js';
 import { USE_CASES } from './usecases-data.js';
 import { worksWith } from './logos.js';
 
@@ -180,10 +181,10 @@ export function home(cfg) {
   <p class="sub">Turn what you made in Claude, ChatGPT or Cursor into a real app, with its own link, <span style="white-space:nowrap">sign-in</span> and database. Then share it like a Google Doc.</p>
   <div class="ctas"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/connect">Connect Claude or ChatGPT</a></div>
   ${cfg.freePlan ? `<p class="fine">${f.apps} apps free. No card needed.</p>` : ''}
-  <div class="picks" role="tablist" aria-label="Pick an app to see">${HERO.map((d, i) => `<button type="button" role="tab" id="pick-${d.slug}" aria-controls="stage" aria-selected="${!i}" tabindex="${i ? -1 : 0}" data-slug="${d.slug}" data-say="${esc(d.say)}" data-alt="${esc(d.alt)}">${d.tab}</button>`).join('')}</div>
+  <div class="picks" role="tablist" aria-label="Pick an app to see">${HERO.map((d, i) => `<button type="button" role="tab" id="pick-${d.slug}" aria-controls="stage" aria-selected="${!i}" tabindex="${i ? -1 : 0}" data-slug="${d.slug}" data-srcset="${srcset(d.slug)}" data-say="${esc(d.say)}" data-alt="${esc(d.alt)}">${d.tab}</button>`).join('')}</div>
   <div class="stage" id="stage" role="tabpanel" aria-labelledby="pick-${first.slug}">
     <div class="win"><div class="bar"><i></i><span class="url">${esc(demo)}/${first.slug}</span><a href="https://${esc(demo)}/${first.slug}/" target="_blank" rel="noopener">Open it live ↗</a></div>
-      <img src="/_shed/demos/${first.slug}.jpg" alt="${esc(first.alt)}" width="1280" height="800"></div>
+      ${picture(first.slug, first.alt, SIZES.stage, false)}</div>
     <div class="say"><b>You, in any chat</b><p>${first.say}</p></div>
     <div class="who-card" aria-hidden="true"><h3>Who can open it</h3><ul class="mini">${row('You', 'owner')}${row('sam@acme.com', 'can edit')}${row('ana@acme.com', 'can edit')}${row('Everyone else', 'no access')}</ul></div>
   </div>
@@ -203,7 +204,7 @@ export function home(cfg) {
 
 <section class="band" id="use-cases" style="padding-top:0"><div class="w">
   <div class="split-head"><div><h2>Build the software you’d normally rent.</h2><p class="sub">A CRM, a help desk, a clinic diary, a shop till. Each of these is a working app, made with an AI and running on Shed right now. Open one, use it, then make it yours in a sentence.</p></div></div>
-  <div class="wall">${WALL.map((d) => USE_CASES.find((x) => x.demo === d)).map((x) => `<a class="uc-card" href="/use-cases/${x.slug}"><div class="pic"><img src="/_shed/demos/${x.demo}.jpg" alt="${esc(x.alt)}" width="1280" height="800" loading="lazy" decoding="async"></div><h3>${esc(x.name)}</h3><span class="was">Instead of ${esc(x.was)}</span></a>`).join('')}<a class="all" href="/use-cases">See all ${USE_CASES.length} use cases<span>Browse by kind of work →</span></a></div>
+  <div class="wall">${WALL.map((d) => USE_CASES.find((x) => x.demo === d)).map((x) => `<a class="uc-card" href="/use-cases/${x.slug}"><div class="pic">${picture(x.demo, x.alt, SIZES.card)}</div><h3>${esc(x.name)}</h3><span class="was">Instead of ${esc(x.was)}</span></a>`).join('')}<a class="all" href="/use-cases">See all ${USE_CASES.length} use cases<span>Browse by kind of work →</span></a></div>
 </div></section>
 
 ${cfg.site ? STORY : ''}
@@ -271,9 +272,10 @@ ${cfg.site ? `<section class="band" style="padding-top:0"><div class="w">
   const tabs = [...document.querySelectorAll('.picks [role=tab]')], stage = document.getElementById('stage');
   const img = stage.querySelector('img'), url = stage.querySelector('.url'), open = stage.querySelector('.bar a'), say = stage.querySelector('.say p');
   const base = ${JSON.stringify(demo)};
+  const load = (el, d) => { el.sizes = img.sizes; el.srcset = d.srcset; el.src = '/_shed/demos/' + d.slug + '.jpg'; };
   function show(t, focus) {
     tabs.forEach((x) => { x.setAttribute('aria-selected', x === t); x.tabIndex = x === t ? 0 : -1; });
-    const d = t.dataset; img.src = '/_shed/demos/' + d.slug + '.jpg'; img.alt = d.alt; url.textContent = base + '/' + d.slug; open.href = 'https://' + base + '/' + d.slug + '/'; say.textContent = d.say;
+    const d = t.dataset; load(img, d); img.alt = d.alt; url.textContent = base + '/' + d.slug; open.href = 'https://' + base + '/' + d.slug + '/'; say.textContent = d.say;
     stage.setAttribute('aria-labelledby', t.id); if (focus) t.focus();
   }
   tabs.forEach((t, i) => {
@@ -281,7 +283,7 @@ ${cfg.site ? `<section class="band" style="padding-top:0"><div class="w">
     t.addEventListener('keydown', (e) => { const n = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (n) { e.preventDefault(); show(tabs[(i + n + tabs.length) % tabs.length], true); } });
   });
   // Fetch the other pictures once the page is quiet, so switching is instant.
-  addEventListener('load', () => tabs.slice(1).forEach((t) => { new Image().src = '/_shed/demos/' + t.dataset.slug + '.jpg'; }));
+  addEventListener('load', () => tabs.slice(1).forEach((t) => load(new Image(), t.dataset)));
 })();
 </script>`;
   return layout('The open alternative to Claude artifacts and ChatGPT Sites', body, null, {

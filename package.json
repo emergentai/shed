@@ -16,6 +16,7 @@
     "src",
     "sdk",
     "site",
+    "!site/demos/*@2x.webp",
     "docs/*.md",
     "LICENSE",
     "README.md"
