@@ -18,15 +18,12 @@ const ASKS = [
 ];
 
 const CSS = `${LANDING_CSS}${PROMPT_CSS}
-.home .cx { padding: 64px 0 0; text-align: center; background: linear-gradient(#f2c200 calc(100% - 150px), var(--under) 0) }
-.cx h1 { font-size: clamp(42px, 7.3vw, 108px); line-height: .92; letter-spacing: -.045em; margin: 0 auto; max-width: none; text-wrap: balance } .cx .sub { margin: 24px auto 0; max-width: 46ch; font-size: clamp(18px, 1.7vw, 22px); text-wrap: balance }
 .cx .picks { margin-top: 40px } .cx .picks button { display: inline-flex; align-items: center; gap: 10px; padding: 13px 22px; font: 650 16px/1 var(--sans); cursor: pointer } .cx .picks svg { width: 20px; height: 20px } .cx .picks button[aria-selected=true] path[fill] { fill: currentColor } .cx .picks button:not([aria-selected=true]) path[fill] { fill: currentColor }
-.add { max-width: 680px; margin: 22px auto 0; background: #fffdf3; color: #15140f; border: 2px solid #15140f; box-shadow: 10px 10px 0 #15140f; padding: 48px 44px 34px; --ink: #15140f; --ink-2: #45413a; --mute: #6b675c; --paper: #fffdf3; --paper-2: #f0ecdc; --hair: rgba(21, 20, 15, .16) }
-:root[data-theme="dark"] .add { box-shadow: none } @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .add { box-shadow: none } }
+.add { max-width: 680px; margin: 22px auto 0; padding: 48px 44px 34px }
 .pane[hidden] { display: none } .pane > svg { width: 60px; height: 60px; display: block; margin: 0 auto 26px } .home .pane .go { padding: 20px 34px; font-size: 20px } .home .pane p { margin: 20px auto 0; color: var(--ink-2); font-size: 17px; max-width: 44ch }
 .home .pane details { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--hair); text-align: left; font-size: 15.5px } .pane summary { cursor: pointer; text-align: center; color: var(--mute); list-style: none; text-decoration: underline; text-underline-offset: 4px } .pane summary::-webkit-details-marker { display: none } .home .pane details p { margin: 18px 0 0; max-width: none; font-size: 15.5px }
 .howto { text-align: left; margin: 18px 0 0; padding-left: 22px; line-height: 1.5 } .howto li { padding: 7px 0 } .howto li::marker { font-weight: 700 } .howto .ui { font-weight: 650 } .addr-box { margin: 12px 0 4px; box-shadow: none; padding: 14px 90px 14px 16px } .home .addr-box p { margin: 6px 0 0; font-size: 15.5px; color: var(--ink); max-width: none }
-@media (max-width: 600px) { .home .cx { padding-top: 44px } .add { padding: 34px 20px 24px; box-shadow: none } .cx .picks button { padding: 12px 13px; font-size: 14.5px; gap: 7px } .addr-box { padding-right: 16px } }
+@media (max-width: 600px) { .add { padding: 34px 20px 24px } .cx .picks button { padding: 12px 13px; font-size: 14.5px; gap: 7px } .addr-box { padding-right: 16px } }
 .cx-end { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 44px } .cx-end > div { border-top: 4px solid var(--ink); padding-top: 22px }
 .conns { list-style: none; padding: 0; margin: 12px 0 0 } .conns li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hair) }
 `;

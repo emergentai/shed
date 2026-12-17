@@ -31,7 +31,7 @@ ${SUN_CSS}.night { --ink: #f4f2ea; --ink-2: #c3bfb2; --paper: #15140f; --paper-2
 .hero .ctas { justify-content: center; margin-top: 32px }
 .hero .fine { margin: 16px auto 0; font-size: 14.5px; color: var(--ink-2) }
 .picks { display: inline-flex; margin-top: 44px; border: 2px solid var(--ink); max-width: 100% }
-.picks button { border: 0; background: transparent; color: var(--ink); padding: 12px 20px; font-size: 15px } .picks button + button { border-left: 2px solid var(--ink) }
+.picks button { border: 0; background: transparent; color: var(--ink); padding: 12px 20px; font-size: 15px } .picks button + button { border-left: 2px solid var(--ink) } @media (max-width: 700px) { .hero .picks { display: flex; overflow-x: auto; scrollbar-width: none } .hero .picks button { flex: none } }
 .picks button[aria-selected=true] { background: var(--ink); color: var(--paper) }
 .stage { position: relative; max-width: 1060px; margin: 22px auto 0; text-align: left; padding-bottom: 72px }
 .win { border: 2px solid #15140f; background: #15140f; box-shadow: 0 34px 70px -24px rgba(21, 20, 15, .55) }
@@ -45,6 +45,18 @@ ${SUN_CSS}.night { --ink: #f4f2ea; --ink-2: #c3bfb2; --paper: #15140f; --paper-2
 .who-card { position: absolute; right: -44px; top: 128px; width: 268px; background: #fffdf3; color: #15140f; border: 2px solid #15140f; padding: 16px 18px; box-shadow: 8px 8px 0 #15140f }
 @media (max-width: 1200px) { .say { left: -10px } .who-card { right: -10px } }
 @media (max-width: 860px) { .who-card { display: none } .say { position: static; width: auto; margin-top: -2px; box-shadow: none } .stage { padding-bottom: 0 } .home .hero { padding-top: 48px; background: linear-gradient(#f2c200 calc(100% - 120px), var(--under) 0) } .picks button { padding: 11px 10px; font-size: 13.5px } .win .bar i { display: none } }
+
+/* A customer's story */
+.home .story { margin-bottom: 128px } .story .by { display: flex; align-items: center; gap: 16px; margin-bottom: 34px } .story .by img { width: 64px; height: 64px; border-radius: 50% } .story .by b { display: block; font: 800 24px/1.1 var(--sans); font-stretch: 112%; letter-spacing: -.02em } .story .by span { display: block; margin-top: 5px; color: var(--ink-2); font-size: 15.5px }
+.home .story h2 { font-size: clamp(38px, 6vw, 88px); line-height: .94; letter-spacing: -.04em; max-width: 17ch } .story .ctas { margin-top: 52px }
+@media (max-width: 760px) { .home .story { margin-bottom: 80px } }
+
+/* The yellow opening on /connect, /pricing, /start, /migrate: centred words, then a cream card with a hard shadow */
+.home .cx { padding: 64px 0 0; text-align: center; background: linear-gradient(#f2c200 calc(100% - 150px), var(--under) 0) }
+.cx h1 { font-size: clamp(42px, 7.3vw, 108px); line-height: .92; letter-spacing: -.045em; margin: 0 auto; max-width: none; text-wrap: balance } .cx .sub { margin: 24px auto 0; max-width: 46ch; font-size: clamp(18px, 1.7vw, 22px); text-wrap: balance }
+.add { background: #fffdf3; color: #15140f; border: 2px solid #15140f; box-shadow: 10px 10px 0 #15140f; --ink: #15140f; --ink-2: #45413a; --mute: #6b675c; --paper: #fffdf3; --paper-2: #f0ecdc; --hair: rgba(21, 20, 15, .16) }
+:root[data-theme="dark"] .add { box-shadow: none } @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .add { box-shadow: none } }
+@media (max-width: 600px) { .home .cx { padding-top: 44px } .add { box-shadow: none } }
 
 /* A list of people or things: used in the share card and the feature cards */
 .mini { list-style: none; margin: 0; padding: 0; font-size: 15px }
@@ -114,12 +126,14 @@ ${SUN_CSS}.night { --ink: #f4f2ea; --ink-2: #c3bfb2; --paper: #15140f; --paper-2
 
 // The live demos, with the kind of sentence that makes one. Screenshots are in site/demos.
 const HERO = [
-  { slug: 'pulse', tab: 'A team poll', say: 'Make a poll for the Q1 offsite. Put it on Shed so the whole team can vote.', alt: 'A live poll asking where the Q1 offsite should be, with vote bars for each answer' },
-  { slug: 'lunch', tab: 'Lunch orders', say: 'Make a Friday lunch order page. Put it on Shed and show me who ordered what.', alt: 'A lunch menu next to a live table of who ordered what' },
-  { slug: 'golive', tab: 'A launch board', say: 'Make a go / no-go board for our release. Put it on Shed. Only I can press launch.', alt: 'Six team tiles on a launch board: four at go, one no-go, one waiting' },
+  { slug: 'crm', tab: 'A sales CRM', say: 'Build us a CRM with a pipeline, next steps and a forecast. Put it on Shed for the sales team.', alt: 'A sales pipeline with five columns of deals, their values and the next step on each' },
+  { slug: 'dispatch', tab: 'A job board', say: 'Build a job board with crews on a timeline, a map and a phone view for the van. Put it on Shed.', alt: 'A job board with three crews on a timeline above a map with pins and vans' },
+  { slug: 'canvas', tab: 'A whiteboard', say: 'Build a whiteboard with sticky notes, drawing and live cursors. Put it on Shed for my team.', alt: 'A whiteboard with colourful sticky notes and a flow chart' },
+  { slug: 'metrics', tab: 'A dashboard', say: 'Build a dashboard from this spreadsheet that I can click to filter. Put it on Shed for the board.', alt: 'A dark dashboard with sign-ups and revenue above a trend line and bars by channel' },
+  { slug: 'till', tab: 'A shop till', say: 'Build a till for my plant shop that counts stock as I sell. Put it on Shed for the shop tablet.', alt: 'A pastel shop till with products and a basket' },
 ];
 // The wall shows these, in an order that mixes jobs and colours. Every use case is at /use-cases.
-const WALL = ['signup', 'golive', 'lunch', 'intake', 'standup', 'gear', 'drive', 'leads', 'ideas', 'quote', 'shifts', 'retro', 'review', 'lessons', 'dealdesk', 'stock', 'sitelog', 'rooms', 'ballot'];
+const WALL = ['projects', 'planner', 'proposal', 'clinic', 'issues', 'portal', 'till', 'canvas', 'crm', 'desk', 'dispatch', 'metrics', 'golive', 'quote', 'retro', 'leads', 'intake', 'lunch', 'drive'];
 
 // Claims about Claude artifacts and ChatGPT Sites come from their own help pages (December 2026, see src/migrate.js):
 // keep them short, checkable and fair, and recheck before changing.
@@ -132,6 +146,19 @@ const COMPARE = [
   ['Build it with', 'Claude, ChatGPT, Cursor or any agent', 'Claude', 'ChatGPT'],
   ['Run it on your own server', 'Yes. It’s open source', 'No', 'No'],
 ];
+
+// A customer story, told with the facts EmergentAI gave us. EmergentAI makes Shed, so the page says so.
+// The client isn't named. It's a story, not a quote: put a quote here only when someone has said it.
+const STORY = `<section class="band sun story"><div class="w">
+  <div class="by"><img src="/_shed/emergentai.png" alt="" width="64" height="64" loading="lazy"><div><b>EmergentAI</b><span>AI consultancy, and the team behind Shed</span></div></div>
+  <h2>They built a demo, sent a link and closed the deal.</h2>
+  <div class="steps">
+    <div><span class="n">1</span><h3>Built the real thing</h3><p>EmergentAI had a client to win over, so they built a demo on Shed that looked just like the finished product.</p></div>
+    <div><span class="n">2</span><h3>Sent one link</h3><p>It went to the client like any other link. They opened it in a browser and used it, with nothing to install.</p></div>
+    <div><span class="n">3</span><h3>Won the work</h3><p>The client had already tried what they’d be paying for. EmergentAI closed the deal.</p></div>
+  </div>
+  <div class="ctas"><a class="sh-btn" href="/use-cases#clients">See what agencies build</a></div>
+</div></section>`;
 
 export function home(cfg) {
   const apps = (cfg.appsHost || cfg.baseHost);
@@ -168,22 +195,24 @@ export function home(cfg) {
   <h2>From chat to live app in one sentence.</h2>
   <p class="sub">There’s no server to rent, no code to copy and nothing to set up. If your AI can make it, you can send it to someone today.</p>
   <div class="steps">
-    <div><span class="n">1</span><h3>Build it where you like</h3><p>A poll, a tracker, a sign-up form, a client portal. Make it in the AI you already use, the way you already do.</p></div>
+    <div><span class="n">1</span><h3>Build it where you like</h3><p>A CRM, a client portal, a dashboard, a booking diary. Make it in the AI you already use, the way you already do.</p></div>
     <div><span class="n">2</span><h3>Say “put this on Shed”</h3><p>Your AI publishes it and hands you a link. Ask for a change later and the link stays the same.</p></div>
     <div><span class="n">3</span><h3>Share it with your people</h3><p>Add them by email, open it to your company, or let anyone with the link in. They sign in and start using it.</p></div>
   </div>
 </div></section>
 
 <section class="band" id="use-cases" style="padding-top:0"><div class="w">
-  <div class="split-head"><div><h2>What will you take out of the group chat?</h2><p class="sub">A sign-up sheet, a shift swap, a client form. Each of these is a real app running on Shed right now. Open one, try it, and make it yours in a sentence.</p></div></div>
+  <div class="split-head"><div><h2>Build the software you’d normally rent.</h2><p class="sub">A CRM, a help desk, a clinic diary, a shop till. Each of these is a working app, made with an AI and running on Shed right now. Open one, use it, then make it yours in a sentence.</p></div></div>
   <div class="wall">${WALL.map((d) => USE_CASES.find((x) => x.demo === d)).map((x) => `<a class="uc-card" href="/use-cases/${x.slug}"><div class="pic"><img src="/_shed/demos/${x.demo}.jpg" alt="${esc(x.alt)}" width="1280" height="800" loading="lazy" decoding="async"></div><h3>${esc(x.name)}</h3><span class="was">Instead of ${esc(x.was)}</span></a>`).join('')}<a class="all" href="/use-cases">See all ${USE_CASES.length} use cases<span>Browse by kind of work →</span></a></div>
 </div></section>
+
+${cfg.site ? STORY : ''}
 
 <section class="band" style="padding-top:0"><div class="w">
   <h2>Everything a real app needs. Already in.</h2>
   <p class="sub">A page in a chat is a demo. These are the parts that make it something people can rely on, and every Shed app has them from the first minute.</p>
   <div class="cards">
-    <div class="card big"><h3>A database that updates every screen</h3><p>People’s answers, orders and votes are saved, and everyone with the app open sees them arrive. Each app has its own database, kept apart from the rest.</p><div class="shot pair">${poll('Ana’s laptop')}${poll('Sam’s phone')}</div></div>
+    <div class="card big"><h3>A database that updates every screen</h3><p>Deals, bookings, orders and votes are saved, and everyone with the app open sees them arrive. Each app has its own database, kept apart from the rest.</p><div class="shot pair">${poll('Ana’s laptop')}${poll('Sam’s phone')}</div></div>
     <div class="card mid sun"><h3>Share it like a Google Doc</h3><p>Choose who can view, who can edit and who owns it. Change your mind any time.</p><div class="shot"><div class="pane"><ul class="mini">${row('sam@acme.com', 'can edit')}${row('client@studio.com', 'can view')}${row('Anyone at acme.com', 'can view')}${row('Anyone with the link', 'off')}</ul></div></div></div>
     <div class="card night"><h3>Sign-in that just works</h3><p>No passwords to remember and no AI account needed. Your app knows who’s using it.</p><div class="shot keys"><span class="key on">Email me a link</span><span class="key">Continue with Google</span><span class="key">Use a passkey</span></div></div>
     <div class="card"><h3>Photos, PDFs and receipts</h3><p>People can upload files, and each one stays with the entry it belongs to.</p><div class="shot"><div class="pane"><ul class="mini">${row('taxi.jpg', 'sam · 1.2 MB')}${row('hotel.pdf', 'ana · 340 KB')}${row('lunch.png', 'you · now', true)}</ul></div></div></div>
@@ -225,7 +254,7 @@ ${cfg.site ? `<section class="band" style="padding-top:0"><div class="w">
     ${qa('Do I need to know how to code?', 'No. If you can ask Claude or ChatGPT for an app, you can put it on Shed. <a href="/connect">Connect it once</a>, then ask in plain words.')}
     ${qa('Do the people I share with need an account?', 'They need an email address. Shed sends them a link to sign in, or they can use Google or a passkey. They never pay, and they don’t need Claude or ChatGPT.')}
     ${qa('Is my data private?', 'A new app opens only for you until you share it. Every app has its own address and its own database, so one app can’t read another’s data unless you connect them. <a href="/docs/security">How Shed is secured</a>.')}
-    ${qa('What kinds of apps work?', 'Anything that runs in a browser: polls, forms, trackers, dashboards, calculators, portals, games. Apps that need their own server code don’t fit yet. <a href="/docs/limits">See the limits</a>.')}
+    ${qa('What kinds of apps work?', 'Anything that runs in a browser: CRMs, project trackers, client portals, dashboards, whiteboards, tills, forms, games. Apps that need their own server code don’t fit yet. <a href="/docs/limits">See the limits</a>.')}
     ${qa('Can I take my apps with me?', 'Yes. Download the code and the data whenever you like. Shed is open source, so you can also <a href="/docs/self-host">run it on your own server</a>.')}
   </div>
 </div></section>

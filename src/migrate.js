@@ -3,7 +3,7 @@
 // written out, and the AI does the moving through Shed's connector. Nothing here is Shed Cloud's own:
 // the prompts name whichever server this is.
 import { esc, layout, siteNav } from './pages.js';
-import { PROMPT_CSS } from './onboard.js';
+import { LANDING_CSS } from './home.js';
 
 const host = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 
@@ -53,28 +53,25 @@ const ARTIFACT_MAP = [
   ['Stays inside Claude', 'Works with any AI, or your own server'],
 ];
 
-const CSS = `${PROMPT_CSS}
-.mg h1 { max-width: 17ch; margin-top: 14px }
-.mg .lead { margin-top: 22px; max-width: 62ch }
-.mg-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-top: 44px }
-@media (max-width: 880px) { .mg-cards { grid-template-columns: minmax(0, 1fr) } }
-.mg-card { border: 2px solid var(--ink); padding: 26px 26px 22px; background: var(--paper); box-shadow: 6px 6px 0 var(--ink); display: flex; flex-direction: column }
-.mg-card h2 { font-size: 26px; margin: 6px 0 8px }
-.mg-card .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; padding-top: 18px }
-.mg-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 40px; margin-top: 24px } .mg-steps > div { border-top: 2px solid var(--ink); padding: 18px 0 24px } .mg-steps h3 { font-size: 19px } .mg-steps p { color: var(--ink-2); margin: 8px 0 0 } @media (max-width: 760px) { .mg-steps { grid-template-columns: 1fr } }
+const CSS = `${LANDING_CSS}
+.mg-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-top: 52px; text-align: left }
+@media (max-width: 880px) { .mg-cards { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 36px } }
+.mg-card { padding: 32px 32px 26px; display: flex; flex-direction: column } @media (max-width: 600px) { .mg-card { padding: 24px 20px } }
+.home .mg-card h2 { font-size: clamp(26px, 2.6vw, 36px); line-height: 1; margin: 0 0 22px; max-width: none }
+.mg-card .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; padding-top: 24px }
 .mg-map { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14.5px; margin-top: 6px }
 .mg-map th { text-align: left; font: 600 11px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--mute); padding: 0 0 8px; border-bottom: 2px solid var(--ink) }
 .mg-map td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--hair); vertical-align: top }
 .mg-map th:first-child, .mg-map td:first-child { width: 42%; color: var(--ink-2); overflow-wrap: anywhere }
 .mg-map td code { white-space: normal; overflow-wrap: anywhere }
-.mg-map td:last-child::before { content: '→ '; color: var(--signal); font-weight: 700 }
+.mg-map td:last-child::before { content: '→ '; color: #b08900; font-weight: 700 }
 details.mg-prompt { margin-top: 14px; font-size: 14px }
 details.mg-prompt summary { cursor: pointer; color: var(--ink-2) }
 details.mg-prompt pre { white-space: pre-wrap; font: 13px/1.5 var(--mono); background: var(--paper-2); padding: 14px; margin: 10px 0 0; max-height: 320px; overflow: auto }
 `;
 
 function card({ id, title, map, url, prompt, open }) {
-  return `<section class="mg-card" id="${id}">
+  return `<section class="mg-card add" id="${id}">
   <h2>${esc(title)}</h2>
   <table class="mg-map"><thead><tr><th>There</th><th>Here</th></tr></thead><tbody>
     ${map.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}
@@ -88,21 +85,21 @@ function card({ id, title, map, url, prompt, open }) {
 }
 
 export function migrate(cfg, user) {
-  const body = `<div class="mg">
-<span class="sh-label">Move to Shed</span>
-<h1>Move your app to Shed.</h1>
-<p class="lead">The AI that built your app can also move it. It brings the code, helps you carry over the data, and shares the new app with the same people. <a href="/connect">Connect Shed</a> first, then pick where your app lives today.</p>
-
-<div class="mg-cards">
+  const body = `<div class="home">
+<div class="cx sun"><div class="w">
+  <h1>Move your app to Shed.</h1>
+  <p class="sub">The AI that built it can also move it, along with its data and its people. <a href="/connect">Connect Shed</a> first, then pick where your app lives today.</p>
+  <div class="mg-cards">
 ${card({ id: 'chatgpt', title: 'From ChatGPT Sites', map: SITES_MAP, url: chatgptUrl(cfg), prompt: chatgptPrompt(cfg), open: 'Open ChatGPT' })}
 ${card({ id: 'claude', title: 'From Claude artifacts', map: ARTIFACT_MAP, url: claudeUrl(cfg), prompt: claudePrompt(cfg), open: 'Open Claude' })}
-</div>
-<section class="section"><h2>How the move works</h2>
-<div class="mg-steps">
-  <div><h3>Your AI reads the app</h3><p>It works best in the chat that built it, where the code already is. Otherwise it asks you for the link or the code.</p></div>
-  <div><h3>It publishes a copy</h3><p>The look and the wording stay the same. If something can’t come across, like a secret key or a scheduled job, it tells you.</p></div>
-  <div><h3>You check, then switch</h3><p>Your old app isn’t touched. Try the new link, send it to your people, and take the old one down when you’re happy.</p></div>
-</div></section>
+  </div>
+</div></div>
+<section class="band"><div class="w"><h2>How the move works.</h2>
+<div class="steps">
+  <div><span class="n">1</span><h3>Your AI reads the app</h3><p>It works best in the chat that built it, where the code already is. Otherwise it asks you for the link or the code.</p></div>
+  <div><span class="n">2</span><h3>It publishes a copy</h3><p>The look and the wording stay the same. If something can’t come across, like a secret key or a scheduled job, it tells you.</p></div>
+  <div><span class="n">3</span><h3>You check, then switch</h3><p>Your old app isn’t touched. Try the new link, send it to your people, and take the old one down when you’re happy.</p></div>
+</div></div></section>
 </div>
 <script>
 const PROMPTS = { chatgpt: document.getElementById('prompt-chatgpt').textContent, claude: document.getElementById('prompt-claude').textContent };

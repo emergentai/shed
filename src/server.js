@@ -1,4 +1,4 @@
-// The Shed server: one process that hosts many small apps.
+// The Shed server: one process that hosts many apps.
 //
 //   platform host   (e.g. shed.example.com)       login, dashboard, API
 //   app hosts       (e.g. standup.shed.example.com) each app on its own origin
@@ -57,6 +57,8 @@ const ASSETS = new Map([
     type: f.endsWith('.woff2') ? 'font/woff2' : 'text/plain; charset=utf-8',
     cache: 'public, max-age=604800',
   }]),
+  // The landing page's customer story. Absent from a self-hosted copy without site/, which never shows it.
+  ...(fs.existsSync(path.join(DEMO_DIR, '../emergentai.png')) ? [['/_shed/emergentai.png', { body: fs.readFileSync(path.join(DEMO_DIR, '../emergentai.png')), type: 'image/png', cache: 'public, max-age=86400' }]] : []),
   // Screenshots for the landing page's demo shelf.
   ...(fs.existsSync(DEMO_DIR) ? fs.readdirSync(DEMO_DIR).filter((f) => f.endsWith('.jpg')).map((f) => [`/_shed/demos/${f}`, {
     body: fs.readFileSync(path.join(DEMO_DIR, f)), type: 'image/jpeg', cache: 'public, max-age=86400',

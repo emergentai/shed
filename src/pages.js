@@ -144,6 +144,7 @@ export { appPage } from './app-page.js';
 export { connect } from './connect.js';
 export { migrate } from './migrate.js';
 export { teamPage, teamHome } from './teams.js';
+import { SUN_CSS } from './home.js';
 import { DEFAULT_SERVER } from './client.js';
 
 // A quiet way to report an app for abuse, on Shed's own pages about that app (Shed adds nothing to apps' pages).
@@ -163,10 +164,18 @@ export function reviewLogin(email, next, error = '') {
 </div>`, null, { signingIn: true });
 }
 
+// Signing in and writing to us: one cream card on the yellow, like the rest of the public site.
+// A function, because home.js and this file import each other.
+const DOOR_CSS = () => `${SUN_CSS}
+.door { background: #f2c200; padding: 64px 20px 96px; min-height: calc(100vh - 190px) }
+.door-card { margin: 0 auto; background: #fffdf3; color: #15140f; border: 2px solid #15140f; box-shadow: 10px 10px 0 #15140f; padding: 44px 44px 40px; --ink: #15140f; --ink-2: #45413a; --mute: #6b675c; --paper: #fffdf3; --paper-2: #f0ecdc; --hair: rgba(21, 20, 15, .16); color-scheme: light }
+@media (max-width: 600px) { .door { padding: 24px 14px 48px } .door-card { padding: 28px 20px; box-shadow: none } }
+`;
+
 export function login(next, { email = '', error = '', appName = '', google = false } = {}) {
   const connecting = String(next).startsWith('/oauth/authorize');
   return layout(appName ? `Sign in to open ${appName}` : connecting ? 'Sign in to connect' : 'Sign in', `
-<div class="narrow">
+<div class="door"><div class="narrow door-card">
   <h1 class="h-msg">${appName ? `Sign in to open ${esc(appName)}.` : connecting ? 'Sign in to connect your AI app.' : 'Sign in.'}</h1>
   ${appName ? '<p class="lead">Use the email address it was shared with. We’ll send you a link to sign in, and there’s no password to make.</p>' : connecting ? '<p class="lead">Keep this window open. We’ll email you a link, and this page carries on when you click it.</p>' : '<p class="lead">We’ll email you a link, so there’s no password to remember. New here? This makes your account too.</p>'}
   <form method="post" action="/login" class="stack" style="margin-top:30px"><input type="hidden" name="next" value="${esc(next)}">
@@ -179,7 +188,7 @@ export function login(next, { email = '', error = '', appName = '', google = fal
   ${google ? `<form method="post" action="/login/google" class="google-row"><input type="hidden" name="next" value="${esc(next)}">
     <button class="is-quiet google">${GOOGLE_G}Continue with Google</button></form>` : ''}
   ${reportLink(appName)}
-</div>
+</div></div>
 <script>${PASSKEY_JS}
 (() => {
   if (!window.PublicKeyCredential || !navigator.credentials) return;
@@ -208,7 +217,7 @@ export function login(next, { email = '', error = '', appName = '', google = fal
   btn.addEventListener('click', () => { err.hidden = true; btn.disabled = true; signIn(false).catch((e) => { show(e); quiet(); }).finally(() => { btn.disabled = false; }); });
   quiet();
 })();
-</script>`, null, { signingIn: true });
+</script>`, null, { signingIn: true, head: `<style>${DOOR_CSS()}</style>` });
 }
 
 export const KEY_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4M18 5l2 2M15 8l2 2"/></svg>`;
@@ -414,8 +423,8 @@ export function feedbackPage(user, { kind = 'idea', message = '', email = '', pa
   if (!FEEDBACK_KINDS[kind]) kind = 'idea';
   const abuse = kind === 'abuse';
   return layout(abuse ? 'Report an app' : 'Feedback', `
-<div class="narrow" style="max-width:720px">
-  <h1 class="h-msg" style="margin-top:12px">${abuse ? 'Report an app.' : 'What should we fix or build?'}</h1>
+<div class="door"><div class="narrow door-card" style="max-width:780px">
+  <h1 class="h-msg">${abuse ? 'Report an app.' : 'What should we fix or build?'}</h1>
   <p class="lead">${abuse
     ? `Phishing, malware, spam or anything illegal. We review every report.${page ? ` You're reporting <b class="sh-mono">${esc(page)}</b>.` : ' Include the app\'s address.'}${abuseEmail ? ` Or email <a href="mailto:${esc(abuseEmail)}">${esc(abuseEmail)}</a>.` : ''}`
     : 'Tell us what got in your way, or what you wish Shed could do. We read every message. Leave your email if you’d like a reply.'}</p>
@@ -431,14 +440,14 @@ export function feedbackPage(user, { kind = 'idea', message = '', email = '', pa
     <label class="hp" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
     <div class="row"><button>Send</button>${contact ? `<span class="sh-mute" style="font-size:14px"><a href="${esc(contact)}">Or talk to us</a></span>` : ''}</div>
   </form>
-</div>`, user);
+</div></div>`, user, { head: `<style>${DOOR_CSS()}</style>` });
 }
 
 export function feedbackSent(user, kind) {
   return layout('Thanks', `
-<div class="narrow">
-  <h1 class="h-msg" style="margin-top:12px">Thank you.</h1>
+<div class="door"><div class="narrow door-card">
+  <h1 class="h-msg">Thank you.</h1>
   <p class="lead">${kind === 'abuse' ? 'We\'ll look at the app and take it down if it breaks the rules.' : 'We read every message, and what people tell us decides what we fix next.'}</p>
   <div class="row" style="margin-top:28px"><a class="sh-btn" href="/">${user ? 'Back to your apps' : 'Back to Shed'}</a><a class="sh-btn is-quiet" href="/feedback">Send more</a></div>
-</div>`, user);
+</div></div>`, user, { head: `<style>${DOOR_CSS()}</style>` });
 }
