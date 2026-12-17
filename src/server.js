@@ -203,6 +203,10 @@ export function createShed(opts = {}) {
   const google = () => (googleSignIn ??= createGoogleSignIn({ ...cfg.google, baseUrl: `${base.protocol}//${base.host}`, dataDir: cfg.dataDir, secure: cfg.secure, quiet: !!opts.log }));
   if (cfg.google) google().catch((e) => cfg.log(`Google sign-in is off: ${e.message}`));
   const tel = createTelemetry({ db: store.db, cfg });
+  // What an admin does while viewing as someone is theirs, not the person's: their numbers stay true,
+  // and the log says who looked. (Writes are refused anyway; this covers sign-ins, opens and the like.)
+  const rawTrack = tel.track;
+  tel.track = (kind, o = {}) => rawTrack(kind, o.user?.readOnly ? { ...o, user: o.user.actor, meta: { ...o.meta, viewing_as: o.user.email } } : o);
   const insights = createInsights({ db: store.db, now: cfg.now || Date.now, isAdmin: (email) => !!cfg.admins?.(email) });
   tel.checkDisk();
   const subscribers = new Map(); // slug -> Map<res, anonymous?>
@@ -523,6 +527,22 @@ export function createShed(opts = {}) {
   // The contact as people read it in a message: the address, not the mailto: link.
   const reachOut = cfg.contact ? `Reach out: ${cfg.contact.replace(/^mailto:/i, '')}` : 'Ask the people who run this Shed.';
   const isAdmin = (user) => !!(user && cfg.admins?.(user.email));
+
+  // ------------------------------------------- view as someone (server admins, read only)
+  // An admin can see Shed as one person sees it, to help them or to look into a report: their apps,
+  // settings and data, exactly as they can. Nothing can be changed, and it lasts an hour at most.
+  // The session is the person's, with the admin as its actor; it stops counting the moment the actor
+  // is no longer an admin. Every start, stop and app opened is logged under the admin.
+  const VIEW_TTL = 60 * 60e3;
+  const READ_ONLY_MSG = (u) => `You're viewing Shed as ${u.email}, read only, so nothing can be changed. Stop viewing to make changes as yourself.`;
+  function sessionUser(t, kind, slug = null) {
+    const u = store.sessionUser(t, kind, slug);
+    if (!u?.actor_id) return u;
+    const actor = store.userById(u.actor_id);
+    if (!actor || !isAdmin(actor)) return null;
+    const { actor_id, ...person } = u;
+    return { ...person, readOnly: true, actor };
+  }
   // Free apps stop growing when the disk is nearly full; everything already there keeps working.
   function freeDiskGuard(lim, user, slug) {
     if (!cfg.freePlan || lim.deployBytes !== (cfg.freePlan.deploy_mb * 1048576)) return;
@@ -552,7 +572,7 @@ export function createShed(opts = {}) {
   }
   const readCookies = (req) => {
     const c = cookies(req);
-    return { shed_session: c[cookieName('shed_session')], shed_app: c[cookieName('shed_app')], shed_seen: c[cookieName('shed_seen')] };
+    return { shed_session: c[cookieName('shed_session')], shed_app: c[cookieName('shed_app')], shed_seen: c[cookieName('shed_seen')], shed_as: c[cookieName('shed_as')] };
   };
 
   // ------------------------------------------------------------------ platform
@@ -560,7 +580,38 @@ export function createShed(opts = {}) {
     const p = url.pathname;
     if (serveAsset(res, p)) return;
     if (ROOT_ICONS.has(p) && (req.method === 'GET' || req.method === 'HEAD')) return serveAsset(res, ROOT_ICONS.get(p));
-    const webUser = store.sessionUser(readCookies(req).shed_session, 'web');
+    const cookies = readCookies(req);
+    const self = sessionUser(cookies.shed_session, 'web');
+    // Viewing as someone: only in the admin's own browser, while the admin is signed in.
+    const viewing = self && !self.readOnly && cookies.shed_as ? sessionUser(cookies.shed_as, 'web') : null;
+    const webUser = viewing?.readOnly && viewing.actor.id === self.id ? viewing : self;
+    if (p === '/admin/view-as' && req.method === 'POST') {
+      sameSiteOnly(req);
+      if (!isAdmin(self)) throw new HttpError(404, 'Not found.');
+      const form = new URLSearchParams((await readBody(req, 4096)).toString());
+      const who = String(form.get('person') || '');
+      const person = store.userById(who) || store.userByEmail(normEmail(who));
+      if (!person) return html(res, 404, pages.message('Nobody by that name.', '/admin#people', { linkText: 'All people' }));
+      if (person.id === self.id) return redirect(res, '/');
+      if (cookies.shed_as) store.deleteSession(cookies.shed_as);
+      res.setHeader('Set-Cookie', cookie('shed_as', store.createSession(person.id, 'web', null, VIEW_TTL, self.id), VIEW_TTL / 1000));
+      tel.track('view_as_start', { user: self, meta: { as: person.email } });
+      return redirect(res, '/');
+    }
+    if (p === '/admin/view-as/stop' && req.method === 'POST') {
+      sameSiteOnly(req);
+      if (cookies.shed_as) store.deleteSession(cookies.shed_as);
+      // The app sessions opened while viewing end too; the admin's own come back silently.
+      if (self) store.deleteSessionsByActor(self.id);
+      res.setHeader('Set-Cookie', cookie('shed_as', '', 0));
+      if (webUser?.readOnly) tel.track('view_as_stop', { user: self, meta: { as: webUser.email } });
+      return redirect(res, webUser?.readOnly ? `/admin/people/${encodeURIComponent(webUser.id)}` : '/admin');
+    }
+    // Read only means read only: no form, no API call and no sign-in step changes anything as them.
+    if (webUser?.readOnly && req.method !== 'GET' && req.method !== 'HEAD' && p !== '/logout') {
+      if (p.startsWith('/api/')) throw new HttpError(403, READ_ONLY_MSG(webUser));
+      return html(res, 403, pages.message('Read only', null, { detail: READ_ONLY_MSG(webUser) }));
+    }
 
     if (p === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       // The dashboard's data goes in the page, so it paints complete instead of a placeholder that fills in.
@@ -732,11 +783,14 @@ export function createShed(opts = {}) {
     // The waiting sign-in window asks whether this browser is signed in yet.
     if (p === '/login/status' && req.method === 'GET') return send(res, 200, JSON.stringify({ signed_in: !!webUser }), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     if (p === '/logout' && req.method === 'POST') {
-      store.deleteSession(readCookies(req).shed_session);
+      // Signing out while viewing as someone stops that too.
+      if (webUser?.readOnly) tel.track('view_as_stop', { user: self, meta: { as: webUser.email } });
+      if (cookies.shed_as) store.deleteSession(cookies.shed_as);
+      store.deleteSession(cookies.shed_session);
       // App sessions live on other origins, so their cookies can't be cleared from here.
       // End them on the server instead; any browser still signed in to Shed gets a new one silently.
-      if (webUser) store.deleteSessionsFor(webUser.id, 'app');
-      res.setHeader('Set-Cookie', cookie('shed_session', '', 0));
+      if (self) { store.deleteSessionsFor(self.id, 'app'); store.deleteSessionsByActor(self.id); }
+      res.setHeader('Set-Cookie', [cookie('shed_session', '', 0), cookie('shed_as', '', 0)]);
       return redirect(res, '/');
     }
     // Hand the signed-in identity to an app origin (or a team's address) with a one-time code.
@@ -749,7 +803,7 @@ export function createShed(opts = {}) {
       if (!webUser && app && url.searchParams.get('quiet') === '1' && app.public_role !== 'none') return redirect(res, appUrl(slug, next));
       if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(url.pathname + url.search));
       if (!app && !store.team(slug)) return html(res, 404, pages.message('No such app.'));
-      const code = store.createAppCode(webUser.id, slug);
+      const code = store.createAppCode(webUser.id, slug, webUser.actor?.id || null);
       return redirect(res, (app ? appUrl : teamUrl)(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
     }
     // For uptime checks and Fly: the database answers and the disk isn't full.
@@ -761,18 +815,19 @@ export function createShed(opts = {}) {
       return send(res, ok ? 200 : 503, JSON.stringify({ ok, db, disk_used: disk ? Math.round(disk.ratio * 100) / 100 : null }), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     }
     if (p === '/admin' && req.method === 'GET') {
-      if (!webUser) return redirect(res, '/login?next=/admin');
-      if (!cfg.admins?.(webUser.email)) return html(res, 404, pages.message('Not found.'));
-      return html(res, 200, adminPage(tel.usage({ days: 14 }), webUser, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() },
+      // The admin pages are always the admin's own, even while viewing as someone.
+      if (!self) return redirect(res, '/login?next=/admin');
+      if (!isAdmin(self)) return html(res, 404, pages.message('Not found.'));
+      return html(res, 200, adminPage(tel.usage({ days: 14 }), self, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() },
         { people: insights.people(), apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s) }));
     }
     const adminPerson = p.match(/^\/admin\/people\/([^/]+)$/);
     if (adminPerson && req.method === 'GET') {
-      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(p));
-      if (!cfg.admins?.(webUser.email)) return html(res, 404, pages.message('Not found.'));
+      if (!self) return redirect(res, '/login?next=' + encodeURIComponent(p));
+      if (!isAdmin(self)) return html(res, 404, pages.message('Not found.'));
       const person = insights.person(decodeURIComponent(adminPerson[1]));
       if (!person) return html(res, 404, pages.message('Nobody by that name.', '/admin#people', { linkText: 'All people' }));
-      return html(res, 200, personPage(person, webUser, { appUrl: (s) => appUrl(s) }));
+      return html(res, 200, personPage(person, self, { appUrl: (s) => appUrl(s) }));
     }
     // Feedback: anyone may send it, signed in or not. A plain form, so it works without JavaScript.
     // /abuse: the address to give anyone who needs to report an app (a stable link for abuse desks and lists).
@@ -797,7 +852,8 @@ export function createShed(opts = {}) {
     }
     if (p === '/mcp') return mcpEndpoint(req, res);
     if (await oauth(req, res, url, webUser)) return;
-    if (p.startsWith('/api/')) return api(req, res, url, webUser);
+    // The admin API is the admin's own, like the admin pages; everything else is the person being viewed.
+    if (p.startsWith('/api/')) return api(req, res, url, p.startsWith('/api/admin/') ? self : webUser);
     // For people in a chat: connect Shed to Claude. (/new, the old paste page, is gone: its links land here.)
     if (p === '/connect' && req.method === 'GET') return html(res, 200, pages.connect(cfg, webUser, webUser ? connectionsFor(webUser) : []));
     if (p === '/new' && req.method === 'GET') return redirect(res, '/connect');
@@ -1343,7 +1399,7 @@ export function createShed(opts = {}) {
     if (serveAsset(res, url.pathname)) return;
     const app = store.app(slug);
     if (!app && store.team(slug)) return teamHost(req, res, url, store.team(slug));
-    if (!app && !store.sessionUser(readCookies(req).shed_app, 'app', slug) && url.pathname !== '/_shed/login') {
+    if (!app && !sessionUser(readCookies(req).shed_app, 'app', slug) && url.pathname !== '/_shed/login') {
       // To someone not signed in, a missing app and a private one look the same.
       if (req.method === 'GET' && !url.pathname.startsWith('/_shed/')) return redirect(res, `/_shed/login?next=${encodeURIComponent(url.pathname + url.search)}`);
       throw new HttpError(401, 'Sign in to use this app.');
@@ -1351,7 +1407,7 @@ export function createShed(opts = {}) {
     if (!app && url.pathname === '/_shed/login') return redirect(res, platformUrl(`/auth/app?app=${slug}&next=/`));
     if (!app) return html(res, 404, pages.message(`There's no app called "${slug}" here.`, platformUrl(), { home: platformUrl(), linkText: 'Go to your apps', detail: 'Check the address for typos, or ask whoever sent it for a new link.' }));
     const c = readCookies(req);
-    const user = store.sessionUser(c.shed_app, 'app', slug);
+    const user = sessionUser(c.shed_app, 'app', slug);
     const role = store.roleFor(app, user, cfg.orgDomain);
     const p = url.pathname;
 
@@ -1360,7 +1416,7 @@ export function createShed(opts = {}) {
     if (p === '/_shed/callback') {
       const row = store.consumeAppCode(url.searchParams.get('code'), slug);
       if (!row) return html(res, 400, pages.message('That sign-in link has expired. Try again.', '/', { home: platformUrl() }));
-      res.setHeader('Set-Cookie', cookie('shed_app', store.createSession(row.user_id, 'app', slug), 30 * 86400));
+      res.setHeader('Set-Cookie', cookie('shed_app', store.createSession(row.user_id, 'app', slug, row.actor_id ? VIEW_TTL : undefined, row.actor_id || null), row.actor_id ? VIEW_TTL / 1000 : 30 * 86400));
       return redirect(res, safeNext(url.searchParams.get('next')));
     }
     if (p === '/_shed/login') return redirect(res, platformUrl(`/auth/app?app=${slug}&next=${encodeURIComponent(safeNext(url.searchParams.get('next')))}`));
@@ -1393,11 +1449,15 @@ export function createShed(opts = {}) {
     }
 
     const owner = store.userById(app.owner_id)?.email || null;
-    if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, app: { slug, name: app.name, owner: user ? owner : null, rules: app.rules ? JSON.parse(app.rules) : {} } });
+    if (p === '/_shed/me') return json(res, 200, { user: user ? { email: user.email } : null, role, ...(user?.readOnly ? { read_only: true } : {}), app: { slug, name: app.name, owner: user ? owner : null, rules: app.rules ? JSON.parse(app.rules) : {} } });
     if (p === '/_shed/events') return events(req, res, slug, { anonymous: !user, email: user?.email || null, owner: role === 'owner' });
     if (p.startsWith('/_shed/db/')) return data(req, res, url, app, user, role);
     if (p.startsWith('/_shed/')) throw new HttpError(404, 'Not found.');
-    if (req.method === 'GET' && (p === '/' || p.endsWith('.html') || !path.extname(p))) tel.appOpen(user, app, role);
+    if (req.method === 'GET' && (p === '/' || p.endsWith('.html') || !path.extname(p))) {
+      // An admin viewing as the person isn't one of the app's visitors: log who looked, and don't count it.
+      if (user?.readOnly) tel.track('view_as_open', { user, app, meta: { role } });
+      else tel.appOpen(user, app, role);
+    }
     return serveFile(req, res, app, p);
   }
 
@@ -1408,7 +1468,7 @@ export function createShed(opts = {}) {
     if (p === '/_shed/callback') {
       const row = store.consumeAppCode(url.searchParams.get('code'), slug);
       if (!row) return html(res, 400, pages.message('That sign-in link has expired. Try again.', '/', { home: platformUrl() }));
-      res.setHeader('Set-Cookie', cookie('shed_app', store.createSession(row.user_id, 'app', slug), 30 * 86400));
+      res.setHeader('Set-Cookie', cookie('shed_app', store.createSession(row.user_id, 'app', slug, row.actor_id ? VIEW_TTL : undefined, row.actor_id || null), row.actor_id ? VIEW_TTL / 1000 : 30 * 86400));
       return redirect(res, '/');
     }
     if (p === '/_shed/login') return redirect(res, platformUrl(`/auth/app?app=${slug}&next=/`));
@@ -1421,7 +1481,7 @@ export function createShed(opts = {}) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
     if (p !== '/') return redirect(res, '/');
-    const user = store.sessionUser(c.shed_app, 'app', slug);
+    const user = sessionUser(c.shed_app, 'app', slug);
     if (!user) return redirect(res, '/_shed/login');
     const role = store.teamRole(slug, user.email);
     if (!role) return html(res, 403, pages.message(`You're not on ${team.name}.`, platformUrl(), { home: platformUrl(), linkText: 'Go to your apps', detail: `You're signed in as ${user.email}. Ask one of the team's admins to add that address.` }));
@@ -1440,6 +1500,7 @@ export function createShed(opts = {}) {
     }
     const slug = app.slug;
     const m = req.method;
+    if (user?.readOnly && m !== 'GET' && m !== 'HEAD') throw new HttpError(403, READ_ONLY_MSG(user));
     const by = user?.email || null;
     const show = user ? (r) => r : redactRecord; // what this person may see of _meta
     const { rule, owner, mayRead, needEdit, needAuthor } = recordRules(app, user, role, collection);

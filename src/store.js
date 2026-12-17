@@ -78,6 +78,9 @@ export function openStore(file) {
   if (!hasCol('apps', 'team_role')) db.exec("ALTER TABLE apps ADD COLUMN team_role TEXT NOT NULL DEFAULT 'editor'");
   // Where the last write to a record came from, when it wasn't the app's own page: 'ai' (the connector), 'agent' (local MCP) or 'cli'.
   if (!hasCol('records', 'updated_via')) db.exec('ALTER TABLE records ADD COLUMN updated_via TEXT');
+  // Added in 0.10: an admin viewing Shed as someone else, read only. actor_id is the admin; the session is the person's.
+  if (!hasCol('sessions', 'actor_id')) db.exec('ALTER TABLE sessions ADD COLUMN actor_id TEXT');
+  if (!hasCol('app_codes', 'actor_id')) db.exec('ALTER TABLE app_codes ADD COLUMN actor_id TEXT');
   // Before 0.6 the no-limits plan was stored as 'team'; that name now means Cloud Team, which comes from membership.
   db.exec("UPDATE users SET plan = 'unlimited' WHERE plan = 'team'");
   const q = (sql) => db.prepare(sql);
@@ -101,17 +104,20 @@ export function openStore(file) {
       q('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)').run(user.id, email, user.created_at);
       return user;
     },
-    createSession(userId, kind, appSlug = null, ttlMs = 30 * 864e5) {
+    createSession(userId, kind, appSlug = null, ttlMs = 30 * 864e5, actorId = null) {
       const t = token();
-      q('INSERT INTO sessions VALUES (?, ?, ?, ?, ?)').run(hash(t), userId, kind, appSlug, now() + ttlMs);
+      q('INSERT INTO sessions (token_hash, user_id, kind, app_slug, expires_at, actor_id) VALUES (?, ?, ?, ?, ?, ?)').run(hash(t), userId, kind, appSlug, now() + ttlMs, actorId);
       return t;
     },
     sessionUser(t, kind, appSlug = null) {
       if (!t) return null;
       const s = q('SELECT * FROM sessions WHERE token_hash = ? AND kind = ?').get(hash(t), kind);
       if (!s || s.expires_at < now() || (appSlug !== null && s.app_slug !== appSlug)) return null;
-      return store.userById(s.user_id) || null;
+      const u = store.userById(s.user_id);
+      // A session an admin opened to view as this person carries the admin; the server decides what it may do.
+      return u ? (s.actor_id ? { ...u, actor_id: s.actor_id } : u) : null;
     },
+    deleteSessionsByActor(actorId) { q('DELETE FROM sessions WHERE actor_id = ?').run(actorId); },
     deleteSession(t) { if (t) q('DELETE FROM sessions WHERE token_hash = ?').run(hash(t)); },
     purgeExpired() {
       const t = now();
@@ -173,9 +179,9 @@ export function openStore(file) {
       q('DELETE FROM devices WHERE code_hash = ?').run(row.code_hash);
       return { status: 'approved', token: row.cli_token, email: row.email };
     },
-    createAppCode(userId, slug) {
+    createAppCode(userId, slug, actorId = null) {
       const c = token();
-      q('INSERT INTO app_codes VALUES (?, ?, ?, ?)').run(hash(c), userId, slug, now() + 60e3);
+      q('INSERT INTO app_codes (code_hash, user_id, app_slug, expires_at, actor_id) VALUES (?, ?, ?, ?, ?)').run(hash(c), userId, slug, now() + 60e3, actorId);
       return c;
     },
     consumeAppCode(c, slug) {
