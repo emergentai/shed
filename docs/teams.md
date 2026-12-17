@@ -1,13 +1,13 @@
 ---
 title: Teams
-description: Give a group its own address, its own 20 apps and one place to find them, with Google sign-in. $25 a month per team, flat.
+description: Give a group its own address, its own 20 apps and one place to find them, with Google sign-in. $49 a month per team, flat, or $25 for the first teams.
 ---
 
 A **team** is a group of people who share their tools. On Shed Cloud a team gets:
 
 | | Team |
 |---|---|
-| Price | $25 a month per team, flat, by card |
+| Price | $49 a month per team, flat, by card. The first teams pay a founding price of $25 for as long as they stay. |
 | Apps | 20 per team, on top of each member's own apps |
 | Team address | `your-team.shedcloud.dev`: every team app, in one list, for members only |
 | Who can open team apps | Everyone on the team (editors by default; each app's owner can make the team viewers, or turn it off) |
@@ -15,9 +15,10 @@ A **team** is a group of people who share their tools. On Shed Cloud a team gets
 | Members | Up to 10 (more on request), plus unlimited people you share single apps with |
 | Deploy size | 25 MB |
 | Data per app | 100 MB, 50,000 records |
-| Versions kept | The last 10, with one-click rollback |
+| Uploads per app | 5 GB, 25 MB a file |
+| Versions kept | The last 30, with one-click rollback |
 
-Custom domains (`tools.yourcompany.com`) and longer version history aren't part of the Team plan yet.
+Custom domains (`tools.yourcompany.com`) aren't part of the Team plan yet.
 
 ## Getting a team
 

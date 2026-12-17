@@ -131,6 +131,8 @@ export async function main(argv) {
         freeName: args['free-name'] || process.env.SHED_FREE_NAME || undefined,
         teamName: args['team-name'] || process.env.SHED_TEAM_NAME || undefined,
         teamPrice: args['team-price'] || process.env.SHED_TEAM_PRICE || undefined,
+        teamIntroPrice: process.env.SHED_TEAM_INTRO_PRICE || undefined,
+        teamIntroNote: process.env.SHED_TEAM_INTRO_NOTE || undefined,
         soloName: process.env.SHED_SOLO_NAME || undefined,
         soloPrice: process.env.SHED_SOLO_PRICE || undefined,
         soloPlan: parseSoloPlan(process.env.SHED_SOLO_PLAN ?? 'on'),

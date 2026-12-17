@@ -114,7 +114,7 @@ const CSS = () => `${SUN_CSS}
 .up-card { background: #fffdf3; border: 2px solid #15140f; box-shadow: 10px 10px 0 #15140f; padding: 30px 30px 26px; --paper: #fffdf3; --signal: #f2c200; --mute: #6b675c; --ink-2: #45413a; color-scheme: light; animation: up-in .35s cubic-bezier(.2, .7, .2, 1) both }
 @keyframes up-in { from { opacity: 0; transform: translateY(10px) } } @media (prefers-reduced-motion: reduce) { .up-card { animation: none } }
 .up-for { display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 26px; border: 1.5px solid #15140f } .up-for a { padding: 11px 10px; text-align: center; text-decoration: none; font: 650 14.5px/1 var(--sans) } .up-for a[aria-current], .up-for a[aria-current]:hover { background: #15140f; color: #fffdf3 }
-.up-price { display: flex; align-items: flex-end; gap: 12px } .up-price b { font: 800 76px/.82 var(--sans); font-stretch: 122%; letter-spacing: -.06em; margin-left: -3px } .up-price span { font-size: 15.5px; line-height: 1.25; color: var(--ink-2) }
+.up-price { display: flex; align-items: flex-end; gap: 12px } .up-intro { margin: 12px 0 0; font-size: 14.5px; font-weight: 600; color: var(--ink-2) } .up-price s { display: block; margin-bottom: 6px; font: 800 24px/1 var(--sans); color: var(--mute); text-decoration-thickness: 2px } .up-bigger { margin: 18px 0 0; font-size: 15px } .up-price b { font: 800 76px/.82 var(--sans); font-stretch: 122%; letter-spacing: -.06em; margin-left: -3px } .up-price span { font-size: 15.5px; line-height: 1.25; color: var(--ink-2) }
 .up-facts { margin: 0 0 22px; border-top: 1px solid var(--hair) } .up-facts div { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--hair); font-size: 15px } .up-facts dt { color: var(--mute) } .up-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0 }
 .up-card form { margin: 26px 0 0 } .up-hint + .up-facts { margin-top: 18px } .up-card label + label { margin-top: 18px } .up-card label input { width: 100% } .addr { display: flex; align-items: stretch } .addr input { flex: 1 1 0 } .addr > span { flex: none; display: flex; align-items: center; padding: 0 12px; border: 1.5px solid #15140f; border-left: 0; background: #f0ecdc; font: 400 14px/1.3 var(--mono); text-transform: none; letter-spacing: 0; color: var(--ink-2) }
 .up-hint { min-height: 1.4em; margin: 8px 0 0; font-size: 14px; color: var(--mute) } .up-hint.is-ok { color: #2c6e3f } .up-hint.is-bad { color: #b02a14; font-weight: 600 }
@@ -143,7 +143,7 @@ export function upgradePage(user, cfg, { solo = false, plan = 'free', canSolo = 
   const lines = p.lines(free, t, cfg.baseHost);
   const more = solo
     ? `<table class="gain"><thead><tr><th></th><th>Now</th><th>${esc(p.name)}</th></tr></thead><tbody>${soloGains(cfg).map(([k, a, b]) => `<tr><th scope="row">${k}</th><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</tbody></table>`
-    : `<ul class="gets">${[...lines, 'Viewers outside the team are free'].map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+    : `<ul class="gets">${[...lines, 'Viewers outside the team are free'].map((l) => `<li>${esc(l)}</li>`).join('')}</ul>${p.bigger ? `<p class="up-bigger"><a href="${esc(p.bigger.href)}">${esc(p.bigger.text(t))}</a></p>` : ''}`;
   const legal = cfg.legal?.terms ? ' By paying you agree to the <a href="/terms" target="_blank">terms</a>.' : '';
   return page(solo ? `Go ${p.name}` : 'Start a team', `<a class="back" href="/">← Your apps</a>
 <div class="up-cols">
@@ -152,7 +152,7 @@ export function upgradePage(user, cfg, { solo = false, plan = 'free', canSolo = 
   <div class="up-card" style="grid-row: span 2">
     ${canSolo ? `<nav class="up-for" aria-label="Who it's for"><a href="/upgrade?plan=solo"${solo ? ' aria-current="page"' : ''}>Just me</a><a href="/upgrade"${solo ? '' : ' aria-current="page"'}>A group</a></nav>` : ''}
     ${cancelled ? '<p class="up-note" role="status"><b>No charge was made.</b> Everything here is as you left it.</p>' : ''}
-    <div class="up-price"><b>${esc(p.price)}</b><span>${esc(p.per)}</span></div>
+    <div class="up-price"><b>${esc(p.price)}</b><span>${p.was ? `<s>${esc(p.was)}</s>` : ''}${esc(p.per)}</span></div>${p.note ? `<p class="up-intro">${esc(p.note)}</p>` : ''}
     <form id="up">
       ${solo ? '' : `<label>Team name <input name="name" required maxlength="80" value="${esc(name)}" placeholder="Acme" autocomplete="organization"${name ? '' : ' autofocus'}></label>
       <label>Team address <span class="addr"><input name="slug" required maxlength="40" pattern="[a-z0-9\\-]{1,40}" value="${esc(slug)}" placeholder="acme" autocapitalize="off" autocomplete="off" spellcheck="false" aria-describedby="hint"><span>.${esc(cfg.baseHost)}</span></span></label>

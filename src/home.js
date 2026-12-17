@@ -112,7 +112,7 @@ ${SUN_CSS}.night { --ink: #f4f2ea; --ink-2: #c3bfb2; --paper: #15140f; --paper-2
 .cmp .us { background: #f2c200; color: #15140f; font-weight: 600; width: 29%; border-bottom-color: rgba(21, 20, 15, .2) }
 
 .tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 56px }
-.tier { background: var(--paper-2); padding: 30px; display: flex; flex-direction: column } .tier .price { font: 800 68px/1 var(--sans); font-stretch: 122%; letter-spacing: -.045em; margin-top: 22px } .tier .per { color: var(--mute); font-size: 15px; margin-top: 6px }
+.tier { background: var(--paper-2); padding: 30px; display: flex; flex-direction: column } .tier .price { font: 800 68px/1 var(--sans); font-stretch: 122%; letter-spacing: -.045em; margin-top: 22px } .tier .per { color: var(--mute); font-size: 15px; margin-top: 6px } .tier .price { display: flex; align-items: flex-start; white-space: nowrap } .tier .price s { font-size: .3em; line-height: 1; color: var(--mute); text-decoration-thickness: .09em; margin: .14em 0 0 .3em } .tier .intro { margin: -16px 0 16px; font-size: 14px; font-weight: 600 } .tier .bigger { margin-top: 12px; text-align: center; font-size: 14px }
 .tier ul { list-style: none; padding: 0; margin: 24px 0 30px; flex: 1 } .tier li { padding: 9px 0; border-top: 1px solid var(--hair) } .tier .sh-btn { justify-content: center }
 .tier.sun { --paper-2: #f2c200 }
 
@@ -246,7 +246,7 @@ ${cfg.site ? STORY : ''}
 ${cfg.site ? `<section class="band" style="padding-top:0"><div class="w">
   <h2>Only makers pay. Viewers never do.</h2>
   <p class="sub">Start free and stay free for as long as you like. Upgrade when you run out of room.</p>
-  <div class="tiers">${list.map((p) => `<div class="tier${p.id === pick ? ' sun' : ''}"><h3>${esc(p.name)}</h3><div class="price">${esc(p.price)}</div><div class="per">${esc(p.per)}</div><ul>${p.lines(f, t, cfg.baseHost).map((l) => `<li>${esc(l)}</li>`).join('')}</ul><a class="sh-btn${p.id === pick ? '' : ' is-quiet'}" href="${esc(p.href)}">${esc(p.cta)}</a></div>`).join('')}</div>
+  <div class="tiers">${list.map((p) => `<div class="tier${p.id === pick ? ' sun' : ''}"><h3>${esc(p.name)}</h3><div class="price">${esc(p.price)}${p.was ? `<s>${esc(p.was)}</s>` : ''}</div><div class="per">${esc(p.per)}</div><ul>${p.lines(f, t, cfg.baseHost).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>${p.note ? `<p class="intro">${esc(p.note)}</p>` : ''}<a class="sh-btn${p.id === pick ? '' : ' is-quiet'}" href="${esc(p.href)}">${esc(p.cta)}</a>${p.bigger ? `<a class="bigger" href="${esc(p.bigger.href)}">${esc(p.bigger.text(t))}</a>` : ''}</div>`).join('')}</div>
 </div></section>` : ''}
 
 <section class="band" style="padding-top:0"><div class="w qa">

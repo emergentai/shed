@@ -164,6 +164,7 @@ test('getting-started pages: /start, /start.md, /skill.md, /pricing', async () =
   assert.match(price.text, /Cloud Team<\/span>\s*<div><div class="price">\$25<\/div><div class="per">per team \/ month, flat/);
   assert.match(price.text, /href="mailto:sales@shed\.test">Reach out</);
   assert.doesNotMatch(price.text, /Cloud Business|per publisher|\$15|\$35/);
+  assert.doesNotMatch(price.text, /<s>|class="intro"|class="bigger"/, 'no introductory price or "talk to us" line unless the server sets them');
 });
 
 test('terminal sign-in can be left and finished later by any command', async () => {
