@@ -191,12 +191,90 @@ if (!idea) showMissing();
 
 Every record in the collection, oldest first. Returns up to 1,000 records; pass `limit` for up to 5,000.
 
-For a list that stays up to date, use `subscribe` instead.
+For a list that stays up to date, use `subscribe` instead. For a big collection, or one you filter, use `query`.
 
 ```js
 const all = await ideas.list();
 const more = await ideas.list({ limit: 5000 });
 ```
+
+### `collection.query(query)`
+
+Filters, sorts and pages on the server, so a page stays fast when a collection holds thousands of records. Returns `{ records, next }`: pass `offset: next` for the following page. `next` is `null` on the last page.
+
+```js
+const { records, next } = await ideas.query({
+  where: { status: 'open', votes: { gte: 3 }, tags: { contains: 'design' } },
+  orderBy: ['-votes', 'title'],   // "-" for newest or largest first
+  limit: 50,                      // up to 1,000; 100 if left out
+});
+```
+
+| In `where` | Matches |
+|---|---|
+| `{ status: 'open' }` | Equal. `true`, `false` and `null` work too. `null` also matches a missing field. |
+| `{ votes: { gt: 3 } }` | `eq`, `ne`, `gt`, `gte`, `lt`, `lte`. Numbers compare as numbers. ISO dates (`'2026-12-31'`) compare as dates. |
+| `{ status: { in: ['open', 'blocked'] } }` | One of a list (`nin`: none of them). Up to 100 values. |
+| `{ title: { contains: 'sign' } }` | Text that contains it, ignoring case, or a list that contains the value. |
+| `{ title: { startsWith: 'Q1' } }` | Text that starts with it. |
+| `{ due: { exists: true } }` | The field is set. |
+| `{ 'address.city': 'Toronto' }` | Nested fields, with dots. |
+| `{ '_meta.created_by': me.user.email }` | Fields of the record's own: `id`, `_meta.created_at`, `_meta.updated_at`, `_meta.created_by`, `_meta.updated_by`. |
+| `{ $or: [{ owner: 'sam' }, { owner: 'ana' }] }` | Any of them. Every other condition must hold. |
+
+Queries follow the collection's rules: in a `private` collection a query only ever finds the person's own records, and in an `anonymous` one only owners find any. Someone who isn't signed in can't search by who added a record.
+
+Shed adds an index for each field your queries use once a collection passes 2,000 records. You don't declare anything.
+
+### `collection.count(where)` and `collection.group(field, options)`
+
+Totals, worked out on the server: a poll's results, a dashboard's numbers.
+
+```js
+await tasks.count({ done: false });                // 12
+await votes.group('choice');                        // [{ value: 'Pizza', count: 9 }, { value: 'Tacos', count: 4 }]
+await hours.group('team', { sum: 'hours', where: { week: '2026-51' } });
+// [{ value: 'design', count: 14, sum: 61.5 }, ...]
+```
+
+`group` takes `sum`, `avg`, `min` and `max`, each naming a field, plus a `where`. It returns up to 500 groups, largest first. The same privacy rules apply as for `query`.
+
+### Changes made in place
+
+`update` can change a value rather than replace it. Use this when several people might act at the same moment: two votes cast together both count.
+
+```js
+await polls.update(id, { votes: shed.inc(1) });          // add 1 (or any number, negative too)
+await polls.update(id, { voters: shed.push(me.email) }); // add to a list
+await polls.update(id, { voters: shed.pull(me.email) }); // take every copy out of a list
+await polls.update(id, { note: shed.unset() });           // remove the field
+```
+
+### `collection.addMany(records)`
+
+Adds up to 500 records at once: an import, or a list seeded from a spreadsheet. Either all of them are saved or none are, and the app's limits are checked first. Returns the saved records.
+
+```js
+await people.addMany(rows.map((r) => ({ name: r.name, email: r.email })));
+```
+
+### Connected apps
+
+Two apps can share one set of data, live. A form your clients fill in and the dashboard your team reads. A sign-up page and its check-in screen. Pass the other app's name:
+
+```js
+// In the dashboard's page: the intake app's "requests" collection.
+const requests = shed.db('requests', { app: 'client-intake' });
+requests.subscribe(render, { where: { status: 'new' } });
+```
+
+The other app's data stays the other app's, and Shed checks three things on every call:
+
+- **The apps are connected.** Apps by the same person, or in the same team, are connected already. For anyone else's app, its owner adds yours under *Connected apps* in its settings. From a chat, that's `change_app_settings` with `connect_apps`.
+- **The person has access to the other app.** What they can do is the lesser of their role in this app and in the other one. A viewer in either can only read.
+- **The other app's rules hold.** Private and anonymous collections behave exactly as they do in that app's own page.
+
+Every method works with `{ app }`, including `subscribe`, `query` and `group`. Uploads stay with the app they were made in.
 
 ### Only authors change their records
 
@@ -308,6 +386,10 @@ The SDK is a thin wrapper over a JSON API on the app's own address. Use it direc
 |---|---|
 | `GET /_shed/me` | `shed.me()` |
 | `GET /_shed/db/<collection>?limit=` | `list` → `{ records: [...] }` |
+| `GET /_shed/db/<collection>?q=<JSON>` | `query` → `{ records, next }` |
+| `GET /_shed/db/<collection>?agg=<JSON>` | `count` → `{ count }`, `group` → `{ groups }` (with `groupBy`) |
+| `POST /_shed/db/<collection>?many=1` | `addMany`: a JSON list → `{ records }` |
+| `…?app=<other-app>` | On any of these, and on `/_shed/events`: a connected app's data |
 | `GET /_shed/db/<collection>/<id>` | `get` |
 | `POST /_shed/db/<collection>` | `add` → `201` |
 | `PUT /_shed/db/<collection>/<id>` | `put` |

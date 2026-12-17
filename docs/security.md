@@ -15,13 +15,15 @@ Shed assumes an app's author is not a security engineer. The server enforces the
 
 ## Apps are kept apart
 
-Shed is one Node process and one SQLite file. The platform (`shedcloud.dev`) handles sign-in, the dashboard and the API. Each app gets its own subdomain (`standup.shedcloud.app`).
+Shed is one Node process. Accounts and sharing live in one SQLite file, and **each app's data lives in a database file of its own** (`apps/<app>/data.db`). No query in one app's database can reach another app's records, because they aren't there. The platform (`shedcloud.dev`) handles sign-in, the dashboard and the API. Each app gets its own subdomain (`standup.shedcloud.app`).
 
 - **One origin per app.** The browser keeps each app's cookies, storage and pages apart from every other app and from the platform.
 - **Sessions are handed over, never shared.** The platform's session cookie never reaches an app. To sign you in to an app, the platform issues a code that works once, for that one app, within 60 seconds.
 - **No planted sessions.** Every cookie uses the `__Host-` prefix, so no app can set one for another app or for the platform.
 - **No cross-site calls.** The data API needs an `X-Shed` header and never answers CORS preflights, so no other site, and no other app, can call it.
 - **No framing or drive-by sign-outs.** Other sites can't frame an app or sign people out of it.
+- **Connected apps only by consent.** A page can use another app's data only if the two apps have the same creator or team, or the other app's owner named it. The person also needs access to the other app, and gets the lesser of their two roles.
+- **Uploads can't run code.** Files open only as images, audio, video, PDF or plain text; anything else downloads. On a server with object storage, a file opens through a signed link that lasts five minutes, from the storage's own address.
 - **Reserved names.** No app can take an address like `login`, `docs` or `security` to pose as Shed.
 
 Self-hosting where strangers can publish? Put apps on a domain of their own (`SHED_APPS_URL`). See [Self-host](self-host.md).
