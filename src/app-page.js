@@ -4,12 +4,10 @@
 import { esc, layout, clientBase } from './pages.js';
 import { BAND_CSS, SEARCH_ICON } from './dashboard.js';
 
-const CSS = `${BAND_CSS}
-.bar { padding-top: 20px }
+/** Boxes, people lists and the header of an app's page. Shared with a team's page. */
+export const BOX_CSS = `${BAND_CSS}
 .back { display: inline-block; margin-bottom: 18px; font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--ink-2); text-decoration: none } .back:hover { background: none; color: var(--ink); text-decoration: underline }
-.bar h1 { font-size: clamp(32px, 4vw, 54px) } .bar .tile { width: 68px; height: 74px; font-size: 34px; padding-top: 12px }
-.who-app { display: flex; gap: 18px; align-items: center; flex: 1 1 420px } .who-app > div { min-width: 0 }
-.app-meta { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 11px; font: 400 14px/1.5 var(--mono); color: var(--ink-2) } .app-meta a { color: var(--ink); overflow-wrap: anywhere }
+.app-meta { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 8px; font: 400 14px/1.5 var(--mono); color: var(--ink-2) } .app-meta a { color: var(--ink); overflow-wrap: anywhere }
 .bar.is-plain { padding-bottom: 30px }
 .panel { min-height: 420px }
 .cols { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: stretch }
@@ -19,6 +17,15 @@ const CSS = `${BAND_CSS}
 @media (max-width: 900px) { .box, .box.is-8, .box.is-4 { grid-column: 1 / -1; padding: 16px 16px 18px } .cols { gap: 12px } .panel { min-height: 0 } }
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 
+/* Long lists scroll inside their box, so the page doesn't. */
+.scroll { overflow-y: auto; max-height: 196px; scrollbar-width: thin; margin-right: -10px; padding-right: 10px } .scroll.is-tall { max-height: 326px }
+.people > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 46px; padding: 5px 0; border-top: 1px solid var(--hair) } .people > div:first-child { border-top: 0 } .people select { padding: 7px 28px 7px 9px; font-size: 14px; flex: none }
+.add { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px } .add.is-two { grid-template-columns: minmax(0, 1fr) auto } @media (max-width: 560px) { .add { grid-template-columns: minmax(0, 1fr) auto } .add input[type=email] { grid-column: 1 / -1 } }
+.inv { display: flex; gap: 8px; align-items: center; margin: 10px 0 12px; font: 400 14px/1.3 var(--sans); color: var(--ink-2); text-transform: none; letter-spacing: 0 } .inv input { width: auto; margin: 0; accent-color: var(--ink) }
+`;
+
+const CSS = `${BOX_CSS}
+.who-app { flex: 1 1 420px; min-width: 0 }
 /* Overview */
 .stats { display: flex; gap: 12px 40px; flex-wrap: wrap } .stat { display: flex; align-items: baseline; gap: 9px } .stat b { font: 800 44px/1 var(--sans); font-stretch: 114%; letter-spacing: -.02em } .stat span { font-size: 15px; color: var(--ink-2) }
 .bars { display: flex; align-items: flex-end; gap: 3px; flex: 1; min-height: 112px; margin-top: 18px; border-bottom: 2px solid var(--ink) }
@@ -26,10 +33,8 @@ const CSS = `${BAND_CSS}
 .bars-axis { display: flex; justify-content: space-between; margin-top: 6px; font: 400 12px/1.4 var(--mono); color: var(--mute) }
 .list { list-style: none; margin: 0; padding: 0 } .list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 39px; padding: 5px 0; border-top: 1px solid var(--hair); font-size: 14.5px } .list li:first-child { border-top: 0 }
 .list li > span:last-child:not(.sh-tape):not(.cut) { flex: none; color: var(--mute); font-size: 13.5px }
-/* Long lists scroll inside their box, so the page doesn't. */
-.scroll { overflow-y: auto; max-height: 196px; scrollbar-width: thin; margin-right: -10px; padding-right: 10px } .scroll.is-tall { max-height: 326px }
 .ways li { justify-content: flex-start } .ways li::before { content: ""; flex: none; width: 9px; height: 9px; background: #f2c200; box-shadow: 0 0 0 1.5px var(--ink) }
-.newest button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 14px; align-items: center; width: 100%; min-height: 39px; cursor: pointer; font-size: 14.5px } .newest li { padding: 0 } .newest button:hover { background: #f2c200; color: #15140f; box-shadow: -8px 0 #f2c200, 8px 0 #f2c200 } .newest button:hover * { color: #15140f } .newest button:focus-visible { outline: 3px solid #f2c200 } .newest .sh-mono { color: var(--mute) } .newest small { font-size: 13.5px }
+.newest button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 14px; align-items: center; width: 100%; min-height: 39px; cursor: pointer; font-size: 14.5px } .newest li { padding: 0 } .newest button:hover { background: var(--tint); box-shadow: -8px 0 var(--tint), 8px 0 var(--tint) } .newest button:focus-visible { outline: 3px solid #f2c200 } .newest .sh-mono { color: var(--mute) } .newest small { font-size: 13.5px }
 @media (max-width: 560px) { .newest button { grid-template-columns: minmax(0, 1fr) auto } .newest .sh-mono { display: none } }
 
 /* Entries: one collection at a time, one line an entry, a page at a time */
@@ -40,29 +45,25 @@ const CSS = `${BAND_CSS}
 .rows { width: 100%; table-layout: fixed; border-collapse: collapse; background: var(--card); border: 1.5px solid var(--hair); font-size: 14.5px }
 .rows th { padding: 11px 12px 10px; text-align: left; font: 500 11.5px/1 var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--mute); border-bottom: 2px solid var(--ink) } .rows th, .rows td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .rows td { height: 41px; padding: 0 12px; border-top: 1px solid var(--hair) } .rows tr:first-child td { border-top: 0 } .rows .by { width: 21% } .rows .when { width: 122px } .rows td.by, .rows td.when { color: var(--ink-2) } .rows td.by { font: 400 13px/1 var(--mono) }
-.rows tbody tr { cursor: pointer } .rows tbody tr:hover td { background: #f2c200; color: #15140f } .rows .linkish { text-decoration: none; font-weight: 600 } .rows .linkish:hover { background: none; color: inherit; border: 0 }
+.rows tbody tr { cursor: pointer } .rows tbody tr:hover td { background: var(--tint) } .rows .linkish { text-decoration: none; font-weight: 600 } .rows .linkish:hover { background: none; color: inherit; border: 0 }
 .pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; font-size: 14px; color: var(--mute) } .pager > div { display: flex; gap: 8px }
-.none { padding: 44px 24px; border: 1.5px dashed var(--hair); text-align: center; color: var(--ink-2) } .none p { margin: 0 auto }
 @media (max-width: 900px) { .data { grid-template-columns: minmax(0, 1fr); gap: 14px } .sets { flex-direction: row; overflow-x: auto; scrollbar-width: none } .sets button { flex: none; border-left: 0; border-bottom: 4px solid transparent } .sets button[aria-pressed=true] { border-bottom-color: #f2c200 } .sets .all { display: none } }
 @media (max-width: 640px) { .data-h .row { flex-wrap: wrap; justify-content: flex-start } .data-h .search { flex: 1 0 100% } .rows .k2, .rows .k3, .rows .k4, .rows .by { display: none } .rows .when { width: 104px } }
 /* One entry in full, beside the table */
 .entry { margin: 0 0 0 auto; width: min(480px, 100vw); height: 100dvh; max-height: none; max-width: none; padding: 0; border: 0; border-left: 2px solid var(--ink); background: var(--paper); color: var(--ink); overscroll-behavior: contain } .entry::backdrop { background: rgba(21, 20, 15, .45) }
-.entry[open] { display: flex; flex-direction: column } .entry-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; background: #f2c200; color: #15140f } .entry-h b { font-size: 17px; font-stretch: 108% } .entry-h .row { gap: 6px; flex-wrap: nowrap } .entry-h button { background: transparent; color: #15140f; border-color: #15140f; padding: 8px 11px } .entry-h button:not(:disabled):hover { background: #15140f; color: #f2c200 } .entry-h button:disabled { opacity: .35; border-color: #15140f; color: #15140f }
+.entry[open] { display: flex; flex-direction: column } .entry-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; border-top: 5px solid #f2c200; border-bottom: 1px solid var(--hair) } .entry-h b { font-size: 17px; font-stretch: 108% } .entry-h .row { gap: 6px; flex-wrap: nowrap } .entry-h button { padding: 8px 11px }
 .entry dl { flex: 1; overflow-y: auto; margin: 0; padding: 6px 20px 20px } .entry dt { margin-top: 16px; font: 500 11.5px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--mute); overflow-wrap: anywhere } .entry dd { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere } .entry dd.is-data { font: 400 13px/1.5 var(--mono) }
 .entry-f { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 20px; border-top: 1px solid var(--hair); font-size: 13.5px; color: var(--mute) } .entry-f span { overflow-wrap: anywhere; min-width: 0 }
 
 /* Sharing and settings */
-.people > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 46px; padding: 5px 0; border-top: 1px solid var(--hair) } .people > div:first-child { border-top: 0 } .people select { padding: 7px 28px 7px 9px; font-size: 14px; flex: none }
-.add { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px } .add.is-two { grid-template-columns: minmax(0, 1fr) auto } @media (max-width: 560px) { .add { grid-template-columns: minmax(0, 1fr) auto } .add input[type=email] { grid-column: 1 / -1 } }
-.inv { display: flex; gap: 8px; align-items: center; margin: 10px 0 12px; font: 400 14px/1.3 var(--sans); color: var(--ink-2); text-transform: none; letter-spacing: 0 } .inv input { width: auto; margin: 0; accent-color: var(--ink) }
 .grant { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 11px 0; border-top: 1px solid var(--hair); font: 400 15.5px/1.35 var(--sans); text-transform: none; letter-spacing: 0; color: var(--ink) }
 .grant select { width: 140px; flex: none; padding: 8px 28px 8px 10px; font-size: 15px } .grant input { width: 220px; padding: 8px 10px; font-size: 15px }
 .grant.is-sub { padding-left: 22px; position: relative } .grant.is-sub::before { content: ""; position: absolute; left: 6px; top: 0; height: 50%; width: 10px; border-left: 1.5px solid var(--hair); border-bottom: 1.5px solid var(--hair) }
 @media (max-width: 560px) { .grant { flex-wrap: wrap; gap: 8px } .grant select, .grant input { width: 100% } }
 .vers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 10px }
-.vers li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px; background: var(--card); border: 1.5px solid var(--hair) } .vers li.is-live { border-color: var(--ink); box-shadow: 5px 5px 0 #f2c200 } .vers b { font: 600 15px/1.2 var(--mono) } .vers small { display: block; margin-top: 2px; font-size: 13px }
+.vers li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px; background: var(--card); border: 1.5px solid var(--hair) } .vers li.is-live { border-color: var(--ink); box-shadow: inset 0 3px 0 #f2c200 } .vers b { font: 600 15px/1.2 var(--mono) } .vers small { display: block; margin-top: 2px; font-size: 13px }
 .uploads { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 10px } .uploads li { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--card); border: 1.5px solid var(--hair) } .uploads li > div { flex: 1; min-width: 0 } .uploads a, .uploads small { display: block } .uploads a { font-weight: 650 } .uploads small { font-size: 13px }
-.ext { flex: none; display: grid; place-items: center; width: 46px; height: 46px; background: #f2c200; color: #15140f; font: 600 12px/1 var(--mono); text-transform: uppercase }
+.ext { flex: none; display: grid; place-items: center; width: 46px; height: 46px; background: var(--tint); font: 600 12px/1 var(--mono); text-transform: uppercase }
 .opt { display: flex; gap: 12px; align-items: flex-start; text-transform: none; letter-spacing: 0; font: 600 16px/1.45 var(--sans); color: var(--ink) } .opt input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--ink) }
 .snippet { font: 400 13px/1.5 var(--mono); background: var(--paper-2); padding: 10px 12px; margin: 0 0 10px; overflow-wrap: anywhere }
 .is-danger h2 { color: var(--stop) } .box.is-danger { flex-direction: row; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap } .box.is-danger p { margin: 4px 0 0 }
@@ -72,7 +73,7 @@ button.is-danger.is-quiet { color: var(--stop); border-color: var(--stop) } butt
 
 export function appPage(user, cfg, slug) {
   return layout(slug, `
-<div id="app"><header class="sun bar is-plain"><div class="w"><a class="back" href="/">← Your apps</a><div class="who-app"><span class="tile" aria-hidden="true">${esc(slug[0].toUpperCase())}</span><h1>${esc(slug)}</h1></div></div></header><div class="w under"><p class="sh-mute">Loading…</p></div></div>
+<div id="app"><header class="sun bar is-plain"><div class="w"><a class="back" href="/">← Your apps</a><div class="who-app"><h1>${esc(slug)}</h1></div></div></header><div class="w under"><p class="sh-mute">Loading…</p></div></div>
 <dialog class="entry" id="entry" aria-label="Entry"></dialog>
 <script>${clientBase(user, cfg)}
 const SLUG = ${JSON.stringify(slug)};
@@ -109,10 +110,10 @@ async function load() {
   document.title = a.name + ' — Shed';
   const owner = a.role === 'owner';
   const note = flash; flash = '';
-  const head = '<header class="sun bar' + (owner ? '' : ' is-plain') + '"><div class="w"><a class="back" href="/">← Your apps</a><div class="bar-row"><div class="who-app"><span class="tile" aria-hidden="true">' + esc((Array.from(a.name.trim())[0] || '?').toUpperCase()) + '</span><div>' +
+  const head = '<header class="sun bar' + (owner ? '' : ' is-plain') + '"><div class="w"><a class="back" href="/">← Your apps</a><div class="bar-row"><div class="who-app"><div>' +
     '<h1>' + esc(a.name) + '</h1>' +
     '<div class="app-meta"><a href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span>v' + a.version + ', ' + ago(a.updated_at) + '</span>' + (owner ? '' : '<span>You can ' + (a.role === 'editor' ? 'edit' : 'view') + '</span>') + '</div></div></div>' +
-    '<div class="acts"><button class="is-quiet" data-copy-link="' + esc(a.url) + '">Copy link</button><a class="sh-btn" href="' + esc(a.url) + '">Open app</a></div></div>' +
+    '<div class="acts"><button class="is-quiet is-small" data-copy-link="' + esc(a.url) + '">Copy link</button><a class="sh-btn is-small" href="' + esc(a.url) + '">Open app</a></div></div>' +
     (owner ? '<nav class="tabs" aria-label="About this app">' + tabsFor(a).map(([id, label, n]) => '<a href="#' + id + '">' + label + (n === undefined ? '' : '<b>' + n.toLocaleString() + '</b>') + '</a>').join('') + '</nav>' : '') + '</div></header>';
   if (!owner) {
     el.innerHTML = head + '<div class="w under"><div class="cols">' + box('Who can open it', '<p class="sh-mute">To change this, ask ' + esc(a.owner) + '.</p>', { blurb: esc(access(a)) + '.' }) + '</div></div>';
@@ -221,7 +222,7 @@ function openEntry(i) {
   const c = collection(), r = at.shown[i], d = $('entry'); if (!r) return d.close();
   at.i = i;
   const value = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v, null, 2); return /^https?:[/][/][^ ]+$/.test(t) ? '<dd><a href="' + esc(t) + '" target="_blank" rel="noopener noreferrer">' + esc(t) + '</a></dd>' : '<dd' + (v && typeof v === 'object' ? ' class="is-data"' : '') + '>' + (esc(t) || '<span class="sh-mute">empty</span>') + '</dd>'; };
-  d.innerHTML = '<div class="entry-h"><b class="cut">' + esc(c.name) + '</b><div class="row"><button data-go="-1" aria-label="Newer entry"' + (i ? '' : ' disabled') + '>↑</button><button data-go="1" aria-label="Older entry"' + (i < at.shown.length - 1 ? '' : ' disabled') + '>↓</button><button data-go="0">Close</button></div></div>' +
+  d.innerHTML = '<div class="entry-h"><b class="cut">' + esc(c.name) + '</b><div class="row"><button class="is-quiet" data-go="-1" aria-label="Newer entry"' + (i ? '' : ' disabled') + '>↑</button><button class="is-quiet" data-go="1" aria-label="Older entry"' + (i < at.shown.length - 1 ? '' : ' disabled') + '>↓</button><button class="is-quiet" data-go="0">Close</button></div></div>' +
     '<dl>' + Object.keys(r).filter((k) => k !== 'id' && k !== '_meta').map((k) => '<dt>' + esc(k) + '</dt>' + value(r[k])).join('') + '</dl>' +
     '<div class="entry-f"><span>' + esc(by(r, c)) + ' · ' + ago(r._meta.created_at) + (VIA[r._meta.via] ? ' · ' + VIA[r._meta.via] : '') + '</span><button class="is-quiet is-danger is-small" data-entry="' + esc(r.id) + '" data-col="' + esc(c.name) + '">Remove</button></div>';
   if (!d.open) d.showModal();

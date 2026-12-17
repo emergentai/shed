@@ -1,68 +1,75 @@
-// Cloud Team pages: a team's settings on the platform (/teams/<team>), and the team's
+// Team pages: a team's settings on the platform (/teams/<team>), and the team's
 // own address (<team>.<server>), where members find every app the team has.
 import { esc, layout, clientBase } from './pages.js';
+import { CARD_JS, SEARCH_ICON } from './dashboard.js';
+import { BOX_CSS } from './app-page.js';
 
-const CSS = `
-.back { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--mute); text-decoration: none }
-.back:hover { color: var(--ink); background: none; text-decoration: underline }
-.t-head { padding: 26px 0 34px; border-bottom: 2px solid var(--ink) }
-.t-head h1 { margin-top: 12px; overflow-wrap: anywhere }
-.t-meta { font: 400 14px/1.7 var(--mono); color: var(--mute); margin-top: 14px; display: flex; flex-wrap: wrap; gap: 0 18px }
-.t-meta a { color: var(--ink) }
-.set { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 56px; padding: 40px 0; border-bottom: 1px solid var(--hair) }
-.set:last-child { border-bottom: 0 }
-.set-h h2 { font-size: 21px } .set-h p { margin-top: 10px; color: var(--ink-2); font-size: 15px; line-height: 1.5; max-width: 36ch }
-.rows > div { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--hair) }
-.rows > div:first-child { border-top: 1px solid var(--hair) }
-.rows .sh-mono { overflow-wrap: anywhere; min-width: 0 }
-.rows select { width: 140px; flex: none; padding: 8px 28px 8px 10px; font-size: 15px }
-.add { display: flex; gap: 10px; flex-wrap: wrap } .add input[type=email] { flex: 1 1 220px } .add select { width: 130px }
-.inv { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 14px; color: var(--ink-2); text-transform: none; letter-spacing: 0; font-family: var(--sans) }
-.t-apps a.name { font-weight: 700; font-stretch: 110%; font-size: 18px; text-decoration: none } .t-apps a.name:hover { text-decoration: underline; background: none }
-.t-apps .addr { display: block; font: 400 13px/1.5 var(--mono); color: var(--mute) }
-@media (max-width: 860px) { .set { grid-template-columns: 1fr; gap: 20px; padding: 30px 0 } }
+const CSS = `${BOX_CSS}
+.say { margin: 0 0 18px; max-width: none; color: var(--ink-2); font-size: 15px } .say b { background: var(--tint); color: var(--ink); padding: 3px 8px; font-weight: 600 }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 18px } .head .say { margin: 0; flex: 1 1 320px } .head .search { flex: 0 1 280px }
+.scroll.is-team { max-height: 460px }
+.status { margin: 0 0 18px; padding: 11px 14px; max-width: none; background: var(--card); border: 1.5px solid var(--hair); border-left: 5px solid #f2c200 }
+@media (max-width: 600px) { .head .search { flex: 1 0 100% } }
 `;
+const askFor = (name) => `“Put this on Shed for ${esc(name)}.”`;
 
-// /teams/<team> on the platform: members, apps and limits. Team admins change members here.
+// /teams/<team> on the platform: its apps and its people, a tab each. Team admins change members here.
 export function teamPage(user, cfg, slug) {
-  return layout(slug, `<style>${CSS}</style>
-<a class="back" href="/">← Your apps</a>
-<div id="team"><p class="sh-mute" style="margin-top:26px">Loading…</p></div>
-<script>${clientBase(user, cfg)}
+  return layout(slug, `
+<div id="team"><header class="sun bar is-plain"><div class="w"><a class="back" href="/">← Your apps</a><h1>${esc(slug)}</h1></div></header><div class="w under"><p class="sh-mute">Loading…</p></div></div>
+<script>${clientBase(user, cfg)}${CARD_JS}
 const SLUG = ${JSON.stringify(slug)};
-let flash = '';
+let flash = '', team = null, q = '';
+const $ = (id) => document.getElementById(id);
 const roles = [['member', 'Member'], ['admin', 'Admin'], ['none', 'Remove']];
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
-function section(title, blurb, body) {
-  return '<section class="set"><div class="set-h"><h2>' + title + '</h2>' + (blurb ? '<p>' + blurb + '</p>' : '') + '</div><div class="set-b">' + body + '</div></section>';
+const people = (n) => n + (n === 1 ? ' person' : ' people');
+// Someone who just started the team lands on People: adding them is the next thing to do.
+function showTab() {
+  if (!team) return;
+  const welcome = new URLSearchParams(location.search).has('welcome');
+  const id = ['apps', 'people'].includes(location.hash.slice(1)) ? location.hash.slice(1) : welcome ? 'people' : 'apps';
+  document.querySelectorAll('.tabs a').forEach((t) => { if (t.hash === '#' + id) t.setAttribute('aria-current', 'true'); else t.removeAttribute('aria-current'); });
+  document.querySelectorAll('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== id));
+}
+addEventListener('hashchange', showTab);
+function drawApps() {
+  const hit = team.apps.filter((a) => (a.name + ' ' + a.slug + ' ' + a.owner).toLowerCase().includes(q.trim().toLowerCase()));
+  $('cards').innerHTML = hit.length ? '<ul class="grid">' + hit.map((a) => card(a, true, 'by ' + (a.owner === ME ? 'you' : a.owner))).join('') + '</ul>'
+    : '<div class="none"><p>' + (team.apps.length ? 'No apps match “' + esc(q.trim()) + '”.' : 'No apps yet. The first one shows up here.') + '</p></div>';
 }
 async function load() {
-  const el = document.getElementById('team');
+  const el = $('team');
   let t;
   try { t = await api('/api/teams/' + SLUG); }
-  catch (err) { el.innerHTML = '<div class="t-head"><h1 class="h-msg">' + (err.status === 404 ? 'No team here.' : 'Something went wrong.') + '</h1><p class="lead" style="margin-top:14px">' + esc(err.message) + '</p></div>'; return; }
+  catch (err) { el.innerHTML = '<header class="sun bar is-plain"><div class="w"><a class="back" href="/">← Your apps</a><h1>' + (err.status === 404 ? 'No team here.' : 'Something went wrong.') + '</h1></div></header><div class="w under"><p class="lead">' + esc(err.message) + '</p></div>'; return; }
+  team = t;
   document.title = t.name + ' — Shed';
   const admin = t.role === 'admin' || IS_ADMIN;
   const note = flash; flash = '';
   const L = t.limits, U = t.usage;
-  const head = '<header class="t-head"><div class="row"><span class="sh-label">' + esc(t.plan) + '</span><span class="sh-tape' + (t.role === 'admin' ? '' : ' is-ghost') + '">' + esc(t.role || 'shed admin') + '</span></div>' +
-    '<h1 class="h-msg">' + esc(t.name) + '</h1>' +
-    '<div class="t-meta"><a href="' + esc(t.url) + '">' + esc(host(t.url)) + '</a><span>' + plural(U.apps, 'app') + (L.apps ? ' of ' + L.apps : '') + '</span><span>' + plural(U.members, 'member') + (L.members ? ' of ' + L.members : '') + '</span></div>' +
-    (t.billing && t.billing !== 'active' && t.billing !== 'trialing' ? '<p role="status" style="margin-top:18px;padding:10px 14px;border-left:3px solid var(--ink);background:var(--paper-2)">Payment for this team is ' + esc(t.billing.replace('_', ' ')) + '. Its apps still work. ' + (admin ? 'Update the card under Billing.' : 'Ask an admin to update the card.') + '</p>' : '') +
-    (new URLSearchParams(location.search).has('welcome') ? '<p role="status" style="margin-top:18px;padding:10px 14px;border-left:3px solid var(--ink);background:var(--paper-2)">Your team is ready. Add people below.</p>' : '') +
-    '<div class="row" style="margin-top:24px"><a class="sh-btn" href="' + esc(t.url) + '">Open team page</a>' + (admin && t.billing ? '<button class="is-quiet" id="billing">Billing</button>' : '') + '</div></header>';
-  const apps = t.apps.length ? '<div class="rows">' + t.apps.map((a) => '<div><span><a href="/apps/' + encodeURIComponent(a.slug) + '">' + esc(a.name) + '</a> <span class="sh-mute sh-mono">' + esc(host(a.url)) + '</span><br><small class="sh-mute">by ' + esc(a.owner) + ', v' + a.version + ', ' + ago(a.updated_at) + ' · team can ' + (a.team_role === 'editor' ? 'edit' : a.team_role === 'viewer' ? 'view' : 'not open it') + '</small></span><span class="sh-tape is-ghost">' + esc(a.role) + '</span></div>').join('') + '</div>'
-    : '<p class="sh-mute">No apps yet.</p>';
-  const deployHint = '<pre class="sh-cmd" style="margin-top:14px"><span class="l"><span class="p">$ </span>npx shedcloud deploy ./my-tool --team ' + esc(SLUG) + '</span></pre>';
-  const people = '<div class="rows">' + t.members.map((m) => '<div><span class="sh-mono">' + esc(m.email) + '</span>' +
-    (admin ? sel(m.role, roles, 'data-member="' + esc(m.email) + '" aria-label="Role for ' + esc(m.email) + '"') : '<span class="sh-tape is-ghost">' + esc(m.role) + '</span>') + '</div>').join('') + '</div>' +
-    (admin ? '<form data-act="add" style="margin-top:18px"><div class="add"><input type="email" name="email" placeholder="name@company.com" required aria-label="Email to add">' + sel('member', roles.slice(0, 2), 'name="role" aria-label="Role"') + '<button>Add</button></div>' +
+  const head = '<header class="sun bar"><div class="w"><a class="back" href="/">← Your apps</a><div class="bar-row"><div class="who-app"><h1>' + esc(t.name) + '</h1>' +
+    '<div class="app-meta"><a href="' + esc(t.url) + '">' + esc(host(t.url)) + '</a><span>' + plural(U.apps, 'app') + (L.apps ? ' of ' + L.apps : '') + '</span><span>' + people(U.members) + (L.members ? ' of ' + L.members : '') + '</span><span>' + (t.role ? 'You’re ' + (t.role === 'admin' ? 'an admin' : 'a member') : 'You run this Shed') + '</span></div></div>' +
+    '<div class="acts">' + (admin && t.billing ? '<button class="is-quiet is-small" id="billing">Billing</button>' : '') + '<a class="sh-btn is-small" href="' + esc(t.url) + '">Open team page</a></div></div>' +
+    '<nav class="tabs" aria-label="About this team"><a href="#apps">Apps<b>' + t.apps.length + '</b></a><a href="#people">People<b>' + t.members.length + '</b></a></nav></div></header>';
+  const status = (t.billing && t.billing !== 'active' && t.billing !== 'trialing' ? '<p role="status" class="status">Payment for this team is ' + esc(t.billing.replace('_', ' ')) + '. Its apps still work. ' + (admin ? 'Update the card under Billing.' : 'Ask an admin to update the card.') + '</p>' : '') +
+    (new URLSearchParams(location.search).has('welcome') ? '<p role="status" class="status">Your team is ready. Add people below.</p>' : '');
+  const apps = '<div class="head"><p class="say">To add an app, tell your AI <b>“Put this on Shed for ' + esc(t.name) + '.”</b></p>' +
+    (t.apps.length > 8 ? '<label class="search">${SEARCH_ICON}<input type="search" id="q" placeholder="Find an app" aria-label="Find an app" autocomplete="off"></label>' : '') + '</div><div id="cards"></div>';
+  const list = '<div class="people scroll is-team">' + t.members.map((m) => '<div><span class="sh-mono cut" title="' + esc(m.email) + '">' + esc(m.email) + '</span>' +
+    (admin ? sel(m.role, roles, 'data-member="' + esc(m.email) + '" aria-label="Role for ' + esc(m.email) + '"') : '<span class="sh-label">' + esc(m.role) + '</span>') + '</div>').join('') + '</div>';
+  const box = (cls, title, body) => '<section class="box ' + cls + '"><h2 style="margin-bottom:14px">' + title + '</h2>' + body + '</section>';
+  const members = '<div class="cols">' + box('is-8', 'On the team', list) +
+    box('is-4', admin ? 'Add someone' : 'Who does what', (admin ? '<form data-act="add"><div class="add is-two"><input type="email" name="email" placeholder="name@company.com" required aria-label="Email to add" style="grid-column:1/-1">' + sel('member', roles.slice(0, 2), 'name="role" aria-label="Role"') + '<button>Add</button></div>' +
       '<label class="inv"><input type="checkbox" name="invite" checked> Email an invite</label></form>' : '') +
-    (note ? '<p class="sh-note" role="status" style="margin-top:14px">' + esc(note) + '</p>' : '');
-  el.innerHTML = head +
-    section('Apps', '', apps + deployHint) +
-    section('People', admin ? 'Admins manage people and apps.' : '', people) +
-    (CONTACT ? '<p class="sh-mute" style="font-size:14px;margin-top:18px"><a href="' + esc(CONTACT) + '">Need more?</a></p>' : '');
+      (note ? '<p class="sh-note" role="status" style="margin:0 0 12px">' + esc(note) + '</p>' : '') +
+      '<p style="margin:0"><b>Members</b> open the team’s apps and add new ones. <b>Admins</b> also manage people and every app.</p>' +
+      (CONTACT ? '<p style="margin:12px 0 0"><a href="' + esc(CONTACT) + '">Need room for more people?</a></p>' : '')) + '</div>';
+  const was = el.querySelector('.people') ? el.querySelector('.people').scrollTop : 0;
+  el.innerHTML = head + '<div class="w under">' + status + '<div class="panel" data-panel="apps" hidden>' + apps + '</div><div class="panel" data-panel="people" hidden>' + members + '</div></div>';
+  showTab(); drawApps();
+  el.querySelector('.people').scrollTop = was;
+  if ($('q')) { $('q').value = q; $('q').addEventListener('input', (e) => { q = e.target.value; drawApps(); }); }
 }
 document.addEventListener('click', async (e) => {
   if (e.target.id !== 'billing') return;
@@ -89,23 +96,20 @@ document.addEventListener('change', (e) => {
 const IS_ADMIN = ${JSON.stringify(!!cfg.admins?.(user.email))};
 const CONTACT = ${JSON.stringify(cfg.contact)};
 load();
-</script>`, user);
+</script>`, user, { head: `<style>${CSS}</style>` });
 }
 
-// <team>.<server>: the team's front door. Server-rendered, no scripts: it's a list of links.
+// <team>.<server>: the team's front door. Server-rendered, no scripts: it's a grid of links.
 export function teamHome(team, user, role, apps, members, home, cfg) {
   const host = (u) => u.replace(/^https?:\/\//, '').replace(/\/$/, '');
-  const can = (r) => (r === 'owner' ? 'own' : r === 'editor' ? 'edit' : 'view');
+  const can = (r) => (r === 'viewer' ? 'view' : 'edit');
   const list = apps.length
-    ? `<table class="sh-ledger t-apps"><thead><tr><th>App</th><th>Updated</th><th>You can</th></tr></thead><tbody>${apps.map((a) => `<tr>
-        <td><a class="name" href="${esc(a.url)}">${esc(a.name)}</a><span class="addr">${esc(host(a.url))}</span></td>
-        <td class="sh-mono">${new Date(a.updated_at).toISOString().slice(0, 10)} · v${a.version}</td>
-        <td><span class="sh-tape${a.role === 'owner' ? '' : ' is-ghost'}">${can(a.role)}</span></td></tr>`).join('')}</tbody></table>`
-    : `<p class="lead" style="margin-top:20px">No apps yet.</p><pre class="sh-cmd"><span class="l"><span class="p">$ </span>npx shedcloud deploy ./my-tool --team ${esc(team.slug)}</span></pre>`;
-  return layout(team.name, `<style>${CSS}</style>
-<header class="t-head" style="border-bottom:0;padding-bottom:0"><div class="row"><span class="sh-label">Team</span><span class="sh-tape is-ghost">${esc(role)}</span></div>
-<h1 class="h-msg">${esc(team.name)}</h1>
-<div class="t-meta"><span>${apps.length} app${apps.length === 1 ? '' : 's'}</span><span>${members.length} ${members.length === 1 ? 'person' : 'people'}</span><span>You're ${esc(user.email)}</span></div>
-<div class="row" style="margin-top:24px"><a class="sh-btn is-quiet" href="${esc(home)}teams/${esc(team.slug)}">${role === 'admin' ? 'Manage team' : 'Team details'}</a><a class="sh-btn is-quiet" href="/_shed/logout">Sign out here</a></div></header>
-<div style="margin-top:34px">${list}</div>`, null, { home });
+    ? `<ul class="grid">${apps.map((a) => `<li class="app"><div class="app-top"><div><a class="name" href="${esc(a.url)}" title="${esc(a.name)}">${esc(a.name)}</a><span class="addr cut">${esc(host(a.url))}</span></div></div>
+        <div class="app-end"><div class="cut"><div class="cut">You can ${can(a.role)}</div><small class="cut">Updated ${new Date(a.updated_at).toISOString().slice(0, 10)}</small></div><a class="sh-btn is-quiet" href="${esc(a.url)}" aria-label="Open ${esc(a.name)}">Open</a></div></li>`).join('')}</ul>`
+    : `<div class="none"><p>No apps yet. To add the first, tell your AI ${askFor(team.name)}</p></div>`;
+  return layout(team.name, `
+<header class="sun bar is-plain"><div class="w"><div class="bar-row"><div class="who-app"><h1>${esc(team.name)}</h1>
+<div class="app-meta"><span>${apps.length} app${apps.length === 1 ? '' : 's'}</span><span>${members.length} ${members.length === 1 ? 'person' : 'people'}</span><span>You’re ${esc(user.email)}</span></div></div>
+<div class="acts"><a class="sh-btn is-quiet is-small" href="/_shed/logout">Sign out here</a><a class="sh-btn is-small" href="${esc(home)}teams/${esc(team.slug)}">${role === 'admin' ? 'Manage team' : 'Team details'}</a></div></div></div></header>
+<div class="w under">${list}</div>`, null, { home, head: `<style>${CSS}</style>` });
 }
