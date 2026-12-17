@@ -26,7 +26,7 @@ before(async () => {
 });
 after(async () => { await shed.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
-for (const [who, paths] of [['signed out', ['/', '/start', '/pricing', '/connect', '/migrate', '/login', '/feedback', '/docs']],
+for (const [who, paths] of [['signed out', ['/', '/start', '/pricing', '/use-cases', '/use-cases/shift-swap', '/connect', '/migrate', '/login', '/feedback', '/docs']],
   ['signed in', ['/', '/connect', '/account', '/apps/anything', '/teams/acme', '/upgrade']]]) {
   for (const p of paths) test(`${p} (${who}): its scripts parse`, async () => {
     const r = await fetch(origin + p, { headers: who === 'signed in' ? { cookie } : {} });

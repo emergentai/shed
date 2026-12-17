@@ -1159,6 +1159,12 @@ export function createShed(opts = {}) {
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/skill.md' && req.method === 'GET') return send(res, 200, skillMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/pricing' && req.method === 'GET' && cfg.site) return html(res, 200, pages.pricing(cfg, webUser));
+    // Use cases: the jobs, each with a live demo. Only on Shed Cloud's public site, where the demos are.
+    if (p === '/use-cases' && req.method === 'GET' && cfg.site) return html(res, 200, pages.useCases(cfg, webUser));
+    if (p.startsWith('/use-cases/') && req.method === 'GET' && cfg.site) {
+      const page = pages.useCasePage(cfg, webUser, p.slice('/use-cases/'.length).replace(/\/$/, ''));
+      if (page) return html(res, 200, page);
+    }
     // ---- Paying for a team: /upgrade (name it), Stripe's page, /upgrade/done (make it), the webhook (keep it current).
     if (p === '/upgrade' && req.method === 'GET' && stripe.enabled) {
       const solo = url.searchParams.get('plan') === 'solo' && stripe.solo;

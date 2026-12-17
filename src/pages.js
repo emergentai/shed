@@ -3,8 +3,8 @@
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const REPO = 'https://github.com/emergentai/shed';
-// The public pages' nav: three links, no more.
-export const siteNav = (cfg) => [...(cfg?.site ? [['/pricing', 'Pricing']] : []), ['/docs', 'Docs'], [REPO, 'GitHub']];
+// The public pages' nav: four links, no more.
+export const siteNav = (cfg) => [...(cfg?.site ? [['/use-cases', 'Use cases'], ['/pricing', 'Pricing']] : []), ['/docs', 'Docs'], [REPO, 'GitHub']];
 
 // A lean-to shed: one sloping roof, a plank wall, a door. Not a house icon.
 const MARK = `<svg viewBox="0 0 28 26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="square">
@@ -172,6 +172,7 @@ export const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 
 export { home } from './home.js';
 export { start, pricing } from './onboard.js';
+export { useCases, useCasePage } from './usecases.js';
 export { connect } from './connect.js';
 export { migrate } from './migrate.js';
 export { teamPage, teamHome } from './teams.js';
@@ -476,7 +477,7 @@ ${initial?.welcome ? `<p class="sh-note" role="status">You're on ${esc(cfg.planN
 <div class="nexts">
   <div><h3>Ask for a change</h3><p>Tell your AI what to fix or add. It updates the app and the link stays the same.</p></div>
   <div><h3>Ask about your app</h3><p>“Who signed up this week?” “Did anyone hit an error?” Your AI can look it up for you.</p></div>
-  <div><h3>Make another</h3><p>A poll, a sign-up form, a tracker, a lunch order. ${cfg.site ? `<a href="https://demo.${esc(cfg.appsHost || cfg.baseHost)}/" target="_blank" rel="noopener">See some examples</a> or <a href="/docs/build-an-app">build one step by step</a>.` : '<a href="/docs/build-an-app">Build one step by step</a>.'}</p></div>
+  <div><h3>Make another</h3><p>A poll, a sign-up form, a tracker, a lunch order. ${cfg.site ? `<a href="/use-cases">See some examples</a> or <a href="/docs/build-an-app">build one step by step</a>.` : '<a href="/docs/build-an-app">Build one step by step</a>.'}</p></div>
 </div></section>
 
 <script>${clientBase(user, cfg)}${PASSKEY_JS}

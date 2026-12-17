@@ -2,8 +2,11 @@
 // Full-width bands (.band) hold a centred column (.w); .sun and .night re-scope the kit's colours inside a band.
 import { esc, layout, siteNav } from './pages.js';
 import { plans, FREE_DEFAULTS, TEAM_DEFAULTS } from './plans.js';
+import { USE_CASES } from './usecases-data.js';
+import { worksWith } from './logos.js';
 
-const CSS = `
+/** The landing page's styles, shared with the use case pages. */
+export const LANDING_CSS = `
 main.page { max-width: none; padding: 0 } body > .sh-foot { margin-top: 0; border-top: 0 }
 .sh-top .sh-frame, .sh-foot .sh-frame, .w { max-width: 1240px }
 .w { margin: 0 auto; padding: 0 28px }
@@ -46,8 +49,9 @@ body > .sh-top { --ink: #15140f; --ink-2: #39331d; --paper: #f2c200; --mute: #5d
 .mini span + span { color: var(--mute); font: 400 13px/1.3 var(--mono); white-space: nowrap }
 .who-card .mini { --hair: rgba(21, 20, 15, .16); --mute: #6b675c } .home .who-card h3 { font-size: 16px; margin-bottom: 6px }
 
-.works { display: flex; align-items: baseline; justify-content: center; gap: 12px 38px; flex-wrap: wrap; padding: 68px 0 0; font: 750 21px/1 var(--sans); font-stretch: 115%; letter-spacing: -.01em }
-.works span:first-child { font: 400 15px/1 var(--sans); color: var(--mute); letter-spacing: 0 }
+.works { padding: 72px 0 0; text-align: center } .works p { font-size: 15px !important; color: var(--mute) !important; margin: 0 0 28px !important; max-width: none !important }
+.works ul { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; justify-content: space-between; gap: 24px 32px; flex-wrap: wrap } .works li { display: flex; align-items: center; gap: 12px; margin: 0; font: 700 20px/1 var(--sans); font-stretch: 108%; letter-spacing: -.01em; white-space: nowrap } .works svg { width: 34px; height: 34px; flex: none }
+@media (max-width: 1100px) { .works ul { justify-content: center } } @media (max-width: 560px) { .works ul { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 16px } .works li { font-size: 17px } .works svg { width: 28px; height: 28px } }
 
 /* Three steps, big numerals */
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px; margin-top: 60px }
@@ -75,12 +79,15 @@ body > .sh-top { --ink: #15140f; --ink-2: #39331d; --paper: #f2c200; --mute: #5d
 .bub { padding: 14px 16px; font-size: 16.5px; line-height: 1.4; max-width: 88% } .bub.you { background: #f2c200; color: #15140f; justify-self: end; font-weight: 600 } .bub.ai { background: var(--paper-2) }
 @media (max-width: 900px) { .talk .chat { flex-basis: auto } }
 
-/* Live demos */
+/* Use cases: a wall of real apps on the landing page, and the cards on /use-cases */
 .split-head { display: flex; justify-content: space-between; align-items: end; gap: 28px; flex-wrap: wrap }
-.gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin-top: 56px } @media (max-width: 860px) { .gallery { grid-template-columns: 1fr } }
-.gallery a { text-decoration: none; display: block } .gallery a:hover { background: none; color: inherit } .gallery a:hover h3 { text-decoration: underline }
-.gallery .pic { overflow: hidden; border: 2px solid var(--ink); margin-bottom: 20px } .gallery img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 11; object-fit: cover; object-position: top; transition: transform .35s } .gallery a:hover img { transform: scale(1.03) }
-@media (prefers-reduced-motion: reduce) { .gallery img { transition: none } }
+.uc-card { text-decoration: none; display: block } .uc-card:hover { background: none; color: inherit } .uc-card:hover h3 { text-decoration: underline }
+.uc-card .pic { overflow: hidden; border: 2px solid var(--ink); margin-bottom: 18px } .uc-card img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; transition: transform .35s } .uc-card:hover img { transform: scale(1.03) }
+.was { display: block; margin-top: 10px; font: 400 13px/1.45 var(--mono); color: var(--mute) }
+.wall { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 20px; margin-top: 56px } .wall .uc-card .pic { margin-bottom: 12px } .home .wall h3 { font-size: 18px } .wall .uc-card p { display: none } .wall .was { margin-top: 4px }
+.wall .all { background: #f2c200; color: #15140f; text-decoration: none; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; font: 800 clamp(22px, 2vw, 28px)/1.02 var(--sans); font-stretch: 118%; letter-spacing: -.02em; aspect-ratio: 16 / 10 } .wall .all:hover { background: #15140f; color: #f2c200 } .wall .all span { font: 650 15px/1.2 var(--sans); letter-spacing: 0 }
+@media (max-width: 960px) { .wall { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 14px } } @media (max-width: 560px) { .wall .uc-card:nth-child(n+12):not(:last-child) { display: none } .home .wall h3 { font-size: 16px } .was { font-size: 12px } .wall .all { padding: 14px; font-size: 19px } }
+@media (prefers-reduced-motion: reduce) { .uc-card img { transition: none } }
 
 .cmp-wrap { overflow-x: auto; margin-top: 52px }
 .cmp { width: 100%; border-collapse: collapse; min-width: 760px }
@@ -108,11 +115,8 @@ const HERO = [
   { slug: 'lunch', tab: 'Lunch orders', say: 'Make a Friday lunch order page. Put it on Shed and show me who ordered what.', alt: 'A lunch menu next to a live table of who ordered what' },
   { slug: 'golive', tab: 'A launch board', say: 'Make a go / no-go board for our release. Put it on Shed. Only I can press launch.', alt: 'Six team tiles on a launch board: four at go, one no-go, one waiting' },
 ];
-const GALLERY = [
-  { slug: 'gear', name: 'The gear shelf', text: 'Borrow the team camera and bring it back. Every hand-off is signed, so you always know who has it.', alt: 'Counts of items out and overdue above a grid of equipment cards' },
-  { slug: 'retro', name: 'Sprint retro', text: 'Everyone writes in private, then votes together. Claude Code built it from one sentence.', alt: 'Sticky notes in three columns on a retro board' },
-  { slug: 'styles', name: 'Kudos wall', text: 'Thank a teammate in front of everyone. One app in eight different looks, so yours can look like yours.', alt: 'A pastel wall of thank-you notes' },
-];
+// The wall shows these, in an order that mixes jobs and colours. Every use case is at /use-cases.
+const WALL = ['signup', 'golive', 'lunch', 'intake', 'standup', 'gear', 'drive', 'leads', 'ideas', 'quote', 'shifts', 'retro', 'review', 'lessons', 'dealdesk', 'stock', 'sitelog', 'rooms', 'ballot'];
 
 // Claims about Claude artifacts and ChatGPT Sites come from their own help pages (December 2026, see src/migrate.js):
 // keep them short, checkable and fair, and recheck before changing.
@@ -155,7 +159,7 @@ export function home(cfg) {
   </div>
 </div></div>
 
-<div class="w"><div class="works"><span>Works with</span><span>Claude</span><span>ChatGPT</span><span>Claude Code</span><span>Cursor</span><span>Codex</span><span>any agent that speaks MCP</span></div></div>
+<div class="w"><div class="works"><p>Works with the AI you already use</p><ul>${worksWith()}</ul></div></div>
 
 <section class="band"><div class="w">
   <h2>From chat to live app in one sentence.</h2>
@@ -165,6 +169,11 @@ export function home(cfg) {
     <div><span class="n">2</span><h3>Say “put this on Shed”</h3><p>Your AI publishes it and hands you a link. Ask for a change later and the link stays the same.</p></div>
     <div><span class="n">3</span><h3>Share it with your people</h3><p>Add them by email, open it to your company, or let anyone with the link in. They sign in and start using it.</p></div>
   </div>
+</div></section>
+
+<section class="band" id="use-cases" style="padding-top:0"><div class="w">
+  <div class="split-head"><div><h2>What will you take out of the group chat?</h2><p class="sub">A sign-up sheet, a shift swap, a client form. Each of these is a real app running on Shed right now. Open one, try it, and make it yours in a sentence.</p></div></div>
+  <div class="wall">${WALL.map((d) => USE_CASES.find((x) => x.demo === d)).map((x) => `<a class="uc-card" href="/use-cases/${x.slug}"><div class="pic"><img src="/_shed/demos/${x.demo}.jpg" alt="${esc(x.alt)}" width="1280" height="800" loading="lazy" decoding="async"></div><h3>${esc(x.name)}</h3><span class="was">Instead of ${esc(x.was)}</span></a>`).join('')}<a class="all" href="/use-cases">See all ${USE_CASES.length} use cases<span>Browse by kind of work →</span></a></div>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="w">
@@ -192,11 +201,6 @@ export function home(cfg) {
 </div></section>
 
 <section class="band"><div class="w">
-  <div class="split-head"><div><h2>Open one. They’re real.</h2><p class="sub">These demo apps run on Shed right now. Try one with a friend and watch each other’s changes appear.</p></div><a class="sh-btn is-quiet" href="https://${esc(demo)}/" target="_blank" rel="noopener">See every demo</a></div>
-  <div class="gallery">${GALLERY.map((d) => `<a href="https://${esc(demo)}/${d.slug}/" target="_blank" rel="noopener"><div class="pic"><img src="/_shed/demos/${d.slug}.jpg" alt="${esc(d.alt)}" width="1280" height="800" loading="lazy" decoding="async"></div><h3>${d.name}</h3><p>${d.text}</p></a>`).join('')}</div>
-</div></section>
-
-<section class="band" style="padding-top:0"><div class="w">
   <h2>Built in a chat. Not stuck in one.</h2>
   <p class="sub">Claude and ChatGPT are great places to make an app. Shed is where it lives once other people need it. Already made one? <a href="/migrate">Move it to Shed</a>.</p>
   <div class="cmp-wrap"><table class="cmp">
@@ -249,7 +253,7 @@ ${cfg.site ? `<section class="band" style="padding-top:0"><div class="w">
 })();
 </script>`;
   return layout('The open alternative to Claude artifacts and ChatGPT Sites', body, null, {
-    head: `<style>${CSS}</style>`, nav: siteNav(cfg),
+    head: `<style>${LANDING_CSS}</style>`, nav: siteNav(cfg),
     description: 'The open alternative to Claude artifacts and ChatGPT Sites. Turn what your AI made into a real app with its own link, sign-in and database, and share it like a Google Doc.',
   });
 }
