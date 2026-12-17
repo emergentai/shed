@@ -17,6 +17,7 @@ test('every use case is complete, unique, and has a screenshot', () => {
     for (const k of ['name', 'was', 'head', 'line', 'say', 'alt']) assert.ok(x[k], `${x.slug}: no ${k}`);
     assert.equal(x.points.length, 3, `${x.slug}: three points`);
     assert.ok(fs.existsSync(new URL(`../site/demos/${x.demo}.jpg`, import.meta.url)), `${x.slug}: no screenshot`);
+    assert.ok(fs.existsSync(new URL(`../site/demos/${x.demo}@2x.webp`, import.meta.url)), `${x.slug}: no double-size screenshot`);
     assert.ok(x.say.includes('on Shed'), `${x.slug}: the sentence says where it goes`);
   }
 });
@@ -39,4 +40,11 @@ test('the homepage leads with apps that have a use case, and the customer story 
   assert.match(page, /closed the deal/);
   assert.match(page, /the team behind Shed/, 'says who EmergentAI is to us');
   assert.doesNotMatch(home({ ...cfg, site: false }), /EmergentAI<\/b>/);
+});
+
+test('pictures offer a double-size copy, so text is sharp on high-density screens', () => {
+  const sharp = '/_shed/demos/crm.jpg 1280w, /_shed/demos/crm@2x.webp 2560w';
+  for (const page of [home(cfg), useCases(cfg, null), useCasePage(cfg, null, USE_CASES.find((x) => x.demo === 'crm').slug)]) {
+    assert.ok(page.includes(`srcset="${sharp}" sizes="`));
+  }
 });

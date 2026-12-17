@@ -60,8 +60,8 @@ const ASSETS = new Map([
   // The landing page's customer story. Absent from a self-hosted copy without site/, which never shows it.
   ...(fs.existsSync(path.join(DEMO_DIR, '../emergentai.png')) ? [['/_shed/emergentai.png', { body: fs.readFileSync(path.join(DEMO_DIR, '../emergentai.png')), type: 'image/png', cache: 'public, max-age=86400' }]] : []),
   // Screenshots for the landing page's demo shelf.
-  ...(fs.existsSync(DEMO_DIR) ? fs.readdirSync(DEMO_DIR).filter((f) => f.endsWith('.jpg')).map((f) => [`/_shed/demos/${f}`, {
-    body: fs.readFileSync(path.join(DEMO_DIR, f)), type: 'image/jpeg', cache: 'public, max-age=86400',
+  ...(fs.existsSync(DEMO_DIR) ? fs.readdirSync(DEMO_DIR).filter((f) => /\.(jpg|webp)$/.test(f)).map((f) => [`/_shed/demos/${f}`, {
+    body: fs.readFileSync(path.join(DEMO_DIR, f)), type: f.endsWith('.webp') ? 'image/webp' : 'image/jpeg', cache: 'public, max-age=86400',
   }]) : []),
 ]);
 const ROOT_ICONS = new Map([['/favicon.ico', '/_shed/favicon.ico'], ['/favicon.svg', '/_shed/favicon.svg'], ['/apple-touch-icon.png', '/_shed/apple-touch-icon.png'], ['/apple-touch-icon-precomposed.png', '/_shed/apple-touch-icon.png']]);
