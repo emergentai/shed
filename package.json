@@ -9,14 +9,13 @@
   },
   "exports": {
     ".": "./src/server.js",
-    "./client": "./src/client.js"
+    "./client": "./src/client.js",
+    "./src/*": "./src/*"
   },
   "files": [
     "bin",
     "src",
     "sdk",
-    "site",
-    "!site/demos/*@2x.webp",
     "docs/*.md",
     "LICENSE",
     "README.md"

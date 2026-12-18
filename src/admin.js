@@ -292,8 +292,7 @@ export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [],
   <h2>Activation <small>new people, 30 days</small></h2>
   <div class="funnel">${steps.map(([label, v]) => `<div class="row"><span>${esc(label)}</span><span class="pct">${n(v)} · ${pct(v, f.signed_up)}</span><div class="bar"><i style="width:${f.signed_up ? Math.round((v / f.signed_up) * 100) : 0}%"></i></div></div>`).join('')}</div>
   <p class="note">Median sign-up to first publish: ${u.median_minutes_to_first_deploy === null ? 'no publishes yet' : esc(u.median_minutes_to_first_deploy) + ' min'}.</p>
-  ${x.sources ? `<h2>Where people come from <small>30 days, first visit</small></h2>
-  ${x.sources.length ? `<table class="mini"><thead><tr><th>Source</th><th class="num w-n">Visitors</th><th class="num w-n">Signed up</th><th class="num w-n">Published</th></tr></thead><tbody>${x.sources.slice(0, 12).map((r) => `<tr><td class="cut">${esc(r.src)}${r.medium && r.medium !== 'none' ? ` <span class="mute">${esc(r.medium)}</span>` : ''}</td><td class="num">${n(r.visitors)}</td><td class="num">${n(r.signups)}</td><td class="num">${n(r.published)}</td></tr>`).join('')}</tbody></table>` : '<p class="note">No visits recorded yet.</p>'}` : ''}
+  ${x.extra || ''}
   <h2>Most opened apps <small>7 days</small></h2>
   ${u.top_apps.length ? `<table class="mini"><thead><tr><th>App</th><th class="num w-n">People</th><th class="num w-n">Opens</th></tr></thead><tbody>${u.top_apps.slice(0, 6).map((a) => `<tr><td class="cut mono"><a href="${esc(appUrl(a.app))}">${esc(a.app)}</a></td><td class="num">${n(a.people)}</td><td class="num">${n(a.opens)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody has opened an app someone shared with them yet.</p>'}
 </div>

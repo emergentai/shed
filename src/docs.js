@@ -19,7 +19,7 @@ export const SECTIONS = [
   ['Get started', ['index', 'quickstart', 'ai-apps', 'build-an-app', 'agents']],
   ['Guides', ['sharing', 'teams', 'deploys', 'styling']],
   ['Reference', ['sdk', 'cli', 'limits']],
-  ['Run Shed', ['security', 'self-host', 'operations', 'troubleshooting']],
+  ['Run Shed', ['security', 'self-host', 'extensions', 'operations', 'troubleshooting']],
 ];
 
 const slugify = (s) => s.toLowerCase().replace(/['’]/g, '').replace(/<[^>]+>/g, '').replace(/&[a-z]+;/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

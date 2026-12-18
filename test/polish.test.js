@@ -161,23 +161,21 @@ test('a busy network gets its own sign-in message, not "five links"', async () =
 });
 
 test('"Reach out" uses the contact the server is given, and a self-hosted Shed has none', async () => {
-  const { pricing } = await import('../src/pages.js');
   const plain = createShed({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'shed-contact-')), baseUrl: 'http://localhost:1', log: () => {}, logLine: () => {} });
   assert.equal(plain.cfg.contact, null);
   await plain.close();
   const shed = createShed({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'shed-contact-')), baseUrl: 'http://localhost:1', contact: 'mailto:hello@example.com', log: () => {}, logLine: () => {} });
   try {
     assert.equal(shed.cfg.contact, 'mailto:hello@example.com');
-    const page = pricing(shed.cfg, null);
-    assert.ok(page.includes('href="mailto:hello@example.com">Reach out</a>'));
-    assert.ok(!/href="https:\/\/emergentai\.ca">(Reach out|Talk to)/.test(page), 'a contact link still goes to the website');
+    const { teamPage } = await import('../src/pages.js');
+    assert.ok(teamPage({ email: 'a@b.c' }, shed.cfg, 'acme').includes('mailto:hello@example.com'));
   } finally { await shed.close(); }
 });
 
 test('Your apps and an app\'s page: tabs, not one long list, and scripts that parse', async () => {
   const pages = await import('../src/pages.js');
   const user = { email: 'ann@acme.com' };
-  const cfg = { proto: 'http:', baseHost: 'shed.test', orgDomain: null, planNames: { solo: 'Solo' }, site: true };
+  const cfg = { proto: 'http:', baseHost: 'shed.test', orgDomain: null, planNames: { solo: 'Solo' }, examplesUrl: '/use-cases' };
   const name = '</script><b>Ann\'s "app"</b>';
   const dash = pages.dashboard(user, cfg, { onboarding: { deployed: true, shared: true, passkeys: 1, plan: { teams: [] } }, apps: [{ slug: 'a', name, owner: user.email }] });
   const app = pages.appPage(user, cfg, 'standup');

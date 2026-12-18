@@ -310,7 +310,7 @@ test('every inline script on server-rendered pages parses', async () => {
   const html = [pages.dashboard({ email: 'a@example.com' }, cfg), pages.dashboard({ email: 'a@example.com' }, { ...cfg, orgDomain: null }),
     pages.dashboard({ email: 'a@example.com' }, cfg, initial),
     pages.appPage({ email: 'a@example.com' }, cfg, 'my-app'), pages.appPage({ email: 'a@example.com' }, { ...cfg, orgDomain: null }, 'my-app'),
-    pages.home(cfg), pages.login('/'), pages.sent('a@example.com', null), pages.message('Hi.', '/'),
+    pages.login('/'), pages.sent('a@example.com', null), pages.message('Hi.', '/'),
     (await import('../src/docs.js')).docsPage('quickstart', null), (await import('../src/docs.js')).docsPage('sdk', null)];
   for (const h of html) {
     for (const [, js] of h.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(js), js.slice(0, 80));

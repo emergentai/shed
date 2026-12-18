@@ -2,7 +2,7 @@
 //   /connect  add Shed to Claude, ChatGPT or any MCP app once; then "put this on Shed" works in any chat
 import { esc, layout, siteNav } from './pages.js';
 import { PROMPT_CSS } from './onboard.js';
-import { LANDING_CSS } from './home.js';
+import { LANDING_CSS } from './landing-css.js';
 import { logo } from './logos.js';
 
 const mcpAddress = (cfg) => `${cfg.proto}//${cfg.baseHost}/mcp`;

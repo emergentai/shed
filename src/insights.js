@@ -247,27 +247,11 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
   }
 
   // -------------------------------------------------------------------- feed
-  // Where people come from, over the last `days` days: new visitors to the public site by the source of their
-  // first visit, and how many of those who signed up then published. Sources are noted only on Shed Cloud's site.
-  function sources({ days = 30 } = {}) {
-    const since = now() - days * DAY;
-    const rows = new Map();
-    const row = (src, medium) => { const k = src || 'unknown'; if (!rows.has(k)) rows.set(k, { src: k, medium: medium || null, visitors: 0, signups: 0, published: 0 }); return rows.get(k); };
-    for (const r of q(`SELECT json_extract(meta, '$.src') AS src, json_extract(meta, '$.medium') AS medium, COUNT(*) AS n FROM events
-      WHERE kind = 'site_visit' AND at >= ? GROUP BY src`, since)) row(r.src, r.medium).visitors = r.n;
-    for (const r of q(`SELECT json_extract(s.meta, '$.from') AS src, json_extract(s.meta, '$.medium') AS medium, COUNT(*) AS n,
-        SUM(EXISTS (SELECT 1 FROM events d WHERE d.user_id = s.user_id AND d.kind = 'deploy')) AS published
-      FROM events s WHERE s.kind = 'signup' AND s.at >= ? GROUP BY src`, since)) {
-      const x = row(r.src, r.medium); x.signups = r.n; x.published = r.published || 0; x.medium ||= r.medium;
-    }
-    return [...rows.values()].sort((a, b) => b.signups - a.signups || b.visitors - a.visitors);
-  }
-
   function feed(limit = 40) {
     return q(`SELECT e.at, e.kind, e.app_slug AS app, e.meta, e.user_id, u.email FROM events e LEFT JOIN users u ON u.id = e.user_id
       WHERE e.kind NOT IN ('login', 'site_visit') ORDER BY e.at DESC, e.id DESC LIMIT ?`, limit)
       .map((e) => ({ at: e.at, kind: e.kind, app: e.app, meta: parse(e.meta), user_id: e.user_id, email: e.email }));
   }
 
-  return { people, person, apps, feed, sources, STAGES };
+  return { people, person, apps, feed, STAGES };
 }

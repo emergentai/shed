@@ -38,15 +38,19 @@ test('a self-hosted Shed opens on its sign-in, with no Cloud homepage, pricing o
   }
 });
 
-test('with the public site on, a server shows its homepage and pricing, and reaches out to the contact it was given', async () => {
-  const get = await start({ site: true, freePlan: parseFreePlan('on'), contact: 'mailto:sales@example.com' });
+test('an extension can add a homepage and links, and Shed answers everything else as usual', async () => {
+  const site = (ctx) => {
+    ctx.cfg.site = true;
+    ctx.cfg.siteLinks = [['/pricing', 'Pricing']];
+    return { page: (req, res, url, user) => (url.pathname === '/' && !user ? (ctx.html(res, 200, ctx.pages.layout('Hello', '<h1>Our own homepage</h1>', null, { description: 'Hi.' })), true) : false) };
+  };
+  const get = await start({ freePlan: parseFreePlan('on'), extensions: [site] });
   const home = await get('/');
   assert.equal(home.status, 200);
-  assert.match(home.text, /href="\/pricing"/);
-  const price = await get('/pricing');
-  assert.equal(price.status, 200);
-  assert.match(price.text, /href="mailto:sales@example\.com">Reach out</);
-  assert.doesNotMatch(price.text, /emergentaisolutions/);
+  assert.match(home.text, /Our own homepage/);
+  assert.match((await get('/connect')).text, /href="\/pricing">Pricing</);
+  assert.equal((await get('/robots.txt')).status, 200);
+  assert.equal((await get('/pricing')).status, 404, 'pages it doesn\'t answer are Shed\'s');
 });
 
 test('an open cloud run by someone else shows no Shed Cloud names, prices or site', async () => {
