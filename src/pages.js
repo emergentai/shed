@@ -101,9 +101,16 @@ const THEME_JS = `(() => {
   });
 })();`;
 
+// What a link to a public page shows when it's pasted into a chat, a post or a search result. The server
+// fills in the parts that need its own address (canonical link, og:url, the picture's full URL) where it
+// finds the marker; opts.image is a picture on this server, such as '/_shed/demos/crm.jpg'.
+const shareTags = (title, opts) => `<meta property="og:type" content="website"><meta property="og:site_name" content="Shed">`
+  + `<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(opts.description)}">`
+  + `<!--sh-share:${String(opts.image || '').replace(/[^\w./@-]/g, '')}-->`;
+
 export function layout(title, body, user, opts = {}) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} — Shed</title>${opts.description ? `<meta name="description" content="${esc(opts.description)}">` : ''}${opts.head || ''}
+<title>${esc(title)} — Shed</title>${opts.description ? `<meta name="description" content="${esc(opts.description)}">${shareTags(title, opts)}` : ''}${opts.head || ''}
 <link rel="icon" href="/_shed/favicon.svg" type="image/svg+xml"><link rel="icon" href="/_shed/favicon.ico" sizes="48x48"><link rel="apple-touch-icon" href="/_shed/apple-touch-icon.png">
 <meta name="theme-color" content="#f4f4f0" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#12110d" media="(prefers-color-scheme: dark)">
 <script>try { const t = localStorage.getItem('shed-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>

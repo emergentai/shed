@@ -14,7 +14,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 
 const DAY = 864e5;
 const BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
-export const EVENT_KINDS = ['signup', 'login', 'deploy', 'share', 'invite', 'rollback', 'app_deleted', 'app_open', 'limit_hit', 'error', 'ai_connect', 'ai_disconnect', 'ai_publish', 'ai_tool_error', 'web_publish', 'entries_removed', 'entries_added', 'passkey_added', 'passkey_removed'];
+export const EVENT_KINDS = ['signup', 'login', 'deploy', 'share', 'invite', 'rollback', 'app_deleted', 'app_open', 'limit_hit', 'error', 'ai_connect', 'ai_disconnect', 'ai_publish', 'ai_tool_error', 'web_publish', 'entries_removed', 'entries_added', 'passkey_added', 'passkey_removed', 'site_visit'];
 
 // A short, low-cardinality name for a request, for metrics and logs. Never includes ids, tokens or app names.
 export function routeOf(host, baseHost, method, pathname, appsHost = baseHost) {

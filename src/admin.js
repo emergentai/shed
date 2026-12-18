@@ -292,6 +292,8 @@ export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [],
   <h2>Activation <small>new people, 30 days</small></h2>
   <div class="funnel">${steps.map(([label, v]) => `<div class="row"><span>${esc(label)}</span><span class="pct">${n(v)} · ${pct(v, f.signed_up)}</span><div class="bar"><i style="width:${f.signed_up ? Math.round((v / f.signed_up) * 100) : 0}%"></i></div></div>`).join('')}</div>
   <p class="note">Median sign-up to first publish: ${u.median_minutes_to_first_deploy === null ? 'no publishes yet' : esc(u.median_minutes_to_first_deploy) + ' min'}.</p>
+  ${x.sources ? `<h2>Where people come from <small>30 days, first visit</small></h2>
+  ${x.sources.length ? `<table class="mini"><thead><tr><th>Source</th><th class="num w-n">Visitors</th><th class="num w-n">Signed up</th><th class="num w-n">Published</th></tr></thead><tbody>${x.sources.slice(0, 12).map((r) => `<tr><td class="cut">${esc(r.src)}${r.medium && r.medium !== 'none' ? ` <span class="mute">${esc(r.medium)}</span>` : ''}</td><td class="num">${n(r.visitors)}</td><td class="num">${n(r.signups)}</td><td class="num">${n(r.published)}</td></tr>`).join('')}</tbody></table>` : '<p class="note">No visits recorded yet.</p>'}` : ''}
   <h2>Most opened apps <small>7 days</small></h2>
   ${u.top_apps.length ? `<table class="mini"><thead><tr><th>App</th><th class="num w-n">People</th><th class="num w-n">Opens</th></tr></thead><tbody>${u.top_apps.slice(0, 6).map((a) => `<tr><td class="cut mono"><a href="${esc(appUrl(a.app))}">${esc(a.app)}</a></td><td class="num">${n(a.people)}</td><td class="num">${n(a.opens)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody has opened an app someone shared with them yet.</p>'}
 </div>
@@ -324,7 +326,7 @@ ${people.length ? `<div class="tbl-wrap"><table class="tbl" id="people-tbl" data
 <th data-sort class="num" title="Apps others shared with them that they opened">Opened</th><th data-sort class="num" title="Entries they added to any app · entries in their own apps">Entries</th><th data-sort class="num" title="Limits hit · errors">Trouble</th>
 <th data-sort class="num">Joined</th></tr></thead><tbody>
 ${[...people].sort((a, b) => b.last_seen - a.last_seen).map((p) => `<tr data-href="${personUrl(p)}" data-stage="${esc(p.stage)}" class="${p.admin ? 'is-admin' : ''}" data-q="${esc([p.email, ...(slugsBy.get(p.id) || []), ...(p.ai || []).map((a) => a.client), ...(p.teams || []).map((t) => t.team)].join(' ').toLowerCase())}">
-<td><a class="email" href="${personUrl(p)}">${esc(p.email)}</a><span class="sub">${p.via ? esc(p.via.replace('_', ' ')) : 'signed up'}${p.plan ? ' · ' + esc(p.plan) : ''}${p.passkeys ? ' · passkey' : ''} ${tags(p)}</span></td>
+<td><a class="email" href="${personUrl(p)}">${esc(p.email)}</a><span class="sub">${p.via ? esc(p.via.replace('_', ' ')) : 'signed up'}${p.came_from ? ' · from ' + esc(p.came_from) : ''}${p.plan ? ' · ' + esc(p.plan) : ''}${p.passkeys ? ' · passkey' : ''} ${tags(p)}</span></td>
 <td data-v="${STAGES.length - STAGES.findIndex(([k]) => k === p.stage)}">${stage(p.stage)}</td>
 <td class="num mono" data-v="${p.last_seen || 0}">${ago(p.last_seen, now)}</td>
 <td data-v="${p.activity.reduce((a, v) => a + v, 0)}">${strip(p.activity, firstDay)}</td>
@@ -481,7 +483,7 @@ export function personPage(p, user, { appUrl = (s) => `/apps/${encodeURIComponen
   const kpi = (label, value, sub) => `<div><span class="sh-label">${label}</span><div class="n"><span>${value}</span></div><div class="s">${sub}</div></div>`;
   const body = `<div class="adm">
 <div class="p-head"><a class="back" href="/admin#people">← All people</a><h1>${esc(p.email)}</h1>${stage(p.stage)}${tags(p)}
-<div class="facts">Joined ${esc(day(p.created_at))}${p.via ? ' via ' + esc(p.via.replace('_', ' ')) : ''} · last seen ${ago(p.last_seen, now)} · ${n(p.logins)} sign-ins${p.plan ? ' · plan ' + esc(p.plan) : ''}${p.passkeys ? ` · ${n(p.passkeys)} passkey${p.passkeys === 1 ? '' : 's'}` : ''} · <a href="mailto:${esc(p.email)}">email them</a></div>
+<div class="facts">Joined ${esc(day(p.created_at))}${p.via ? ' via ' + esc(p.via.replace('_', ' ')) : ''}${p.came_from ? ', from ' + esc(p.came_from) + (p.came_campaign ? ' (' + esc(p.came_campaign) + ')' : '') : ''} · last seen ${ago(p.last_seen, now)} · ${n(p.logins)} sign-ins${p.plan ? ' · plan ' + esc(p.plan) : ''}${p.passkeys ? ` · ${n(p.passkeys)} passkey${p.passkeys === 1 ? '' : 's'}` : ''} · <a href="mailto:${esc(p.email)}">email them</a></div>
 ${p.id && p.id !== user.id ? `<form method="post" action="/admin/view-as" class="view-as-start"><input type="hidden" name="person" value="${esc(p.id)}"><button class="is-small" title="For security or a terms-of-service review: see Shed as they see it for up to an hour, their apps, settings and data. Nothing can be changed, and it's logged.">View as them, read only</button></form>` : ''}</div>
 <div class="kpis">
   ${kpi('Apps', n(p.apps), `${n(p.shared_apps)} shared with someone`)}

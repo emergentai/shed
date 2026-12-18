@@ -29,6 +29,7 @@ import { startMarkdown, skillMarkdown } from './start.js';
 import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage, personPage } from './admin.js';
 import { createInsights } from './insights.js';
+import { sourceOf, sourceCookie, readSource, isBot, robotsTxt, sitemapXml, fillShare } from './traffic.js';
 import { HttpError } from './errors.js';
 import { createStripe, upgradePage, confirmingPage, periodOf, ENDED, LAPSED } from './billing.js';
 import { createOAuth } from './oauth.js';
@@ -286,7 +287,11 @@ export function createShed(opts = {}) {
   const dataLimits = (app) => { const l = limitsForApp(app); return { records: l.recordsPerApp, bytes: l.dataBytesPerApp }; };
   // Shed's own pages get the operator's privacy and terms links in their footer, when it has them.
   const legalLinks = Object.entries(cfg.legal).map(([slug, d]) => `<a href="/${slug}">${d.label}</a> · `).join('');
-  const html = (res, status, body) => sendHtml(res, status, body.replace('<!--sh-legal-->', legalLinks));
+  // Public pages get their full link-preview tags here, where this server's address is known. On Shed
+  // Cloud's site a page without its own picture shows the homepage's; a self-hosted Shed shows none.
+  const shareFor = (res, status) => ({ origin: platformUrl('').replace(/\/$/, ''), path: new URL(res.req?.url || '/', 'http://x').pathname,
+    image: cfg.site ? '/_shed/demos/crm.jpg' : '', ok: status === 200 });
+  const html = (res, status, body) => sendHtml(res, status, fillShare(body.replace('<!--sh-legal-->', legalLinks), shareFor(res, status)));
   // Started once, on first use; a failure is logged and the button answers with an error, not a crash.
   let googleSignIn = null;
   const google = () => (googleSignIn ??= createGoogleSignIn({ ...cfg.google, baseUrl: `${base.protocol}//${base.host}`, dataDir: cfg.dataDir, secure: cfg.secure, quiet: !!opts.log }));
@@ -905,19 +910,37 @@ export function createShed(opts = {}) {
   }
   const readCookies = (req) => {
     const c = cookies(req);
-    return { shed_session: c[cookieName('shed_session')], shed_app: c[cookieName('shed_app')], shed_seen: c[cookieName('shed_seen')], shed_as: c[cookieName('shed_as')] };
+    return { shed_session: c[cookieName('shed_session')], shed_app: c[cookieName('shed_app')], shed_seen: c[cookieName('shed_seen')], shed_as: c[cookieName('shed_as')], shed_src: c[cookieName('shed_src')] };
   };
+
+  // Where a visitor came from: noted once, on the first page they land on, and kept with their sign-up.
+  // Only on the public site (SHED_SITE). Pages and the connector's sign-in count; files, the API and bots don't.
+  function noteSource(req, res, url) {
+    const p = url.pathname;
+    if (p.startsWith('/api/') || p.startsWith('/_shed/') || p === '/mcp' || p.startsWith('/.well-known/') || isBot(req.headers['user-agent'])) return;
+    const s = sourceOf({ referrer: req.headers.referer, query: url.searchParams, path: p, baseHost: cfg.baseHost, appsHost: cfg.appsHost });
+    if (!s) return;
+    res.appendHeader('Set-Cookie', cookie('shed_src', sourceCookie(s), 30 * 86400));
+    tel.track('site_visit', { meta: s });
+  }
+  const cameFrom = (req) => { const s = cfg.site && readSource(readCookies(req).shed_src); return s ? { from: s.src, medium: s.medium, ...(s.campaign ? { campaign: s.campaign } : {}), landing: s.landing } : {}; };
 
   // ------------------------------------------------------------------ platform
   async function platform(req, res, url) {
     const p = url.pathname;
     if (serveAsset(res, p)) return;
     if (ROOT_ICONS.has(p) && (req.method === 'GET' || req.method === 'HEAD')) return serveAsset(res, ROOT_ICONS.get(p));
+    if (cfg.site && (p === '/robots.txt' || p === '/sitemap.xml') && (req.method === 'GET' || req.method === 'HEAD')) {
+      const origin = platformUrl('').replace(/\/$/, '');
+      return p === '/robots.txt' ? send(res, 200, robotsTxt(origin), { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' })
+        : send(res, 200, sitemapXml(origin), { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+    }
     const cookies = readCookies(req);
     const self = sessionUser(cookies.shed_session, 'web');
     // Viewing as someone: only in the admin's own browser, while the admin is signed in.
     const viewing = self && !self.readOnly && cookies.shed_as ? sessionUser(cookies.shed_as, 'web') : null;
     const webUser = viewing?.readOnly && viewing.actor.id === self.id ? viewing : self;
+    if (cfg.site && !self && !cookies.shed_src && req.method === 'GET') noteSource(req, res, url);
     if (p === '/admin/view-as' && req.method === 'POST') {
       sameSiteOnly(req);
       if (!isAdmin(self)) throw new HttpError(404, 'Not found.');
@@ -998,7 +1021,7 @@ export function createShed(opts = {}) {
       if (!mayUseServer(email, next)) return back(LOGIN_HELP[403], 403);
       const isNew = !store.userByEmail(email);
       const user = store.ensureUser(email);
-      if (isNew) tel.track('signup', { user, meta: { via: 'google' } });
+      if (isNew) tel.track('signup', { user, meta: { via: 'google', ...cameFrom(req) } });
       tel.track('login', { user, meta: { via: 'google' } });
       res.setHeader('Set-Cookie', [...clear, cookie('shed_session', store.createSession(user.id, 'web'), 30 * 86400)]);
       return redirect(res, next);
@@ -1078,7 +1101,7 @@ export function createShed(opts = {}) {
       if (!row) return html(res, 400, pages.sent(email || '', null, appFor(next), next, { codeError: 'That code didn\'t work. Check the newest email from Shed, or use its link.' }));
       const isNew = !store.userByEmail(row.email);
       const user = store.ensureUser(row.email);
-      if (isNew) tel.track('signup', { user, meta: { via: 'code' } });
+      if (isNew) tel.track('signup', { user, meta: { via: 'code', ...cameFrom(req) } });
       tel.track('login', { user, meta: { via: 'code' } });
       res.setHeader('Set-Cookie', cookie('shed_session', store.createSession(user.id, 'web'), 30 * 86400));
       return redirect(res, next);
@@ -1101,7 +1124,7 @@ export function createShed(opts = {}) {
       const isNew = !store.userByEmail(row.email);
       const user = store.ensureUser(row.email);
       const via = row.device_code ? 'cli' : appFromNext(form.get('next') || '') ? 'app_link' : 'web';
-      if (isNew) tel.track('signup', { user, meta: { via } });
+      if (isNew) tel.track('signup', { user, meta: { via, ...cameFrom(req) } });
       tel.track('login', { user, meta: { via } });
       const t = store.createSession(user.id, 'web');
       res.setHeader('Set-Cookie', cookie('shed_session', t, 30 * 86400));
@@ -1153,7 +1176,7 @@ export function createShed(opts = {}) {
       if (!self) return redirect(res, '/login?next=/admin');
       if (!isAdmin(self)) return html(res, 404, pages.message('Not found.'));
       return html(res, 200, adminPage(tel.usage({ days: 14 }), self, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() },
-        { people: insights.people(), apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s), infra: infraNow() }));
+        { people: insights.people(), apps: insights.apps(), feed: insights.feed(60), sources: cfg.site ? insights.sources({ days: 30 }) : null, appUrl: (s) => appUrl(s), infra: infraNow() }));
     }
     const adminPerson = p.match(/^\/admin\/people\/([^/]+)$/);
     if (adminPerson && req.method === 'GET') {

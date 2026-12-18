@@ -287,7 +287,7 @@ ${cfg.site ? `<section class="band" style="padding-top:0"><div class="w">
 })();
 </script>`;
   return layout('The open alternative to Claude artifacts and ChatGPT Sites', body, null, {
-    head: `<style>${LANDING_CSS}</style>`, nav: siteNav(cfg),
+    head: `<style>${LANDING_CSS}</style>`, nav: siteNav(cfg), image: `/_shed/demos/${HERO[0].slug}.jpg`,
     description: 'The open alternative to Claude artifacts and ChatGPT Sites. Turn what your AI made into a real app with its own link, sign-in and database, and share it like a Google Doc.',
   });
 }
