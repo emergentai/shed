@@ -97,7 +97,7 @@ Shed is 0.x, so the SDK and CLI may still change.
 
 ## Contributing
 
-Issues and pull requests are welcome.
+Issues and pull requests are welcome. Before your first pull request is merged, we ask you to agree to the [contributor agreement](CLA.md) once: you keep the copyright, and EmergentAI can use your code under other licences too. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```sh
 npm install
