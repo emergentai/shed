@@ -1,6 +1,7 @@
 // How people find the public site: where a visitor came from, what search engines may read, and what
-// a link to a page shows when it's pasted somewhere. Used only where the operator turns the public
-// site on (SHED_SITE); a company's own Shed records nothing here and serves no robots.txt or sitemap.
+// a link to a page shows when it's pasted somewhere. robots.txt, the sitemap and preview pictures come
+// with the public site (SHED_SITE). Noting where visitors came from is a separate choice
+// (SHED_VISITOR_SOURCES), off by default, since it sets a cookie the operator has to tell people about.
 //
 // Nothing leaves the server. The first page a visitor lands on notes where they came from (the
 // referring site's name, never its full address, or the utm_ tags on the link) in a first-party

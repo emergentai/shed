@@ -67,7 +67,7 @@ before(async () => {
     const port = await freePort();
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-traffic-'));
     dirs.push(dataDir);
-    const shed = createShed({ port, dataDir, baseUrl: `http://localhost:${port}`, sendEmail: (m) => mails.push(m), log: () => {}, requestLog: false, site: isSite });
+    const shed = createShed({ port, dataDir, baseUrl: `http://localhost:${port}`, sendEmail: (m) => mails.push(m), log: () => {}, requestLog: false, site: isSite, visitorSources: true });
     await shed.listen(port, '127.0.0.1');
     if (isSite) { site = shed; siteOrigin = `http://localhost:${port}`; } else { plain = shed; plainOrigin = `http://localhost:${port}`; }
   }
@@ -103,6 +103,19 @@ test('public pages carry link previews with this server\'s address', async () =>
   assert.doesNotMatch(await (await fetch(siteOrigin + '/no-such-page')).text(), /sh-share|canonical/);
 });
 
+test('noting sources is its own choice: the public site alone sets no cookie', async () => {
+  const port = await freePort();
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-traffic-'));
+  dirs.push(dataDir);
+  const shed = createShed({ port, dataDir, baseUrl: `http://localhost:${port}`, sendEmail: () => {}, log: () => {}, requestLog: false, site: true });
+  await shed.listen(port, '127.0.0.1');
+  const r = await fetch(`http://localhost:${port}/?utm_source=hn`, { headers: { 'user-agent': BROWSER } });
+  assert.equal(r.headers.get('set-cookie'), null);
+  assert.ok((await r.text()).includes('og:image'), 'previews still come with the site');
+  assert.equal(shed.store.db.prepare("SELECT COUNT(*) AS n FROM events WHERE kind = 'site_visit'").get().n, 0);
+  await shed.close();
+});
+
 test('a first visit notes where the person came from, and their sign-up keeps it', async () => {
   const r = await fetch(siteOrigin + '/use-cases?utm_source=hn&utm_medium=post', { headers: { 'user-agent': BROWSER, referer: 'https://news.ycombinator.com/' } });
   const set = r.headers.get('set-cookie') || '';
@@ -112,7 +125,7 @@ test('a first visit notes where the person came from, and their sign-up keeps it
   // A second page doesn't note it again, and bots aren't noted at all.
   assert.equal((await fetch(siteOrigin + '/pricing', { headers: { 'user-agent': BROWSER, cookie: jar } })).headers.get('set-cookie'), null);
   assert.equal((await fetch(siteOrigin + '/', { headers: { 'user-agent': 'Googlebot/2.1' } })).headers.get('set-cookie'), null);
-  // A company's own Shed notes nothing.
+  // A company's own Shed notes nothing, and neither does the public site unless the operator asks.
   assert.equal((await fetch(plainOrigin + '/docs', { headers: { 'user-agent': BROWSER, referer: 'https://news.ycombinator.com/' } })).headers.get('set-cookie'), null);
 
   const form = { 'content-type': 'application/x-www-form-urlencoded', origin: siteOrigin, cookie: jar, 'user-agent': BROWSER };

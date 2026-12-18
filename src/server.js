@@ -199,6 +199,9 @@ export function createShed(opts = {}) {
     // The public site (the homepage and /pricing), and what plans are called and cost. Off and neutral by
     // default; Shed Cloud sets them in its own config (SHED_SITE, SHED_FREE_NAME, SHED_TEAM_NAME, SHED_TEAM_PRICE).
     site: !!opts.site,
+    // Note where new visitors to the public site came from, in a cookie, and keep it with their sign-up (SHED_VISITOR_SOURCES).
+    // Off by default, and only with the public site: a cookie is the operator's to choose, and to put in their privacy policy.
+    visitorSources: !!(opts.site && opts.visitorSources),
     planNames: { free: opts.freeName || 'Free plan', solo: opts.soloName || 'Solo', team: opts.teamName || 'Team plan' },
     // Solo (a person's own paid plan): its limits and price, shown only when Stripe has a Solo price.
     soloPlan: opts.soloPlan || SOLO_DEFAULTS,
@@ -914,7 +917,7 @@ export function createShed(opts = {}) {
   };
 
   // Where a visitor came from: noted once, on the first page they land on, and kept with their sign-up.
-  // Only on the public site (SHED_SITE). Pages and the connector's sign-in count; files, the API and bots don't.
+  // Only with SHED_VISITOR_SOURCES on the public site. Pages and the connector's sign-in count; files, the API and bots don't.
   function noteSource(req, res, url) {
     const p = url.pathname;
     if (p.startsWith('/api/') || p.startsWith('/_shed/') || p === '/mcp' || p.startsWith('/.well-known/') || isBot(req.headers['user-agent'])) return;
@@ -923,7 +926,7 @@ export function createShed(opts = {}) {
     res.appendHeader('Set-Cookie', cookie('shed_src', sourceCookie(s), 30 * 86400));
     tel.track('site_visit', { meta: s });
   }
-  const cameFrom = (req) => { const s = cfg.site && readSource(readCookies(req).shed_src); return s ? { from: s.src, medium: s.medium, ...(s.campaign ? { campaign: s.campaign } : {}), landing: s.landing } : {}; };
+  const cameFrom = (req) => { const s = cfg.visitorSources && readSource(readCookies(req).shed_src); return s ? { from: s.src, medium: s.medium, ...(s.campaign ? { campaign: s.campaign } : {}), landing: s.landing } : {}; };
 
   // ------------------------------------------------------------------ platform
   async function platform(req, res, url) {
@@ -940,7 +943,7 @@ export function createShed(opts = {}) {
     // Viewing as someone: only in the admin's own browser, while the admin is signed in.
     const viewing = self && !self.readOnly && cookies.shed_as ? sessionUser(cookies.shed_as, 'web') : null;
     const webUser = viewing?.readOnly && viewing.actor.id === self.id ? viewing : self;
-    if (cfg.site && !self && !cookies.shed_src && req.method === 'GET') noteSource(req, res, url);
+    if (cfg.visitorSources && !self && !cookies.shed_src && req.method === 'GET') noteSource(req, res, url);
     if (p === '/admin/view-as' && req.method === 'POST') {
       sameSiteOnly(req);
       if (!isAdmin(self)) throw new HttpError(404, 'Not found.');
@@ -1176,7 +1179,7 @@ export function createShed(opts = {}) {
       if (!self) return redirect(res, '/login?next=/admin');
       if (!isAdmin(self)) return html(res, 404, pages.message('Not found.'));
       return html(res, 200, adminPage(tel.usage({ days: 14 }), self, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() },
-        { people: insights.people(), apps: insights.apps(), feed: insights.feed(60), sources: cfg.site ? insights.sources({ days: 30 }) : null, appUrl: (s) => appUrl(s), infra: infraNow() }));
+        { people: insights.people(), apps: insights.apps(), feed: insights.feed(60), sources: cfg.visitorSources ? insights.sources({ days: 30 }) : null, appUrl: (s) => appUrl(s), infra: infraNow() }));
     }
     const adminPerson = p.match(/^\/admin\/people\/([^/]+)$/);
     if (adminPerson && req.method === 'GET') {

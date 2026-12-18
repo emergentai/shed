@@ -55,7 +55,7 @@ SDK reference (sign-in, roles, data, live updates): https://github.com/emergenta
 const SIGN_IN = ['email', 'server', 'no-wait', 'wait', 'resend'];
 const OPTIONS = {
   restore: ['data', 'from', 'at', 'app'],
-  serve: ['cells', 'port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts', 'apps-url', 'free-suffix', 'abuse-email', 'contact', 'site', 'free-name', 'team-name', 'team-price', 'legal-dir', 'claude-plugin-url', 'chatgpt-app-url'],
+  serve: ['cells', 'port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts', 'apps-url', 'free-suffix', 'abuse-email', 'contact', 'site', 'visitor-sources', 'free-name', 'team-name', 'team-price', 'legal-dir', 'claude-plugin-url', 'chatgpt-app-url'],
   login: SIGN_IN, deploy: ['name', 'team', ...SIGN_IN], team: ['name', 'admin', 'invite', 'personal'], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public', 'team'],
   rm: ['yes'], feedback: ['kind'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
 };
@@ -128,6 +128,7 @@ export async function main(argv) {
         reviewLogin: { email: process.env.SHED_REVIEW_EMAIL, password: process.env.SHED_REVIEW_PASSWORD },
         openaiChallenge: process.env.SHED_OPENAI_APPS_CHALLENGE || undefined,
         site: ['1', 'on', 'true'].includes(String(args.site ?? process.env.SHED_SITE ?? '').toLowerCase()) || args.site === true,
+        visitorSources: ['1', 'on', 'true'].includes(String(args['visitor-sources'] ?? process.env.SHED_VISITOR_SOURCES ?? '').toLowerCase()) || args['visitor-sources'] === true,
         freeName: args['free-name'] || process.env.SHED_FREE_NAME || undefined,
         teamName: args['team-name'] || process.env.SHED_TEAM_NAME || undefined,
         teamPrice: args['team-price'] || process.env.SHED_TEAM_PRICE || undefined,
