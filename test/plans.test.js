@@ -23,7 +23,9 @@ before(async () => {
   configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-cfg-'));
   process.env.SHED_CONFIG = path.join(configDir, 'config.json');
   // Configured the way Shed Cloud is.
-  shed = createShed({ contact: 'mailto:sales@shed.test', site: true, freeName: 'Cloud Free', teamName: 'Cloud Team', teamPrice: '$25 per team / month, flat',
+  shed = createShed({ contact: 'mailto:sales@shed.test', freeName: 'Cloud Free', teamName: 'Cloud Team',
+    // An extension that sells plans says where to get more room (Shed Cloud's own is in shed-operations).
+    extensions: [() => ({ upgrade: () => ({ url: '/pricing' }) })],
     port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {},
     allowedEmails: allowList('@team.com'), adminEmails: allowList('admin@team.com'),
     freePlan: parseFreePlan('apps=2,deploy_mb=1,records=3,data_mb=1,versions=2'),
@@ -146,7 +148,7 @@ test('onboarding: the checklist tracks terminal, first deploy and first share', 
   assert.equal((await get()).shared, true);
 });
 
-test('getting-started pages: /start, /start.md, /skill.md, /pricing', async () => {
+test('getting-started pages: /start, /start.md, /skill.md', async () => {
   const startPage = await req('GET', base, '/start');
   assert.equal(startPage.status, 200);
   assert.match(startPage.text, /Follow http:\/\/localhost:\d+\/start\.md/);
@@ -158,13 +160,6 @@ test('getting-started pages: /start, /start.md, /skill.md, /pricing', async () =
   assert.match(md.text, /2 apps, unlimited viewers/);
   const skill = await req('GET', base, '/skill.md');
   assert.match(skill.text, /^---\nname: shed\ndescription: /);
-  const price = await req('GET', base, '/pricing');
-  assert.match(price.text, /Viewers are free/);
-  // Cloud Team is $25 a month, and asked for rather than bought: its button goes to the server's contact.
-  assert.match(price.text, /Cloud Team<\/span>\s*<div><div class="price">\$25<\/div><div class="per">per team \/ month, flat/);
-  assert.match(price.text, /href="mailto:sales@shed\.test">Reach out</);
-  assert.doesNotMatch(price.text, /Cloud Business|per publisher|\$15|\$35/);
-  assert.doesNotMatch(price.text, /<s>|class="intro"|class="bigger"/, 'no introductory price or "talk to us" line unless the server sets them');
 });
 
 test('terminal sign-in can be left and finished later by any command', async () => {

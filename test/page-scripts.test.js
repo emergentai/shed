@@ -17,8 +17,9 @@ before(async () => {
   const port = await freePort();
   origin = `http://localhost:${port}`;
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-scripts-'));
-  shed = createShed({ port, dataDir, baseUrl: origin, sendEmail: () => {}, log: () => {}, site: true, freePlan: parseFreePlan('on'),
-    stripe: { secretKey: 'sk_test_x', priceId: 'price_team', webhookSecret: 'whsec_x', fetch: async () => { throw new Error('no network'); } } });
+  shed = createShed({ port, dataDir, baseUrl: origin, sendEmail: () => {}, log: () => {}, freePlan: parseFreePlan('on'),
+    // Billing buttons are Shed's, shown when an extension provides billing.
+    extensions: [(ctx) => { ctx.cfg.billing = true; ctx.cfg.soloBilling = true; return {}; }] });
   await shed.listen(port, '127.0.0.1');
   const me = shed.store.ensureUser('me@example.com');
   shed.store.createTeam('acme', 'Acme', me, 'me@example.com');
@@ -26,8 +27,8 @@ before(async () => {
 });
 after(async () => { await shed.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
-for (const [who, paths] of [['signed out', ['/', '/start', '/pricing', '/use-cases', '/use-cases/shift-swap', '/connect', '/migrate', '/login', '/feedback', '/docs']],
-  ['signed in', ['/', '/connect', '/account', '/apps/anything', '/teams/acme', '/upgrade']]]) {
+for (const [who, paths] of [['signed out', ['/start', '/connect', '/migrate', '/login', '/feedback', '/docs']],
+  ['signed in', ['/', '/connect', '/account', '/apps/anything', '/teams/acme']]]) {
   for (const p of paths) test(`${p} (${who}): its scripts parse`, async () => {
     const r = await fetch(origin + p, { headers: who === 'signed in' ? { cookie } : {} });
     const page = await r.text();

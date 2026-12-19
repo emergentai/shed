@@ -21,7 +21,7 @@ export function describe(e) {
   const m = e.meta || {};
   const app = e.app ? '{app}' : '';
   switch (e.kind) {
-    case 'signup': return `Signed up${m.via && m.via !== 'before_telemetry' ? ' via ' + m.via.replace('_', ' ') : ''}`;
+    case 'signup': return `Signed up${m.via && m.via !== 'before_telemetry' ? ' via ' + m.via.replace('_', ' ') : ''}${m.from ? ', came from ' + m.from : ''}`;
     case 'login': return `Signed in${m.via ? ' (' + m.via.replace('_', ' ') + ')' : ''}`;
     case 'deploy': return m.first ? `Published a new app ${app}` : `Published ${app} v${m.version ?? ''}`.trim();
     case 'ai_publish': return `${m.update ? 'Updated' : 'Made'} ${app} from a chat${m.team ? ', for a team' : ''}`;
@@ -127,7 +127,8 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
         SUM(kind = 'feedback') AS feedback, SUM(kind = 'login') AS logins,
         SUM(CASE WHEN kind = 'entries_added' THEN COALESCE(json_extract(meta, '$.count'), 1) END) AS entries_ai
       FROM events WHERE user_id IS NOT NULL GROUP BY user_id`));
-    const signup = by(q(`SELECT user_id AS k, json_extract(meta, '$.via') AS via FROM events WHERE kind = 'signup' GROUP BY user_id`));
+    const signup = by(q(`SELECT user_id AS k, json_extract(meta, '$.via') AS via, json_extract(meta, '$.from') AS came_from, json_extract(meta, '$.medium') AS medium,
+        json_extract(meta, '$.campaign') AS campaign FROM events WHERE kind = 'signup' GROUP BY user_id`));
     const apps = by(q(`SELECT owner_id AS k, COUNT(*) AS apps,
         SUM(public_role != 'none' OR signin_role != 'none' OR org_role != 'none' OR team_slug IS NOT NULL
           OR EXISTS (SELECT 1 FROM members m WHERE m.app_slug = apps.slug)) AS shared_apps,
@@ -161,6 +162,7 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
       const e = ev.get(u.id) || {}, a = apps.get(u.id) || {}, r = reach.get(u.id) || {}, vb = visitsBy.get(u.email) || {};
       const p = {
         id: u.id, email: u.email, created_at: u.created_at, via: [null, 'before_telemetry'].includes(signup.get(u.id)?.via ?? null) ? null : signup.get(u.id).via, plan: u.plan || null,
+        came_from: signup.get(u.id)?.came_from || null, came_medium: signup.get(u.id)?.medium || null, came_campaign: signup.get(u.id)?.campaign || null,
         admin: !!isAdmin(u.email),
         last_seen: Math.max(e.last_at || 0, vb.last_at || 0, a.last_app || 0, u.created_at) || null,
         logins: e.logins || 0,
@@ -247,7 +249,7 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
   // -------------------------------------------------------------------- feed
   function feed(limit = 40) {
     return q(`SELECT e.at, e.kind, e.app_slug AS app, e.meta, e.user_id, u.email FROM events e LEFT JOIN users u ON u.id = e.user_id
-      WHERE e.kind NOT IN ('login') ORDER BY e.at DESC, e.id DESC LIMIT ?`, limit)
+      WHERE e.kind NOT IN ('login', 'site_visit') ORDER BY e.at DESC, e.id DESC LIMIT ?`, limit)
       .map((e) => ({ at: e.at, kind: e.kind, app: e.app, meta: parse(e.meta), user_id: e.user_id, email: e.email }));
   }
 

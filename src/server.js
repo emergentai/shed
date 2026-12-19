@@ -29,8 +29,8 @@ import { startMarkdown, skillMarkdown } from './start.js';
 import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage, personPage } from './admin.js';
 import { createInsights } from './insights.js';
+import { robotsTxt, sitemapXml, publicPaths, fillShare } from './traffic.js';
 import { HttpError } from './errors.js';
-import { createStripe, upgradePage, confirmingPage, periodOf, ENDED, LAPSED } from './billing.js';
 import { createOAuth } from './oauth.js';
 import { createRemoteMcp } from './remote.js';
 import { STORAGE_JS, SHARED_STORAGE_JS } from './wrap.js';
@@ -40,7 +40,6 @@ import { verifyRegistration, verifyAssertion, PasskeyError, ALGS, b64u, deviceNa
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = path.join(HERE, '..', 'sdk');
 const SDK = fs.readFileSync(path.join(SDK_DIR, 'shed.js'));
-const DEMO_DIR = path.join(HERE, '..', 'site', 'demos');
 // Public, cacheable design assets served on every host, so apps and Shed's own pages share one look.
 const ASSETS = new Map([
   // window.storage for pages made as Claude artifacts (see wrap.js).
@@ -60,12 +59,6 @@ const ASSETS = new Map([
     type: f.endsWith('.woff2') ? 'font/woff2' : 'text/plain; charset=utf-8',
     cache: 'public, max-age=604800',
   }]),
-  // The landing page's customer story. Absent from a self-hosted copy without site/, which never shows it.
-  ...(fs.existsSync(path.join(DEMO_DIR, '../emergentai.png')) ? [['/_shed/emergentai.png', { body: fs.readFileSync(path.join(DEMO_DIR, '../emergentai.png')), type: 'image/png', cache: 'public, max-age=86400' }]] : []),
-  // Screenshots for the landing page's demo shelf.
-  ...(fs.existsSync(DEMO_DIR) ? fs.readdirSync(DEMO_DIR).filter((f) => /\.(jpg|webp)$/.test(f)).map((f) => [`/_shed/demos/${f}`, {
-    body: fs.readFileSync(path.join(DEMO_DIR, f)), type: f.endsWith('.webp') ? 'image/webp' : 'image/jpeg', cache: 'public, max-age=86400',
-  }]) : []),
 ]);
 const ROOT_ICONS = new Map([['/favicon.ico', '/_shed/favicon.ico'], ['/favicon.svg', '/_shed/favicon.svg'], ['/apple-touch-icon.png', '/_shed/apple-touch-icon.png'], ['/apple-touch-icon-precomposed.png', '/_shed/apple-touch-icon.png']]);
 const UI_REEXPORT = Buffer.from("export * from '/_shed/ui.js';\n");
@@ -195,20 +188,18 @@ export function createShed(opts = {}) {
     // Who runs this server, for "reach out" links (SHED_CONTACT). None by default: a self-hosted Shed
     // never points its people at EmergentAI.
     contact: opts.contact || null,
-    // The public site (the homepage and /pricing), and what plans are called and cost. Off and neutral by
-    // default; Shed Cloud sets them in its own config (SHED_SITE, SHED_FREE_NAME, SHED_TEAM_NAME, SHED_TEAM_PRICE).
-    site: !!opts.site,
+    // A public website at /: an extension turns it on and serves its pages (see docs/extensions.md). Without
+    // one, / opens on sign-in. siteLinks are extra links in the top bar of Shed's public pages; shareImage is
+    // the picture a link to a page shows when it has none of its own.
+    site: false, siteLinks: [], shareImage: '', examplesUrl: null,
+    // Paying for plans: off unless an extension provides it. billing shows the Billing buttons that call
+    // the extension's /api/billing/* routes; soloBilling offers Solo on the spot.
+    billing: false, soloBilling: false,
     planNames: { free: opts.freeName || 'Free plan', solo: opts.soloName || 'Solo', team: opts.teamName || 'Team plan' },
-    // Solo (a person's own paid plan): its limits and price, shown only when Stripe has a Solo price.
+    // Solo: a person's own plan with more room, which an admin (or a billing extension) gives someone.
     soloPlan: opts.soloPlan || SOLO_DEFAULTS,
-    soloPrice: opts.soloPrice || null,
-    teamPrice: opts.teamPrice || null,
-    // What new teams pay for now, shown beside the usual price, and a line about it (SHED_TEAM_INTRO_PRICE, SHED_TEAM_INTRO_NOTE).
-    teamIntroPrice: opts.teamIntroPrice || null,
-    teamIntroNote: opts.teamIntroNote || null,
-    // Paying for the team plan with Stripe (STRIPE_SECRET_KEY, STRIPE_PRICE_TEAM, STRIPE_WEBHOOK_SECRET).
-    // Off when unset: the team plan is then switched on by an admin, as before.
-    stripe: opts.stripe || null,
+    // What the team plan costs, where a billing extension sells it. Shown on team pages; none by default.
+    teamPrice: null, teamIntroPrice: null,
     // Where abuse reports can also go by email (shown on /abuse). The report form works without it.
     abuseEmail: opts.abuseEmail || null,
     // The operator's own privacy policy and terms (SHED_LEGAL_DIR: privacy.md and terms.md), served at
@@ -286,15 +277,22 @@ export function createShed(opts = {}) {
   const dataLimits = (app) => { const l = limitsForApp(app); return { records: l.recordsPerApp, bytes: l.dataBytesPerApp }; };
   // Shed's own pages get the operator's privacy and terms links in their footer, when it has them.
   const legalLinks = Object.entries(cfg.legal).map(([slug, d]) => `<a href="/${slug}">${d.label}</a> · `).join('');
-  const html = (res, status, body) => sendHtml(res, status, body.replace('<!--sh-legal-->', legalLinks));
+  // Public pages get their full link-preview tags here, where this server's address is known. On Shed
+  // Cloud's site a page without its own picture shows the homepage's; a self-hosted Shed shows none.
+  const shareFor = (res, status) => ({ origin: platformUrl('').replace(/\/$/, ''), path: new URL(res.req?.url || '/', 'http://x').pathname,
+    image: cfg.shareImage || '', ok: status === 200 });
+  const html = (res, status, body) => sendHtml(res, status, fillShare(body.replace('<!--sh-legal-->', legalLinks), shareFor(res, status)));
   // Started once, on first use; a failure is logged and the button answers with an error, not a crash.
   let googleSignIn = null;
   const google = () => (googleSignIn ??= createGoogleSignIn({ ...cfg.google, baseUrl: `${base.protocol}//${base.host}`, dataDir: cfg.dataDir, secure: cfg.secure, quiet: !!opts.log }));
   if (cfg.google) google().catch((e) => cfg.log(`Google sign-in is off: ${e.message}`));
   const tel = createTelemetry({ db: store.db, cfg });
-  const stripe = createStripe(cfg.stripe || {});
-  cfg.billing = stripe.enabled;
-  cfg.soloBilling = stripe.solo;
+  // Extensions: what a deployment adds to Shed (docs/extensions.md). Each returns hooks, all optional;
+  // they're made at the end of createShed, once everything they can use exists.
+  const hooks = [];
+  const hooksFor = (name) => hooks.map((h) => h[name]).filter((f) => typeof f === 'function');
+  const firstHook = (name, ...a) => { for (const f of hooksFor(name)) { const r = f(...a); if (r) return r; } return null; };
+  async function hookHandled(name, ...a) { for (const f of hooksFor(name)) if (await f(...a)) return true; return false; }
   // What an admin does while viewing as someone is theirs, not the person's: their numbers stay true,
   // and the log says who looked. (Writes are refused anyway; this covers sign-ins, opens and the like.)
   const rawTrack = tel.track;
@@ -629,20 +627,21 @@ export function createShed(opts = {}) {
   const mb = (b) => Math.round(b / 1024 / 1024);
   const fin = (n) => Number.isFinite(n) ? n : null;
   function planInfo(user) {
-    const plan = planFor(user);
+    const plan = planFor(user), up = plan === 'free' ? upgradeFor(user) : null;
     const l = limitsFor(user);
     return {
       name: plan, label: { free: cfg.planNames.free, solo: cfg.planNames.solo, unlimited: 'No limits', 'self-hosted': 'Self-hosted' }[plan] || plan,
       limits: { apps: fin(l.apps), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), ...(cfg.uploads ? { files_mb_per_app: mb(l.filesBytesPerApp) } : {}), versions: l.keepVersions },
       usage: { apps: store.appsOwnedBy(user.id) },
       teams: store.teamsFor(user.email).map(teamSummary),
-      ...(plan === 'free' && cfg.site ? { upgrade_url: platformUrl(upgradePath()) } : {}),
-      // What the next plan up gives them, for the dashboard's upgrade prompts. Only where it can be bought on the spot.
-      ...(plan === 'free' && stripe.solo ? { upgrade: { name: cfg.planNames.solo, price: cfg.soloPrice, apps: cfg.soloPlan.apps, data_mb: cfg.soloPlan.data_mb } } : {}),
+      // Where to get more room, and what the next plan up gives, when an extension sells plans.
+      ...(plan === 'free' && up?.url ? { upgrade_url: platformUrl(up.url) } : {}),
+      ...(plan === 'free' && up?.offer ? { upgrade: up.offer } : {}),
       ...(plan === 'solo' ? { billing: billingOut(store.billing('solo:' + user.email)) } : {}),
     };
   }
-  const upgradePath = () => (stripe.solo ? '/upgrade?plan=solo' : '/pricing');
+  // { url, offer } from an extension that sells plans, or null.
+  const upgradeFor = (user) => firstHook('upgrade', user);
   // A paid plan's state as its payer sees it: nothing that identifies them at Stripe.
   const billingOut = (b) => b ? { status: b.status, renews_at: b.cancel_at ? null : b.renews_at, ends_at: b.cancel_at } : null;
   function teamSummary(t) {
@@ -894,7 +893,7 @@ export function createShed(opts = {}) {
   // that (base64 adds a third, JSON a little), so a free account can't make the server hold the server-wide maximum.
   // Twice the limit, so a deploy that is a little over still gets a message that says by how much.
   const maxBodyFor = (user) => Math.max(limitsFor(user).deployBytes, store.teamsFor(user.email).length ? teamLimits().deployBytes : 0) * 2 * 1.4 + 64 * 1024;
-  const freeNote = (user) => planFor(user) === 'free' && cfg.site ? ` Need more? ${platformUrl(upgradePath())}` : '';
+  const freeNote = (user) => { const up = planFor(user) === 'free' && upgradeFor(user); return up?.url ? ` Need more? ${platformUrl(up.url)}` : ''; };
 
   // Over HTTPS every Shed cookie carries the __Host- prefix: the browser then refuses one set with a
   // Domain, so an app on a sibling subdomain can't plant ("toss") a session on Shed or on another app.
@@ -905,19 +904,37 @@ export function createShed(opts = {}) {
   }
   const readCookies = (req) => {
     const c = cookies(req);
-    return { shed_session: c[cookieName('shed_session')], shed_app: c[cookieName('shed_app')], shed_seen: c[cookieName('shed_seen')], shed_as: c[cookieName('shed_as')] };
+    return { shed_session: c[cookieName('shed_session')], shed_app: c[cookieName('shed_app')], shed_seen: c[cookieName('shed_seen')], shed_as: c[cookieName('shed_as')], shed_src: c[cookieName('shed_src')] };
   };
+
+
+  // Files an extension serves (its pictures, say), with the same headers as Shed's own.
+  function extAsset(res, p) {
+    const a = extAssets.get(p);
+    if (!a) return false;
+    send(res, 200, a.body, { 'Content-Type': a.type, 'Cache-Control': a.cache || 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+    return true;
+  }
+  // What extensions add to a sign-up's record (where the person came from, say).
+  const signupMeta = (req) => Object.assign({}, ...hooksFor('signup').map((f) => f(req) || {}));
 
   // ------------------------------------------------------------------ platform
   async function platform(req, res, url) {
     const p = url.pathname;
     if (serveAsset(res, p)) return;
     if (ROOT_ICONS.has(p) && (req.method === 'GET' || req.method === 'HEAD')) return serveAsset(res, ROOT_ICONS.get(p));
+    if (extAsset(res, p)) return;
+    if (cfg.site && (p === '/robots.txt' || p === '/sitemap.xml') && (req.method === 'GET' || req.method === 'HEAD')) {
+      const origin = platformUrl('').replace(/\/$/, '');
+      return p === '/robots.txt' ? send(res, 200, robotsTxt(origin), { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' })
+        : send(res, 200, sitemapXml(origin, [...publicPaths(), ...hooksFor('sitemap').flatMap((f) => f())]), { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+    }
     const cookies = readCookies(req);
     const self = sessionUser(cookies.shed_session, 'web');
     // Viewing as someone: only in the admin's own browser, while the admin is signed in.
     const viewing = self && !self.readOnly && cookies.shed_as ? sessionUser(cookies.shed_as, 'web') : null;
     const webUser = viewing?.readOnly && viewing.actor.id === self.id ? viewing : self;
+    for (const f of hooksFor('request')) f(req, res, url, { self });
     if (p === '/admin/view-as' && req.method === 'POST') {
       sameSiteOnly(req);
       if (!isAdmin(self)) throw new HttpError(404, 'Not found.');
@@ -946,11 +963,13 @@ export function createShed(opts = {}) {
       return html(res, 403, pages.message('Read only', null, { detail: READ_ONLY_MSG(webUser) }));
     }
 
+    // An extension's own pages (a public homepage, pricing, billing): before Shed's, so it can answer /.
+    if (await hookHandled('page', req, res, url, webUser)) return;
     if (p === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       // The dashboard's data goes in the page, so it paints complete instead of a placeholder that fills in.
       if (webUser) return html(res, 200, pages.dashboard(webUser, cfg, { onboarding: onboardingFor(webUser), apps: appsFor(webUser), welcome: url.searchParams.get('welcome') === 'solo' && planFor(webUser) === 'solo' }));
-      // The public homepage only where the operator turns it on (SHED_SITE). A company's own Shed opens on its sign-in.
-      return cfg.site ? html(res, 200, pages.home(cfg)) : redirect(res, '/login');
+      // Signed out, / opens on sign-in, unless an extension serves a homepage (the 'page' hook above).
+      return redirect(res, '/login');
     }
     // An app's settings page. The page loads the app over the API, which does the access check.
     const appPath = p.match(/^\/apps\/([^/]+)\/?$/);
@@ -998,7 +1017,7 @@ export function createShed(opts = {}) {
       if (!mayUseServer(email, next)) return back(LOGIN_HELP[403], 403);
       const isNew = !store.userByEmail(email);
       const user = store.ensureUser(email);
-      if (isNew) tel.track('signup', { user, meta: { via: 'google' } });
+      if (isNew) tel.track('signup', { user, meta: { via: 'google', ...signupMeta(req) } });
       tel.track('login', { user, meta: { via: 'google' } });
       res.setHeader('Set-Cookie', [...clear, cookie('shed_session', store.createSession(user.id, 'web'), 30 * 86400)]);
       return redirect(res, next);
@@ -1064,7 +1083,7 @@ export function createShed(opts = {}) {
     // Your account: your address and your passkeys.
     if (p === '/account' && (req.method === 'GET' || req.method === 'HEAD')) {
       if (!webUser) return redirect(res, '/login?next=/account');
-      return html(res, 200, pages.account(webUser, cfg, store.passkeysFor(webUser.id), { plan: planInfo(webUser), upgrade: upgradePath(), billing: (stripe.enabled || stripe.solo) && !!store.billing('solo:' + webUser.email)?.customer }));
+      return html(res, 200, pages.account(webUser, cfg, store.passkeysFor(webUser.id), { plan: planInfo(webUser), upgrade: upgradeFor(webUser)?.url || null, billing: cfg.billing && !!store.billing('solo:' + webUser.email)?.customer }));
     }
     // The six-digit code from the sign-in email, typed into the window that's waiting.
     if (p === '/login/code' && req.method === 'POST') {
@@ -1078,7 +1097,7 @@ export function createShed(opts = {}) {
       if (!row) return html(res, 400, pages.sent(email || '', null, appFor(next), next, { codeError: 'That code didn\'t work. Check the newest email from Shed, or use its link.' }));
       const isNew = !store.userByEmail(row.email);
       const user = store.ensureUser(row.email);
-      if (isNew) tel.track('signup', { user, meta: { via: 'code' } });
+      if (isNew) tel.track('signup', { user, meta: { via: 'code', ...signupMeta(req) } });
       tel.track('login', { user, meta: { via: 'code' } });
       res.setHeader('Set-Cookie', cookie('shed_session', store.createSession(user.id, 'web'), 30 * 86400));
       return redirect(res, next);
@@ -1101,7 +1120,7 @@ export function createShed(opts = {}) {
       const isNew = !store.userByEmail(row.email);
       const user = store.ensureUser(row.email);
       const via = row.device_code ? 'cli' : appFromNext(form.get('next') || '') ? 'app_link' : 'web';
-      if (isNew) tel.track('signup', { user, meta: { via } });
+      if (isNew) tel.track('signup', { user, meta: { via, ...signupMeta(req) } });
       tel.track('login', { user, meta: { via } });
       const t = store.createSession(user.id, 'web');
       res.setHeader('Set-Cookie', cookie('shed_session', t, 30 * 86400));
@@ -1153,7 +1172,7 @@ export function createShed(opts = {}) {
       if (!self) return redirect(res, '/login?next=/admin');
       if (!isAdmin(self)) return html(res, 404, pages.message('Not found.'));
       return html(res, 200, adminPage(tel.usage({ days: 14 }), self, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() },
-        { people: insights.people(), apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s), infra: infraNow() }));
+        { people: insights.people(), apps: insights.apps(), feed: insights.feed(60), extra: hooksFor('adminOverview').map((f) => f()).join(''), appUrl: (s) => appUrl(s), infra: infraNow() }));
     }
     const adminPerson = p.match(/^\/admin\/people\/([^/]+)$/);
     if (adminPerson && req.method === 'GET') {
@@ -1187,18 +1206,9 @@ export function createShed(opts = {}) {
     if (p === '/mcp') return mcpEndpoint(req, res);
     if (await oauth(req, res, url, webUser)) return;
     // The admin API is the admin's own, like the admin pages; everything else is the person being viewed.
-    // Stripe calls this with no session: its signature is the authentication.
-    if (p === '/api/billing/webhook' && req.method === 'POST' && stripe.enabled) {
-      const raw = (await readBody(req, 256 * 1024)).toString();
-      let ev;
-      try { ev = stripe.event(raw, req.headers['stripe-signature']); } catch (e) { return send(res, e.status || 400, JSON.stringify({ error: e.message }), { 'Content-Type': 'application/json' }); }
-      billingEvent(ev);
-      return send(res, 200, '{"received":true}', { 'Content-Type': 'application/json' });
-    }
     if (p.startsWith('/api/')) return api(req, res, url, p.startsWith('/api/admin/') ? self : webUser);
     // For people in a chat: connect Shed to Claude. (/new, the old paste page, is gone: its links land here.)
     if (p === '/connect' && req.method === 'GET') return html(res, 200, pages.connect(cfg, webUser, webUser ? connectionsFor(webUser) : []));
-    if (p === '/migrate' && req.method === 'GET') return html(res, 200, pages.migrate(cfg, webUser));
     if (p === '/new' && req.method === 'GET') return redirect(res, '/connect');
     // Moving from ChatGPT Sites or Claude artifacts: one click opens that chat with the steps written out.
     if (p === '/migrate' && req.method === 'GET') return html(res, 200, pages.migrate(cfg, webUser, mcpUrl));
@@ -1213,39 +1223,6 @@ export function createShed(opts = {}) {
     }
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/skill.md' && req.method === 'GET') return send(res, 200, skillMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
-    if (p === '/pricing' && req.method === 'GET' && cfg.site) return html(res, 200, pages.pricing(cfg, webUser, webUser ? planFor(webUser) : null));
-    // Use cases: the jobs, each with a live demo. Only on Shed Cloud's public site, where the demos are.
-    if (p === '/use-cases' && req.method === 'GET' && cfg.site) return html(res, 200, pages.useCases(cfg, webUser));
-    if (p.startsWith('/use-cases/') && req.method === 'GET' && cfg.site) {
-      const page = pages.useCasePage(cfg, webUser, p.slice('/use-cases/'.length).replace(/\/$/, ''));
-      if (page) return html(res, 200, page);
-    }
-    // ---- Paying for a team: /upgrade (name it), Stripe's page, /upgrade/done (make it), the webhook (keep it current).
-    if (p === '/upgrade' && req.method === 'GET' && stripe.enabled) {
-      const solo = url.searchParams.get('plan') === 'solo' && stripe.solo;
-      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(p + url.search));
-      const plan = planFor(webUser), cancelled = url.searchParams.has('cancelled');
-      if (!webUser.readOnly) tel.track(cancelled ? 'checkout_cancelled' : 'upgrade_viewed', { user: webUser, meta: { plan: solo ? 'solo' : 'team', from: String(url.searchParams.get('from') || '').slice(0, 20) || undefined } });
-      return html(res, 200, upgradePage(webUser, cfg, { solo, plan, canSolo: stripe.solo && plan === 'free', cancelled, apps: store.appsOwnedBy(webUser.id),
-        name: String(url.searchParams.get('name') || '').slice(0, 80), slug: String(url.searchParams.get('slug') || '').slice(0, 40) }));
-    }
-    if (p === '/upgrade/done' && req.method === 'GET' && stripe.enabled) {
-      if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(p + url.search));
-      const id = String(url.searchParams.get('session_id') || '').slice(0, 200);
-      if (!/^cs_\w+$/.test(id)) return redirect(res, '/');
-      const s = await stripe.session(id).catch((e) => { tel.log('error', 'stripe session', { error: e.message }); return e.refused ? 'unknown' : null; });
-      if (s === 'unknown') return redirect(res, '/');
-      // Stripe didn't answer: say so calmly and look again. The webhook switches the plan on in the meantime.
-      if (!s && planFor(webUser) === 'solo') return redirect(res, '/?welcome=solo');
-      if (!s) return html(res, 200, confirmingPage(webUser, cfg, id, Math.max(0, parseInt(url.searchParams.get('try'), 10) || 0)));
-      const solo = s.metadata?.kind === 'solo';
-      if (s.status !== 'complete' && s.payment_status !== 'paid') return redirect(res, `/upgrade?${solo ? 'plan=solo&' : ''}cancelled=1`);
-      // An old link to a plan that has since ended switches nothing back on.
-      if (ENDED.has(s.subscription?.status)) return redirect(res, '/account');
-      if (solo) return redirect(res, provisionSolo(s) ? '/?welcome=solo' : '/account');
-      const team = provisionTeam(s), asked = s.metadata?.team_slug;
-      return redirect(res, `/teams/${encodeURIComponent(team.slug)}?welcome=${s.metadata?.restart ? 'back' : '1'}${asked && asked !== team.slug ? '&asked=' + encodeURIComponent(asked) : ''}`);
-    }
     if ((p === '/privacy' || p === '/terms') && req.method === 'GET' && cfg.legal[p.slice(1)]) {
       const d = cfg.legal[p.slice(1)];
       return html(res, 200, pages.layout(d.title, `${LEGAL_CSS}<article class="narrow legal"><h1 class="h-msg">${pages.esc(d.title)}</h1>${d.html}</article>`, webUser));
@@ -1375,60 +1352,8 @@ export function createShed(opts = {}) {
       tel.track('ai_disconnect', { user });
       return json(res, 200, { ok: true });
     }
-    if (p === '/api/billing/checkout' && m === 'POST') {
-      if (!stripe.enabled) throw new HttpError(404, 'Not found.');
-      if (user.readOnly) throw new HttpError(403, 'Read only.');
-      const body = await readJson(req);
-      limit('checkout:' + user.email, 20, 60 * 60e3, 'Too many tries. Wait a few minutes.');
-      const done = platformUrl('/upgrade/done') + '?session_id={CHECKOUT_SESSION_ID}';
-      const brand = { name: 'Shed', icon: cfg.secure ? platformUrl('/_shed/apple-touch-icon.png') : undefined };
-      if (body.plan === 'solo') {
-        if (!stripe.solo) throw new HttpError(404, 'Not found.');
-        if (planFor(user) === 'solo') throw new HttpError(409, `You're already on ${cfg.planNames.solo}.`);
-        if (planFor(user) !== 'free') throw new HttpError(409, `Your account already has more room than ${cfg.planNames.solo} gives.`);
-        const s = await stripe.checkout({ brand, kind: 'solo', email: user.email, customer: store.billing('solo:' + user.email)?.customer, planName: cfg.planNames.solo, successUrl: done, cancelUrl: platformUrl('/upgrade?plan=solo&cancelled=1') });
-        tel.track('checkout_started', { user, meta: { plan: 'solo' } });
-        return json(res, 200, { url: s.url });
-      }
-      // A team whose plan ended starts paying again: same team, same address.
-      if (body.team) {
-        const { team } = teamFor(String(body.team), user, { admin: true });
-        const b = store.billing(team.slug);
-        if (!b || !ENDED.has(b.status)) throw new HttpError(409, `${team.name} doesn't need a new plan.`);
-        const back = platformUrl(`/teams/${team.slug}`);
-        const s = await stripe.checkout({ brand, email: user.email, slug: team.slug, name: team.name, restart: true, planName: cfg.planNames.team, successUrl: done, cancelUrl: back });
-        tel.track('checkout_started', { user, meta: { team: team.slug, restart: true } });
-        return json(res, 200, { url: s.url });
-      }
-      const slug = String(body.slug || '').trim().toLowerCase();
-      checkTeamSlug(slug);
-      const name = String(body.name || slug).trim().slice(0, 80) || slug;
-      const s = await stripe.checkout({ brand, email: user.email, slug, name, planName: cfg.planNames.team, successUrl: done, cancelUrl: platformUrl('/upgrade') + '?' + new URLSearchParams({ cancelled: '1', name, slug }) });
-      tel.track('checkout_started', { user, meta: { team: slug } });
-      return json(res, 200, { url: s.url });
-    }
-    // Is this team address free? Asked while someone types it, so it's settled before they pay.
-    if (p === '/api/billing/address' && m === 'GET') {
-      if (!stripe.enabled) throw new HttpError(404, 'Not found.');
-      limit('address:' + user.email, 300, 60 * 60e3, 'Too many tries. Wait a few minutes.');
-      checkTeamSlug(String(url.searchParams.get('slug') || ''));
-      return json(res, 200, { ok: true });
-    }
-    // A person's own plan (Solo): Stripe's portal to change the card, see invoices or cancel.
-    if (p === '/api/billing/portal' && m === 'POST') {
-      const b = store.billing('solo:' + user.email);
-      if (!stripe.enabled || !b?.customer) throw new HttpError(404, 'You don\'t pay for a plan of your own.');
-      const s = await stripe.portal(b.customer, platformUrl('/account'));
-      return json(res, 200, { url: s.url });
-    }
-    const portal = p.match(/^\/api\/teams\/([^/]+)\/billing$/);
-    if (portal && m === 'POST') {
-      teamFor(portal[1], user, { admin: true });
-      const b = store.billing(portal[1]);
-      if (!stripe.enabled || !b?.customer) throw new HttpError(404, 'This team isn\'t paid through Stripe.');
-      const s = await stripe.portal(b.customer, platformUrl(`/teams/${portal[1]}`));
-      return json(res, 200, { url: s.url });
-    }
+    // An extension's own API (billing, for one), before the teams API, which it may add to.
+    if (await hookHandled('api', req, res, url, user)) return;
     if (p === '/api/teams' || p.startsWith('/api/teams/')) return teamsApi(req, res, url, user);
     // Passkeys: list, add (options, then the browser's answer), rename, remove.
     if (p === '/api/passkeys' && m === 'GET') return json(res, 200, { passkeys: store.passkeysFor(user.id).map(passkeyOut) });
@@ -1639,88 +1564,6 @@ export function createShed(opts = {}) {
     const counts = { role: store.teamRole(team.slug, user.email), apps: store.teamAppCount(team.slug), members: store.teamMembers(team.slug).length };
     return { ...teamSummary({ ...team, ...counts }), members: store.teamMembers(team.slug),
       apps: store.teamApps(team.slug).map((a) => ({ ...describe(a, user), members: store.members(a.slug).length })) };
-  }
-  // A paid checkout becomes a team, once: the payer is its admin. If its address went to someone else
-  // in the meantime, the team gets a free one nearby rather than failing after payment.
-  function provisionTeam(s) {
-    const md = s.metadata || {};
-    const email = normEmail(md.email || s.customer_details?.email || s.customer_email);
-    const customer = typeof s.customer === 'string' ? s.customer : s.customer?.id || null;
-    const subscription = typeof s.subscription === 'string' ? s.subscription : s.subscription?.id || null;
-    const period = periodOf(s.subscription);
-    const known = store.billingBySubscription(subscription);
-    if (known && store.team(known.team_slug)) {
-      if (period) store.setBilling(known.team_slug, { status: known.status, ...period });
-      return store.team(known.team_slug);
-    }
-    if (md.restart && store.team(md.team_slug)) {
-      const team = store.team(md.team_slug);
-      store.setBilling(team.slug, { customer, subscription, status: 'active', email, renews_at: null, cancel_at: null, ...period });
-      tel.track('team_restarted', { user: store.userByEmail(email), meta: { team: team.slug } });
-      tel.notify(`[Shed] Team is paying again: ${team.name}`, `💳 ${email} restarted ${team.name} (${team.slug}) on ${cfg.planNames.team}.`).catch(() => {});
-      return team;
-    }
-    let slug = String(md.team_slug || '').toLowerCase();
-    if (!SLUG_RE.test(slug) || RESERVED.has(slug)) slug = 'team';
-    const base = slug;
-    for (let i = 0; store.team(slug) || store.app(slug); i++) slug = `${base.slice(0, 34)}-${randomBytes(2).toString('hex')}`;
-    const team = store.createTeam(slug, String(md.team_name || slug).slice(0, 80), store.ensureUser(email), email);
-    store.setBilling(slug, { customer, subscription, status: 'active', email, ...period });
-    tel.track('team_created', { user: store.userByEmail(email), meta: { team: slug, via: 'stripe' } });
-    tel.notify(`[Shed] New paid team: ${team.name}`, `💳 ${email} started ${team.name} (${slug}) on ${cfg.planNames.team}.`).catch(() => {});
-    const page = platformUrl(`/teams/${slug}`), l = cfg.teamPlan;
-    planEmail(email, `${team.name} is ready on Shed`, page, `${team.name} is on ${cfg.planNames.team}${cfg.teamIntroPrice || cfg.teamPrice ? ` (${cfg.teamIntroPrice || cfg.teamPrice})` : ''}, with room for ${l.apps} shared apps and ${l.members} people.\n\nYour team's address: ${teamUrl(slug)}\n\nWhat to do next:\n1. Add people: ${page}\n2. Tell your AI "Put this on Shed for ${team.name}."\n\nTo change your card, see invoices or cancel, choose Billing on your team's page.`);
-    return team;
-  }
-  // A paid Solo checkout: the person's own apps get Solo limits. Billing is kept under "solo:<email>".
-  function provisionSolo(s) {
-    const email = normEmail(s.metadata?.email || s.customer_details?.email || s.customer_email);
-    const user = store.ensureUser(email);
-    const customer = typeof s.customer === 'string' ? s.customer : s.customer?.id || null;
-    const subscription = typeof s.subscription === 'string' ? s.subscription : s.subscription?.id || null;
-    const was = store.billing('solo:' + email), period = periodOf(s.subscription);
-    // Seen before (Stripe retries, and people reload the page they came back to): only its dates can be news.
-    // A plan that has ended stays ended, however often an old checkout is replayed.
-    if (was && subscription && was.subscription === subscription) {
-      if (ENDED.has(was.status)) return false;
-      if (period) store.setBilling('solo:' + email, { status: was.status, ...period });
-      return true;
-    }
-    if (was && !ENDED.has(was.status)) tel.notify(`[Shed] Paid twice for ${cfg.planNames.solo}: ${email}`, `⚠️ ${email} now has two ${cfg.planNames.solo} subscriptions: ${was.subscription} and ${subscription}. Cancel and refund the first one in Stripe.`).catch(() => {});
-    const first = was?.status !== 'active' || user.plan !== 'solo';
-    store.setBilling('solo:' + email, { customer, subscription, status: 'active', email, renews_at: null, cancel_at: null, ...period });
-    if (user.plan !== 'unlimited') store.setPlan(user.id, 'solo');
-    if (first) {
-      tel.track('plan_solo', { user, meta: { via: 'stripe' } });
-      tel.notify(`[Shed] New ${cfg.planNames.solo}: ${email}`, `💳 ${email} is on ${cfg.planNames.solo}.`).catch(() => {});
-      const l = cfg.soloPlan;
-      planEmail(email, `You're on ${cfg.planNames.solo}`, platformUrl('/'), `Thank you. You're on ${cfg.planNames.solo}${cfg.soloPrice ? ` (${cfg.soloPrice})` : ''}, with room for ${l.apps} apps and ${l.data_mb} MB of data in each.\n\nEverything you'd already made is where you left it, at the same links. To add another app, tell your AI "Put this on Shed."\n\nYour apps: ${platformUrl('/')}\nChange your card, see invoices or cancel: ${platformUrl('/account')}`);
-    }
-    return true;
-  }
-  // Tells someone what they just bought. The plan is on whether or not the email arrives.
-  function planEmail(to, subject, link, text) {
-    Promise.resolve().then(() => cfg.sendEmail({ to, subject: subject.replace(/[\r\n]+/g, ' '), text, link, cfg, kind: 'plan' })).catch((e) => tel.log('error', 'plan email', { error: e.message }));
-  }
-  function billingEvent(ev) {
-    const o = ev?.data?.object || {};
-    if (ev.type === 'checkout.session.completed' && o.mode === 'subscription' && (o.payment_status === 'paid' || o.status === 'complete')) {
-      if (o.metadata?.kind === 'solo') provisionSolo(o); else provisionTeam(o);
-    }
-    if (ev.type === 'customer.subscription.updated' || ev.type === 'customer.subscription.deleted') {
-      const b = store.billingBySubscription(o.id) || (o.metadata?.team_slug && store.billing(o.metadata.team_slug));
-      if (!b) return;
-      const status = ev.type === 'customer.subscription.deleted' ? 'canceled' : String(o.status || 'active');
-      store.setBilling(b.team_slug, { status, ...(status === 'canceled' ? { renews_at: null, cancel_at: null } : periodOf(o)) });
-      // Solo ends when the subscription does (it cancels at the end of the paid period): back to Free limits.
-      // Nothing is deleted; apps past the free allowance keep working, new ones wait.
-      if (b.team_slug.startsWith('solo:')) {
-        const u = store.userByEmail(b.team_slug.slice(5));
-        if (u?.plan === 'solo' && status === 'canceled') store.setPlan(u.id, null);
-        return;
-      }
-      if (LAPSED.has(status)) tel.notify(`[Shed] Team payment ${status}: ${b.team_slug}`, `⚠️ ${b.team_slug}'s subscription is ${status}. Nothing was switched off. Decide what to do: /admin`).catch(() => {});
-    }
   }
   function checkTeamSlug(slug) {
     if (!SLUG_RE.test(slug) || RESERVED.has(slug)) throw new HttpError(400, 'A team address is 1-40 lowercase letters, digits or dashes, and not a reserved word.');
@@ -2343,6 +2186,21 @@ export function createShed(opts = {}) {
     }
   }
 
+  // ---------------------------------------------------------------- extensions
+  // What an extension can use. Not a stable API yet: it's what Shed Cloud's own layer needs, kept small.
+  const ctx = {
+    cfg, store, telemetry: tel, insights, pages, HttpError,
+    platformUrl, appUrl, teamUrl, html, json, send, redirect, readBody, readJson, sameSiteOnly, limit,
+    cookie, cookieName, readCookie: (req, name) => cookies(req)[cookieName(name)],
+    planFor, teamFor, teamSummary, checkTeamSlug, normEmail, isAdmin,
+  };
+  const extAssets = new Map();
+  for (const make of opts.extensions || []) {
+    const h = make(ctx) || {};
+    for (const [k, v] of h.assets || []) extAssets.set(k, v);
+    hooks.push(h);
+  }
+  ctx.hooks = hooks;
   const gauges = () => {
     const b = backupStatus(), c = cells.status().cells;
     return { cells_busy_max: Math.max(0, ...c.map((x) => x.busy)), cells_waiting: c.reduce((n, x) => n + x.waiting, 0), cells_restarts: c.reduce((n, x) => n + x.restarts, 0),

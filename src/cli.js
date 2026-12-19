@@ -55,7 +55,7 @@ SDK reference (sign-in, roles, data, live updates): https://github.com/emergenta
 const SIGN_IN = ['email', 'server', 'no-wait', 'wait', 'resend'];
 const OPTIONS = {
   restore: ['data', 'from', 'at', 'app'],
-  serve: ['cells', 'port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts', 'apps-url', 'free-suffix', 'abuse-email', 'contact', 'site', 'free-name', 'team-name', 'team-price', 'legal-dir', 'claude-plugin-url', 'chatgpt-app-url'],
+  serve: ['cells', 'port', 'data', 'base-url', 'org-domain', 'dev', 'allow', 'max-deploy-mb', 'client-ip-header', 'free-plan', 'team-plan', 'admins', 'host', 'alert-emails', 'alert-webhook', 'metrics-port', 'legacy-hosts', 'apps-url', 'free-suffix', 'abuse-email', 'contact', 'free-name', 'team-name', 'legal-dir', 'extensions', 'claude-plugin-url', 'chatgpt-app-url'],
   login: SIGN_IN, deploy: ['name', 'team', ...SIGN_IN], team: ['name', 'admin', 'invite', 'personal'], share: ['add', 'remove', 'invite', 'signed-in', 'domain', 'org', 'public', 'team'],
   rm: ['yes'], feedback: ['kind'], logout: [], whoami: [], init: [], ls: [], info: [], rollback: [], mcp: [],
 };
@@ -115,8 +115,17 @@ export async function main(argv) {
         await restoreShed({ target: backups, dataDir, quick: true });
       }
       const port = Number(args.port || process.env.PORT || 8080);
+      // Extensions (SHED_EXTENSIONS): modules that add to this Shed, such as a public website or billing.
+      // Each default-exports a function that gets the server's context and returns hooks (docs/extensions.md).
+      const extensions = [];
+      for (const spec of String(args.extensions || process.env.SHED_EXTENSIONS || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+        const { pathToFileURL } = await import('node:url');
+        const mod = await import(/^[./]/.test(spec) ? pathToFileURL(path.resolve(spec)).href : spec);
+        if (typeof mod.default !== 'function') throw new Error(`${spec} doesn't default-export a function, so it isn't a Shed extension.`);
+        extensions.push(mod.default);
+      }
       const shed = createShed({
-        port, dataDir, cells: cellCount(args.cells ?? process.env.SHED_CELLS), backups, backupDays: Number(process.env.SHED_BACKUP_DAYS) || undefined, backupFlushMs: Number(process.env.SHED_BACKUP_FLUSH_MS) || undefined, offload: process.env.SHED_OFFLOAD ? process.env.SHED_OFFLOAD === 'on' : undefined, queryMs: process.env.SHED_QUERY_MS ? Number(process.env.SHED_QUERY_MS) : undefined, dev: !!args.dev || process.env.SHED_DEV === '1',
+        port, dataDir, extensions, cells: cellCount(args.cells ?? process.env.SHED_CELLS), backups, backupDays: Number(process.env.SHED_BACKUP_DAYS) || undefined, backupFlushMs: Number(process.env.SHED_BACKUP_FLUSH_MS) || undefined, offload: process.env.SHED_OFFLOAD ? process.env.SHED_OFFLOAD === 'on' : undefined, queryMs: process.env.SHED_QUERY_MS ? Number(process.env.SHED_QUERY_MS) : undefined, dev: !!args.dev || process.env.SHED_DEV === '1',
         baseUrl: args['base-url'] || process.env.SHED_BASE_URL || `http://localhost:${port}`,
         orgDomain: args['org-domain'] || process.env.SHED_ORG_DOMAIN,
         freeSuffix: ['1', 'on', 'true'].includes(String(args['free-suffix'] ?? process.env.SHED_FREE_SUFFIX ?? '').toLowerCase()) || args['free-suffix'] === true,
@@ -127,16 +136,10 @@ export async function main(argv) {
         chatgptAppUrl: args['chatgpt-app-url'] || process.env.SHED_CHATGPT_APP_URL || undefined,
         reviewLogin: { email: process.env.SHED_REVIEW_EMAIL, password: process.env.SHED_REVIEW_PASSWORD },
         openaiChallenge: process.env.SHED_OPENAI_APPS_CHALLENGE || undefined,
-        site: ['1', 'on', 'true'].includes(String(args.site ?? process.env.SHED_SITE ?? '').toLowerCase()) || args.site === true,
         freeName: args['free-name'] || process.env.SHED_FREE_NAME || undefined,
         teamName: args['team-name'] || process.env.SHED_TEAM_NAME || undefined,
-        teamPrice: args['team-price'] || process.env.SHED_TEAM_PRICE || undefined,
-        teamIntroPrice: process.env.SHED_TEAM_INTRO_PRICE || undefined,
-        teamIntroNote: process.env.SHED_TEAM_INTRO_NOTE || undefined,
         soloName: process.env.SHED_SOLO_NAME || undefined,
-        soloPrice: process.env.SHED_SOLO_PRICE || undefined,
         soloPlan: parseSoloPlan(process.env.SHED_SOLO_PLAN ?? 'on'),
-        stripe: { secretKey: process.env.STRIPE_SECRET_KEY, priceId: process.env.STRIPE_PRICE_TEAM, soloPriceId: process.env.STRIPE_PRICE_SOLO, webhookSecret: process.env.STRIPE_WEBHOOK_SECRET, portalConfig: process.env.STRIPE_PORTAL_CONFIG },
         appsUrl: args['apps-url'] || process.env.SHED_APPS_URL || undefined,
         legacyHosts: String(args['legacy-hosts'] || process.env.SHED_LEGACY_HOSTS || '').split(',').filter((h) => h.trim()),
         allowedEmails: allowList(args.allow || process.env.SHED_ALLOWED_EMAILS),

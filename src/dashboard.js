@@ -2,7 +2,7 @@
 // an app can live (a team, your own, shared with you), and a grid instead of a list per place.
 import { esc, layout, clientBase, KEY_ICON, PASSKEY_JS, BILLING_JS } from './pages.js';
 import { agentPrompt, promptBox, PROMPT_CSS } from './onboard.js';
-import { SUN_CSS } from './home.js';
+import { SUN_CSS } from './landing-css.js';
 
 /** The yellow header with tabs along its bottom edge, and the app cards. Shared with an app's page and a team's. */
 export const BAND_CSS = `${SUN_CSS}
@@ -133,7 +133,7 @@ ${initial?.welcome ? `<section class="paid" id="paid" role="status"><div><h2>You
 <div>
   <div><p class="bub">“Add a due date to my tracker.”</p><p>It updates the app, and the link stays the same.</p></div>
   <div><p class="bub">“Who signed up this week?”</p><p>It looks in your app’s entries, and can check for errors people hit too.</p></div>
-  <div><p class="bub">“Make a lunch order and put it on Shed.”</p><p>${cfg.site ? '<a href="/use-cases">See some examples</a> or <a href="/docs/build-an-app">build one step by step</a>.' : 'Or <a href="/docs/build-an-app">build one step by step</a>.'}</p></div>
+  <div><p class="bub">“Make a lunch order and put it on Shed.”</p><p>${cfg.examplesUrl ? `<a href="${esc(cfg.examplesUrl)}">See some examples</a> or <a href="/docs/build-an-app">build one step by step</a>.` : 'Or <a href="/docs/build-an-app">build one step by step</a>.'}</p></div>
 </div></section>
 </div>
 

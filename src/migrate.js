@@ -3,7 +3,7 @@
 // written out, and the AI does the moving through Shed's connector. Nothing here is Shed Cloud's own:
 // the prompts name whichever server this is.
 import { esc, layout, siteNav } from './pages.js';
-import { LANDING_CSS } from './home.js';
+import { LANDING_CSS } from './landing-css.js';
 
 const host = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 

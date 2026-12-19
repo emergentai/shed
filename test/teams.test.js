@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createShed } from '../src/server.js';
-import { parseFreePlan, parseTeamPlan, TEAM_DEFAULTS, plans } from '../src/plans.js';
+import { parseFreePlan, parseTeamPlan, TEAM_DEFAULTS } from '../src/plans.js';
 import { allowList } from '../src/cli.js';
 
 let shed, port, base, dataDir;
@@ -29,7 +29,7 @@ before(async () => {
     }
     return realFetch(url, init);
   };
-  shed = createShed({ freeName: 'Cloud Free', teamName: 'Cloud Team', teamPrice: '$25 per team / month, flat',
+  shed = createShed({ freeName: 'Cloud Free', teamName: 'Cloud Team',
     port, dataDir, baseUrl: `http://${base}`, sendEmail: (m) => mails.push(m), log: () => {},
     adminEmails: allowList('boss@shed.dev'),
     freePlan: parseFreePlan('apps=1'),
@@ -79,24 +79,8 @@ test('team plan spec: defaults are 20 apps, and typos are refused', () => {
   assert.equal(parseTeamPlan('on').apps, 20);
   assert.equal(parseTeamPlan('apps=7').apps, 7);
   assert.throws(() => parseTeamPlan('aps=7'), /SHED_TEAM_PLAN/);
-  const team = plans({ planNames: { free: 'Cloud Free', team: 'Cloud Team' }, teamPrice: '$25 per team / month, flat' }).find((p) => p.id === 'team');
-  assert.equal(team.price, '$25');
-  assert.equal(team.per, 'per team / month, flat');
-  assert.equal(plans({}).find((p) => p.id === 'team').name, 'Team plan', 'no Shed Cloud names by default');
-  assert.equal(team.cta, 'Reach out');
-  assert.equal(team.was, undefined);
-  assert.equal(team.bigger, null, 'no "talk to us" line without billing: the button already goes there');
 });
 
-test('team plan: an introductory price shows with the usual one struck out, and a bigger team is pointed at the contact', () => {
-  const cfg = { planNames: { free: 'Cloud Free', team: 'Cloud Team' }, billing: true, contact: 'https://example.com/talk',
-    teamPrice: '$49 per team / month, flat', teamIntroPrice: '$25 per team / month, flat', teamIntroNote: 'Founding price.' };
-  const team = plans(cfg).find((p) => p.id === 'team');
-  assert.deepEqual([team.price, team.was, team.per, team.note], ['$25', '$49', 'per team / month, flat', 'Founding price.']);
-  assert.equal(team.bigger.href, 'https://example.com/talk');
-  assert.equal(team.bigger.text({ members: 10 }), 'More than 10 people? Talk to us.');
-  assert.match(team.lines({}, { ...TEAM_DEFAULTS, files_mb: 5120, versions: 30 }, 'x.dev').join('|'), /share one set of records.*5 GB files per app, last 30 versions/);
-});
 
 test('only a Shed admin can switch a team on; everyone else is pointed at the server\'s contact', async () => {
   const r = await req('POST', base, '/api/teams', { headers: auth(lead), body: { slug: 'acme', name: 'Acme' } });

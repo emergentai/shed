@@ -4,7 +4,7 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 
 export const REPO = 'https://github.com/emergentai/shed';
 // The public pages' nav: four links, no more.
-export const siteNav = (cfg) => [...(cfg?.site ? [['/use-cases', 'Use cases'], ['/pricing', 'Pricing']] : []), ['/docs', 'Docs'], [REPO, 'GitHub']];
+export const siteNav = (cfg) => [...(cfg?.siteLinks || []), ['/docs', 'Docs'], [REPO, 'GitHub']];
 
 // A lean-to shed: one sloping roof, a plank wall, a door. Not a house icon.
 const MARK = `<svg viewBox="0 0 28 26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="square">
@@ -101,9 +101,16 @@ const THEME_JS = `(() => {
   });
 })();`;
 
+// What a link to a public page shows when it's pasted into a chat, a post or a search result. The server
+// fills in the parts that need its own address (canonical link, og:url, the picture's full URL) where it
+// finds the marker; opts.image is a picture on this server, such as '/_shed/demos/crm.jpg'.
+const shareTags = (title, opts) => `<meta property="og:type" content="website"><meta property="og:site_name" content="Shed">`
+  + `<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(opts.description)}">`
+  + `<!--sh-share:${String(opts.image || '').replace(/[^\w./@-]/g, '')}-->`;
+
 export function layout(title, body, user, opts = {}) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} — Shed</title>${opts.description ? `<meta name="description" content="${esc(opts.description)}">` : ''}${opts.head || ''}
+<title>${esc(title)} — Shed</title>${opts.description ? `<meta name="description" content="${esc(opts.description)}">${shareTags(title, opts)}` : ''}${opts.head || ''}
 <link rel="icon" href="/_shed/favicon.svg" type="image/svg+xml"><link rel="icon" href="/_shed/favicon.ico" sizes="48x48"><link rel="apple-touch-icon" href="/_shed/apple-touch-icon.png">
 <meta name="theme-color" content="#f4f4f0" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#12110d" media="(prefers-color-scheme: dark)">
 <script>try { const t = localStorage.getItem('shed-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
@@ -136,15 +143,13 @@ export function cmd(lines) {
 
 export const server = (cfg) => `${cfg.proto}//${cfg.baseHost}`;
 
-export { home } from './home.js';
-export { start, pricing } from './onboard.js';
-export { useCases, useCasePage } from './usecases.js';
+export { start } from './onboard.js';
 export { dashboard } from './dashboard.js';
 export { appPage } from './app-page.js';
 export { connect } from './connect.js';
 export { migrate } from './migrate.js';
 export { teamPage, teamHome } from './teams.js';
-import { SUN_CSS } from './home.js';
+import { SUN_CSS } from './landing-css.js';
 import { DEFAULT_SERVER } from './client.js';
 
 // A quiet way to report an app for abuse, on Shed's own pages about that app (Shed adds nothing to apps' pages).
@@ -270,7 +275,7 @@ function planBox(plan, cfg, { billing, upgrade }) {
     : plan.name === 'free' && apps && used >= apps ? 'Your apps keep running. To add another, make room or upgrade.' : '';
   const teams = plan.teams.map((t) => `<li><span><b>${esc(t.name)}</b> <span class="sh-mute">${esc(t.plan)} · ${t.usage.apps}${t.limits.apps ? ` of ${t.limits.apps}` : ''} apps</span></span><a href="/teams/${esc(t.slug)}">${t.role === 'admin' ? 'Manage' : 'Open'}</a></li>`).join('');
   return `<section class="plan-box${late ? ' is-late' : ''}"><div class="plan-top"><div><h2>${esc(plan.label)}</h2>${price ? `<span class="sh-mono sh-mute">${esc(price)}</span>` : ''}</div>
-    <div class="row">${billing ? `<button class="${late ? '' : 'is-quiet '}is-small" id="billing">${late ? 'Update card' : b.ends_at ? `Keep ${esc(plan.label)}` : 'Billing'}</button>` : ''}${plan.name === 'free' && cfg.site ? `<a class="sh-btn is-small" href="${esc(upgrade)}${upgrade.includes('?') ? '&' : '?'}from=account">Upgrade</a>` : ''}</div></div>
+    <div class="row">${billing ? `<button class="${late ? '' : 'is-quiet '}is-small" id="billing">${late ? 'Update card' : b.ends_at ? `Keep ${esc(plan.label)}` : 'Billing'}</button>` : ''}${plan.name === 'free' && upgrade ? `<a class="sh-btn is-small" href="${esc(upgrade)}${upgrade.includes('?') ? '&' : '?'}from=account">Upgrade</a>` : ''}</div></div>
     ${apps ? `<div class="plan-bar"><i style="width:${Math.min(100, Math.round((used / apps) * 100))}%"></i></div><p class="sh-mono">${used} of ${apps} apps</p>` : ''}
     ${next ? `<p>${esc(next)}</p>` : ''}<p class="form-error" id="billing-error" role="alert" hidden></p>${teams ? `<ul>${teams}</ul>` : ''}</section>`;
 }
@@ -282,7 +287,7 @@ const PLAN_CSS = `<style>
 </style>`;
 
 // Your account: who you're signed in as, and the passkeys that can sign you in.
-export function account(user, cfg, passkeys, { plan = null, billing = false, upgrade = '/pricing' } = {}) {
+export function account(user, cfg, passkeys, { plan = null, billing = false, upgrade = null } = {}) {
   return layout('Your account', `
 <div class="narrow">
   <h1 class="h-msg">Account</h1>

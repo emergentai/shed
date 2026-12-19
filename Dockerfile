@@ -7,7 +7,6 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY bin ./bin
 COPY src ./src
 COPY sdk ./sdk
-COPY site ./site
 COPY docs/*.md ./docs/
 COPY deploy/entrypoint.sh /entrypoint.sh
 ENV SHED_DATA=/data PORT=8080 NODE_NO_WARNINGS=1

@@ -18,7 +18,7 @@ const freePort = () => new Promise((r) => { const s = http.createServer().listen
 before(async () => {
   port = await freePort();
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-ai-'));
-  shed = createShed({ port, dataDir, baseUrl: ORIGIN, sendEmail: () => {}, log: () => {}, requestLog: false, site: true, freePlan: { apps: 3, deploy_mb: 5, records: 10000, data_mb: 10, versions: 5 } });
+  shed = createShed({ port, dataDir, baseUrl: ORIGIN, sendEmail: () => {}, log: () => {}, requestLog: false, freePlan: { apps: 3, deploy_mb: 5, records: 10000, data_mb: 10, versions: 5 } });
   await shed.listen(port, '127.0.0.1');
 });
 after(async () => { await shed.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
@@ -334,7 +334,6 @@ test('a chat app with a reserved title gets another address', async () => {
 
 test('onboarding pages point people in chats at the connector', async () => {
   assert.match((await req('GET', '/connect')).text, /http:\/\/shed\.test\/mcp/);
-  assert.match((await req('GET', '/')).text, /href="\/connect">Connect Claude or ChatGPT</);
   assert.match((await req('GET', '/start')).text, /href="\/connect">Connect your AI</);
   const dash = await req('GET', '/', { headers: { cookie: webCookie('new@acme.com') } });
   assert.match(dash.text, /Connect your AI</);
