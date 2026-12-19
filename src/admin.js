@@ -116,6 +116,7 @@ main.page:has(.adm) { padding-top: 0 }
 .p-head h1 { font: 800 26px/1.1 var(--sans); font-stretch: 110%; margin: 0; overflow-wrap: anywhere }
 .p-head > * { margin: 0 }
 .p-head .back { flex-basis: 100%; font: 400 12.5px/1 var(--mono) }
+.p-head .plan-set { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font: 400 12.5px/1.5 var(--mono) }
 .p-head .facts { flex-basis: 100%; font: 400 12.5px/1.5 var(--mono); color: var(--mute) }
 .p-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 32px; align-items: start }
 @media (max-width: 980px) { .p-grid { grid-template-columns: 1fr } }
@@ -473,7 +474,17 @@ ${st.top_apps.length ? `<table class="mini"><thead><tr><th>App</th><th class="nu
 }
 
 // /admin/people/<id>: everything one person has done, on one screen.
-export function personPage(p, user, { appUrl = (s) => `/apps/${encodeURIComponent(s)}`, now = Date.now() } = {}) {
+// The plan picker on a person's page: what they're on now, and a way to change it by hand (a gift, a
+// refund, a friend). It writes users.plan only: Stripe is never touched, so nothing is charged or cancelled.
+function planForm(p, plan) {
+  if (!plan || !p.id) return '';
+  const opt = ([v, label]) => `<option value="${esc(v)}"${(p.plan || '') === v ? ' selected' : ''}>${esc(label)}</option>`;
+  return `<form method="post" action="/admin/people/plan" class="plan-set"><input type="hidden" name="person" value="${esc(p.id)}">
+<label>Plan <select name="plan">${plan.options.map(opt).join('')}</select></label><button class="is-small">Set plan</button>
+<span class="mute">On ${esc(plan.now)} now.${plan.paying ? ` Pays through Stripe (${esc(plan.paying)}): this doesn't cancel or refund it.` : ' No charge: Stripe isn\'t involved.'}</span></form>`;
+}
+
+export function personPage(p, user, { appUrl = (s) => `/apps/${encodeURIComponent(s)}`, now = Date.now(), plan = null } = {}) {
   const max = Math.max(1, ...p.daily.map((d) => d.build + d.share + d.use + d.other + d.trouble));
   const GROUPS = [['build', 'Published or changed an app'], ['share', 'Shared or invited'], ['use', 'Opened apps, added entries'], ['other', 'Signed in, settings'], ['trouble', 'Errors and limits']];
   const activeDays = p.daily.filter((d) => d.build + d.share + d.use + d.other).length;
@@ -482,7 +493,8 @@ export function personPage(p, user, { appUrl = (s) => `/apps/${encodeURIComponen
   const body = `<div class="adm">
 <div class="p-head"><a class="back" href="/admin#people">← All people</a><h1>${esc(p.email)}</h1>${stage(p.stage)}${tags(p)}
 <div class="facts">Joined ${esc(day(p.created_at))}${p.via ? ' via ' + esc(p.via.replace('_', ' ')) : ''} · last seen ${ago(p.last_seen, now)} · ${n(p.logins)} sign-ins${p.plan ? ' · plan ' + esc(p.plan) : ''}${p.passkeys ? ` · ${n(p.passkeys)} passkey${p.passkeys === 1 ? '' : 's'}` : ''} · <a href="mailto:${esc(p.email)}">email them</a></div>
-${p.id && p.id !== user.id ? `<form method="post" action="/admin/view-as" class="view-as-start"><input type="hidden" name="person" value="${esc(p.id)}"><button class="is-small" title="For security or a terms-of-service review: see Shed as they see it for up to an hour, their apps, settings and data. Nothing can be changed, and it's logged.">View as them, read only</button></form>` : ''}</div>
+${p.id && p.id !== user.id ? `<form method="post" action="/admin/view-as" class="view-as-start"><input type="hidden" name="person" value="${esc(p.id)}"><button class="is-small" title="For security or a terms-of-service review: see Shed as they see it for up to an hour, their apps, settings and data. Nothing can be changed, and it's logged.">View as them, read only</button></form>` : ''}
+${planForm(p, plan)}</div>
 <div class="kpis">
   ${kpi('Apps', n(p.apps), `${n(p.shared_apps)} shared with someone`)}
   ${kpi('Publishes', n(p.publishes), p.via_ai ? `${n(p.via_ai)} from a chat` : p.last_publish ? `last ${ago(p.last_publish, now)}` : 'none yet')}

@@ -560,6 +560,10 @@ export function createShed(opts = {}) {
   // ---------------------------------------------------------------- plans
   // A person's own apps are on 'free' (Cloud Free limits), 'unlimited' (the server's limits) or
   // 'self-hosted' (no plans at all). Apps that belong to a team are on Cloud Team, whoever made them.
+  // The plans an admin can give someone by hand, as [users.plan value, label]. '' is the default.
+  function adminPlans() {
+    return [['', `Default (${cfg.planNames.free}, or no limits on the allow list)`], ['solo', cfg.planNames.solo], ['unlimited', 'No limits']];
+  }
   function planFor(user) {
     if (!cfg.freePlan) return 'self-hosted';
     if (!user) return 'unlimited'; // an app whose creator is gone keeps the server's limits
@@ -931,6 +935,21 @@ export function createShed(opts = {}) {
       tel.track('view_as_start', { user: self, meta: { as: person.email } });
       return redirect(res, '/');
     }
+    // An admin sets someone's plan by hand: users.plan only, never Stripe. '' puts them back on the default.
+    if (p === '/admin/people/plan' && req.method === 'POST') {
+      sameSiteOnly(req);
+      if (!isAdmin(self) || !cfg.freePlan) throw new HttpError(404, 'Not found.');
+      const form = new URLSearchParams((await readBody(req, 4096)).toString());
+      const person = store.userById(String(form.get('person') || ''));
+      if (!person) return html(res, 404, pages.message('Nobody by that name.', '/admin#people', { linkText: 'All people' }));
+      const to = String(form.get('plan') || '');
+      if (!adminPlans().some(([v]) => v === to)) throw new HttpError(400, `"${to}" isn't a plan.`);
+      if ((person.plan || '') !== to) {
+        store.setPlan(person.id, to || null);
+        tel.track('plan_set', { user: person, meta: { from: person.plan || null, to: to || null, by: self.email } });
+      }
+      return redirect(res, `/admin/people/${encodeURIComponent(person.id)}`);
+    }
     if (p === '/admin/view-as/stop' && req.method === 'POST') {
       sameSiteOnly(req);
       if (cookies.shed_as) store.deleteSession(cookies.shed_as);
@@ -1161,7 +1180,10 @@ export function createShed(opts = {}) {
       if (!isAdmin(self)) return html(res, 404, pages.message('Not found.'));
       const person = insights.person(decodeURIComponent(adminPerson[1]));
       if (!person) return html(res, 404, pages.message('Nobody by that name.', '/admin#people', { linkText: 'All people' }));
-      return html(res, 200, personPage(person, self, { appUrl: (s) => appUrl(s) }));
+      const u = person.id && store.userById(person.id);
+      const paid = u && store.billing('solo:' + u.email);
+      const plan = u && cfg.freePlan ? { options: adminPlans(), now: planInfo(u).label, paying: paid && paid.status !== 'canceled' ? paid.status : null } : null;
+      return html(res, 200, personPage(person, self, { appUrl: (s) => appUrl(s), plan }));
     }
     // Feedback: anyone may send it, signed in or not. A plain form, so it works without JavaScript.
     // /abuse: the address to give anyone who needs to report an app (a stable link for abuse desks and lists).
