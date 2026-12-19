@@ -198,3 +198,9 @@ test('an app can be deleted from the dashboard (web session) and over MCP, only 
   assert.equal((await req('GET', base, '/api/apps/gone-soon', { headers: auth(owner) })).status, 404);
   assert.ok(handleMessage, 'mcp module loads');
 });
+
+test('shed rm says which app is missing, and names the app before deleting it', async () => {
+  const { main } = await import('../src/cli.js');
+  await assert.rejects(main(['rm']), /^Error: Missing <app>\.$/);
+  await assert.rejects(main(['rm', 'my-app']), /^Error: This deletes my-app, its versions and its data\. Add --yes to confirm\.$/);
+});

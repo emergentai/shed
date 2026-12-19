@@ -289,8 +289,9 @@ export async function main(argv) {
       return;
     }
     case 'rm': {
-      if (!args.yes) throw new Error('This deletes the app, its versions and its data. Add --yes to confirm.');
-      await request('DELETE', `/api/apps/${need(rest[0], 'app')}`);
+      const slug = need(rest[0], 'app');
+      if (!args.yes) throw new Error(`This deletes ${slug}, its versions and its data. Add --yes to confirm.`);
+      await request('DELETE', `/api/apps/${slug}`);
       console.log(`Deleted ${rest[0]}.`);
       return;
     }
