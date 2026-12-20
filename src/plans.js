@@ -67,7 +67,7 @@ export function plans(cfg) {
   const t = intro ? { price: intro.price, per: intro.per || list.per, was: cfg.teamPrice ? list.price : null, note: cfg.teamIntroNote || null } : list;
   out.push({ id: 'team', name: names.team, ...t, per: t.per || 'set up with you', for: 'For a business', cta: cfg.billing ? 'Start a team' : 'Reach out', href: cfg.billing ? '/upgrade' : cfg.contact || '/feedback',
     // More people than the plan holds: the server's contact, when it has one.
-    bigger: cfg.billing && cfg.contact ? { text: (tp) => `More than ${tp.members} people? Talk to us.`, href: cfg.contact } : null,
+    bigger: cfg.billing && cfg.contact ? { text: (tp) => `More than ${tp.members} people? Talk to us.`, href: 'https://emergentai.ca/schedule' } : null,
     lines: (f, tp, host) => ['Everyone’s apps share one set of records', 'Everyone builds, with their own AI', `${tp.apps} apps, up to ${tp.members} members`, `${gb(tp.files_mb ?? 1024)} files per app, last ${tp.versions} versions`, `A team address: you.${host}`] });
   return out;
 }

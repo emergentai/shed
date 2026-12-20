@@ -93,7 +93,7 @@ test('team plan: an introductory price shows with the usual one struck out, and 
     teamPrice: '$49 per team / month, flat', teamIntroPrice: '$25 per team / month, flat', teamIntroNote: 'Founding price.' };
   const team = plans(cfg).find((p) => p.id === 'team');
   assert.deepEqual([team.price, team.was, team.per, team.note], ['$25', '$49', 'per team / month, flat', 'Founding price.']);
-  assert.equal(team.bigger.href, 'https://example.com/talk');
+  assert.equal(team.bigger.href, 'https://emergentai.ca/schedule');
   assert.equal(team.bigger.text({ members: 10 }), 'More than 10 people? Talk to us.');
   assert.match(team.lines({}, { ...TEAM_DEFAULTS, files_mb: 5120, versions: 30 }, 'x.dev').join('|'), /share one set of records.*5 GB files per app, last 30 versions/);
 });
