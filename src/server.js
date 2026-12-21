@@ -39,7 +39,8 @@ import { verifyRegistration, verifyAssertion, PasskeyError, ALGS, b64u, deviceNa
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SDK_DIR = path.join(HERE, '..', 'sdk');
-const SDK = fs.readFileSync(path.join(SDK_DIR, 'shed.js'));
+// The SDK: shed.js, then shed.integrations (integrations.js).
+const SDK = Buffer.concat([fs.readFileSync(path.join(SDK_DIR, 'shed.js')), Buffer.from('\n'), fs.readFileSync(path.join(SDK_DIR, 'integrations.js'))]);
 const DEMO_DIR = path.join(HERE, '..', 'site', 'demos');
 // Public, cacheable design assets served on every host, so apps and Shed's own pages share one look.
 const ASSETS = new Map([

@@ -352,6 +352,12 @@ await shed.db('claims').add({ amount: 42, receipt });
 
 Images, PDFs, audio, video and plain text open in the browser; anything else, HTML included, downloads. Owners see and remove uploads on the app's page in Shed, and **Download everything** there includes the list. Sizes are in [Limits](limits.md).
 
+## Integrations
+
+### `shed.integrations` (beta)
+
+Hand a message to a service people already use. `shed.integrations.list()` names the ones there are, and each has `open({ … })`: the service opens with the message written, and the person taps send. For example `shed.integrations.whatsapp.open({ to, text })`. See [Integrations](integrations.md).
+
 ## Errors
 
 ### Error handling

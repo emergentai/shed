@@ -91,7 +91,7 @@ export function withSdk(html, { shareSaved = false } = {}) {
     s = head ? s.replace(head[0], head[0] + tags) : tags + s;
   }
   const needsStorage = /window\.storage|\bstorage\.(get|set|list|delete)\(/.test(s) && !s.includes('/_shed/storage.js');
-  const needsSdk = !s.includes('/_shed/sdk.js') && (needsStorage || /\bshed\.(db|me|can|login|on|files)\b/.test(s));
+  const needsSdk = !s.includes('/_shed/sdk.js') && (needsStorage || /\bshed\.(db|me|can|login|on|files|integrations)\b/.test(s));
   if (!needsSdk && !needsStorage) return s;
   const tags = (needsSdk ? '<script src="/_shed/sdk.js"></script>' : '') + (needsStorage ? '<script src="/_shed/storage.js"></script>' : '');
   const head = s.match(/<head[^>]*>/i);
