@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { request, deployDir, shareNote, teamNote, shareWarnings, STARTER, login, loadConfig, DEFAULT_SERVER } from './client.js';
 import { access, planUsage } from './cli.js';
+import { GUIDE } from './integrations.js';
 
 const INSTRUCTIONS = `Shed hosts small web apps and shares them like a Google Doc.
 An app is a folder with an index.html (plus any static files). Inside the page, load <script src="/_shed/sdk.js"></script> to get:
@@ -17,6 +18,7 @@ To let editors add records but change only their own, put "rules": { "<collectio
 To share with named people, use add with invite: true, so Shed emails each one a link that signs them in and opens the app. For a team whose emails you don't have, use signin_role "editor" (plus signin_domain "theircompany.com" to keep it to that company): anyone who signs in with the link can post, and every record shows who wrote it.\nOptional look: <link rel="stylesheet" href="/_shed/kit.css"> gives paper/ink styling, square controls, and classes .sh-label, .sh-tape, .sh-cmd, .sh-note, table.sh-ledger.
 Deploy with shed_deploy, then shed_share to give people access. Deploys of the same folder update the same app.\nTo read or fill an app's data (import a list, add test data, record what the user tells you), use shed_data, shed_add_entries, shed_update_entry and shed_remove_entries. They follow the app's rules, as if typed into the page.
 Not signed in? Ask the user for their email, call shed_login, and tell them to click the link in the email "Sign in to Shed" and approve the code. Then carry on: the next tool call finishes the sign-in. Cloud Free is $0 and needs no card.
+${GUIDE}
 Full agent guide: ${DEFAULT_SERVER}/start.md`;
 
 const TOOLS = [

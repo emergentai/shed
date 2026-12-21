@@ -17,7 +17,7 @@ const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs'
 // The sidebar, in reading order. Prev/next follow this order too.
 export const SECTIONS = [
   ['Get started', ['index', 'quickstart', 'ai-apps', 'build-an-app', 'agents']],
-  ['Guides', ['sharing', 'teams', 'deploys', 'styling']],
+  ['Guides', ['sharing', 'teams', 'deploys', 'styling', 'integrations']],
   ['Reference', ['sdk', 'cli', 'limits']],
   ['Run Shed', ['security', 'self-host', 'operations', 'troubleshooting']],
 ];

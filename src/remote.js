@@ -6,6 +6,7 @@
 // Transport: Streamable HTTP, stateless (each POST is answered with JSON). Auth: OAuth (oauth.js).
 import { filesFromChat, slugFromTitle } from './wrap.js';
 import { HttpError } from './errors.js';
+import { GUIDE } from './integrations.js';
 
 export const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const MAX_CODE_CHARS = 120000;
@@ -49,6 +50,10 @@ Moving an app from ChatGPT Sites or a Claude artifact to Shed (the user says "mo
 4. Bring the data if the user has it: they paste or upload an export (JSON or CSV). Add it with add_entries, using the collection and field names the new page uses (500 per call). For window.storage data, add to collection "storage" as { key, value } records.
 5. Ask who had access, and share the same way with share_app. On Shed they don't need a ChatGPT or Claude account, and people can be given "edit".
 6. Offer what's new: emailing the user new entries, visitors. Say plainly what can't come over (AI calls inside the page, scheduled jobs, server code calling outside services, a custom domain), then give the link and suggest they check it before turning off the old one.
+
+${GUIDE}
+Guide: ${origin}/docs/integrations
+
 Help: ${origin}/docs/ai-apps`;
 
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });

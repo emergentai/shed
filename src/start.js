@@ -142,6 +142,7 @@ Ask the person before changing their agent's settings.
 
 - All the docs, for agents: ${server}/docs/llms.txt
 - SDK reference: ${server}/docs/sdk.md
+- Integrations (beta), e.g. a WhatsApp reminder button: ${server}/docs/integrations.md
 - CLI reference: ${server}/docs/cli.md
 - Limits and every error message: ${server}/docs/limits.md
 `;
