@@ -57,6 +57,10 @@ Viewers read, editors write, and owners deploy and share. A viewer's write fails
 | Terminal | `shed login` shows a code; you approve the page that shows the same one. | 365 days. `shed logout` removes it from that machine but doesn't revoke it on the server. |
 | AI apps (MCP) | OAuth with PKCE. Disconnect on `/connect` to revoke. | An hour at a time, until 60 days unused |
 
+## Where people came from
+
+On a first visit Shed may keep one word in a cookie for 30 days, such as `chatgpt` or `direct`, and save it with the person's sign-up so the admin can see which channels bring people. It is the same word for everyone from that channel, so it identifies no one. The referring address, the query string and the visitor's network address are never stored. Anonymous visitors to an app are counted per day under a pseudonym that changes daily and is never kept: only the daily count is.
+
 ## Services Shed calls
 
 Depending on its settings, Shed calls an email provider ([Resend](https://resend.com)) for sign-in and invite emails, and Google if "Continue with Google" is on. Nothing goes to analytics or tracking services.

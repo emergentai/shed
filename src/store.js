@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS files (
 CREATE TABLE IF NOT EXISTS visits (
   app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, day INTEGER NOT NULL, visitor TEXT NOT NULL, email TEXT,
   views INTEGER NOT NULL, last_at INTEGER NOT NULL, PRIMARY KEY (app_slug, day, visitor));
+-- Anonymous visitor-days per app and day: how many different pseudonyms, kept after the visits table is purged. Counts only; no pseudonym is kept.
+CREATE TABLE IF NOT EXISTS reach_days (
+  app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, day INTEGER NOT NULL, visitors INTEGER NOT NULL, PRIMARY KEY (app_slug, day));
 -- What each app's own database holds, per author ('' for no one), kept here so admin pages can add up across apps
 -- without opening every app's file. Recounted from the app's file whenever the server first opens it.
 CREATE TABLE IF NOT EXISTS record_stats (
@@ -116,7 +119,8 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
     CREATE INDEX IF NOT EXISTS sessions_expires ON sessions(expires_at);
     CREATE INDEX IF NOT EXISTS login_tokens_expires ON login_tokens(expires_at);
     CREATE INDEX IF NOT EXISTS login_tokens_email ON login_tokens(email);
-    CREATE INDEX IF NOT EXISTS visits_day ON visits(day);`);
+    CREATE INDEX IF NOT EXISTS visits_day ON visits(day);
+    CREATE INDEX IF NOT EXISTS visits_email ON visits(email) WHERE email IS NOT NULL;`);
   // Before 0.6 the no-limits plan was stored as 'team'; that name now means Cloud Team, which comes from membership.
   db.exec("UPDATE users SET plan = 'unlimited' WHERE plan = 'team'");
   // Statements are prepared once and kept: a page view runs half a dozen of them.
@@ -406,6 +410,12 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
       return { days, people, total };
     },
     purgeVisits(beforeDay) { q('DELETE FROM visits WHERE day < ?').run(beforeDay); },
+    // Freeze each complete day's anonymous visitor count before the visits behind it are purged. Safe to repeat.
+    rollupReach(fromDay, beforeDay) {
+      settle();
+      q(`INSERT INTO reach_days SELECT app_slug, day, COUNT(DISTINCT visitor) FROM visits WHERE email IS NULL AND day >= ? AND day < ? GROUP BY app_slug, day
+        ON CONFLICT (app_slug, day) DO UPDATE SET visitors = excluded.visitors`).run(fromDay, beforeDay);
+    },
 
     // ---- teams (Cloud Team): a name, an address, members and their apps
     team(slug) { return slug ? q('SELECT * FROM teams WHERE slug = ?').get(slug) : undefined; },

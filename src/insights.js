@@ -6,15 +6,10 @@
 //   apps()        every app, with its owner, sharing, visitors and entries
 //   feed(n)       the latest things people did, across the server
 import { clientLabel } from './oauth.js';
+import { STAGES, stageOf, oursMatcher, kindOf, createGrowth, T, SOURCE_IDS } from './growth.js';
+export { STAGES };
 
 const DAY = 864e5;
-export const STAGES = [
-  ['reached', 'Reached someone', 'Someone else opened an app they made'],
-  ['shared', 'Shared', 'Shared an app, nobody else has opened it yet'],
-  ['published', 'Published', 'Put an app online, not shared yet'],
-  ['visitor', 'Visitor', 'Opened apps others shared with them, made none'],
-  ['signed_up', 'Signed up', 'Signed in, nothing else yet'],
-];
 
 // Plain words for an event, for the feed and a person's timeline.
 export function describe(e) {
@@ -72,7 +67,7 @@ export function access(a, members) {
   return members ? `${members} ${members === 1 ? 'person' : 'people'}` : 'just them';
 }
 
-export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
+export function createInsights({ db, now = Date.now, isAdmin = () => false, ours = oursMatcher({ isAdmin }) }) {
   const hasTable = (t) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
   // Who opened which app, per day. Servers without the visits table fall back to telemetry's
   // app_open events: signed-in non-owners only, once a day, with no page-view counts.
@@ -84,14 +79,6 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
   const parse = (s) => { try { return s ? JSON.parse(s) : {}; } catch { return {}; } };
   const by = (rows, key = 'k') => new Map(rows.map((r) => [r[key], r]));
   const today = () => Math.floor(now() / DAY);
-
-  function stageOf(p) {
-    if (p.reach_people > 0) return 'reached';
-    if (p.shares > 0 || p.shared_apps > 0) return 'shared';
-    if (p.apps > 0 || p.publishes > 0) return 'published';
-    if (p.opened > 0) return 'visitor';
-    return 'signed_up';
-  }
 
   // AI apps a person has connected, and whether the connection is still live.
   function aiFor(userIds) {
@@ -116,19 +103,97 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
     return new Map([...out].map(([k, v]) => [k, [...v.values()]]));
   }
 
+
+  // Where a person came from, when the sign-up didn't record it: the AI app they connected in their first day, or an app they were invited to.
+  function inferSource(sg, fc, u) {
+    const label = fc && fc.at - u.created_at < DAY ? String(fc.client || '') : '';
+    if (/^ChatGPT$/.test(label)) return { source: 'chatgpt', source_inferred: true };
+    if (/^Claude$/.test(label)) return { source: 'claude', source_inferred: true };
+    if (sg.via === 'app_link') return { source: 'shared-app', source_inferred: true };
+    return { source: null, source_inferred: false };
+  }
+
+  // Who really used which apps. Signed-in people by day (the visits table plus app_open events, which outlive it);
+  // anonymous traffic as visitor-days (the daily rollup in reach_days, which outlives the visits table).
+  // Our own people never count as the ones using an app; they still count as its owner.
+  function reachFacts(users, signup) {
+    const t0 = today(), recent = t0 - 29;
+    const ownerOf = new Map(q('SELECT a.slug, a.name, a.owner_id, o.email AS owner_email FROM apps a JOIN users o ON o.id = a.owner_id').map((r) => [r.slug, r]));
+    const own = new Map(users.map((u) => [u.email, ours(u.email, { via: signup.get(u.id)?.via })]));
+    const opens = q(`SELECT app_slug AS slug, email, day FROM {visits} WHERE email IS NOT NULL GROUP BY slug, email, day
+      UNION SELECT e.app_slug, u.email, CAST(e.at / ${DAY} AS INTEGER) FROM events e JOIN users u ON u.id = e.user_id WHERE e.kind = 'app_open' AND e.app_slug IS NOT NULL`);
+    const userByEmail = new Map(users.map((u) => [u.email, u]));
+    const owner = new Map(), regular = new Map(), apps = new Map();
+    const ownerF = (id) => { let o = owner.get(id); if (!o) owner.set(id, (o = { people: new Map(), anon: new Map() })); return o; };
+    const appF = (slug) => { let a = apps.get(slug); if (!a) apps.set(slug, (a = { people: new Set(), peopleAll: new Set(), days: new Set(), anon: 0 })); return a; };
+    for (const r of opens) {
+      const o = ownerOf.get(r.slug); if (!o || r.email === o.owner_email) continue;
+      const mine = regular.get(r.email) || new Set(); mine.add(r.day); regular.set(r.email, mine);
+      const a = appF(r.slug);
+      if (r.day >= recent) { a.peopleAll.add(r.email); if (!own.get(r.email)) { a.people.add(r.email); a.days.add(r.day); } }
+      if (own.get(r.email)) continue;
+      const days = ownerF(o.owner_id).people.get(r.email) || new Set(); days.add(r.day); ownerF(o.owner_id).people.set(r.email, days);
+    }
+    const anon = new Map();
+    if (hasTable('reach_days')) for (const r of q('SELECT app_slug AS slug, day, visitors FROM reach_days')) anon.set(r.slug + '|' + r.day, r);
+    for (const r of q('SELECT app_slug AS slug, day, COUNT(DISTINCT visitor) AS visitors FROM {visits} WHERE email IS NULL AND day >= ? GROUP BY app_slug, day', t0 - 89)) anon.set(r.slug + '|' + r.day, r);
+    for (const r of anon.values()) {
+      const o = ownerOf.get(r.slug); if (!o) continue;
+      const f = ownerF(o.owner_id), prev = f.anon.get(r.day) || 0; f.anon.set(r.day, prev + r.visitors);
+      if (r.day >= recent) { const a = appF(r.slug); a.anon += r.visitors; a.days.add(r.day); }
+    }
+    for (const [id, f] of owner) {
+      f.outside_people = f.people.size;
+      f.anon_days = f.anon.size; f.anon_visitor_days = [...f.anon.values()].reduce((a, b) => a + b, 0);
+    }
+    for (const [email, days] of regular) {
+      const u = userByEmail.get(email); if (!u || days.size < T.regularDays) continue;
+      const third = [...days].sort((a, b) => a - b)[T.regularDays - 1];
+      const f = ownerF(u.id); f.real_since = Math.min(f.real_since || Infinity, (third + 1) * DAY);
+    }
+    for (const [id, f] of owner) if (f.outside_people) {
+      const first = Math.min(...[...f.people.values()].map((d) => Math.min(...d)));
+      f.real_since = Math.min(f.real_since || Infinity, (first + 1) * DAY);
+    }
+    // What each app is, from how it's shared and who adds entries.
+    const builtBy = new Map(); // slug -> label of the AI app that first published it
+    const connects = new Map();
+    for (const r of q("SELECT user_id, at, json_extract(meta, '$.client') AS client FROM events WHERE kind = 'ai_connect' ORDER BY at")) connects.set(r.user_id, [...(connects.get(r.user_id) || []), r]);
+    for (const r of q("SELECT app_slug AS slug, user_id, MIN(at) AS at, json_extract(meta, '$.client') AS client FROM events WHERE kind = 'ai_publish' AND app_slug IS NOT NULL GROUP BY app_slug")) {
+      const prior = (connects.get(r.user_id) || []).filter((c) => c.at <= r.at).pop() || (connects.get(r.user_id) || [])[0];
+      builtBy.set(r.slug, String(r.client || prior?.client || 'An AI app'));
+    }
+    const label = (c) => (/chatgpt/i.test(c) ? 'ChatGPT' : /claude/i.test(c) ? 'Claude' : c ? 'Another AI app' : 'CLI or web');
+    const rows = q(`SELECT a.slug, a.name, a.owner_id, o.email AS owner_email, a.public_role, a.signin_role, a.org_role, a.team_slug, a.signin_domain,
+        (SELECT COUNT(*) FROM members m WHERE m.app_slug = a.slug) AS members,
+        (SELECT COALESCE(SUM(n), 0) FROM record_stats r WHERE r.app_slug = a.slug) AS entries,
+        (SELECT COALESCE(SUM(n), 0) FROM record_stats r WHERE r.app_slug = a.slug AND r.created_by != o.email) AS outsider_entries
+      FROM apps a JOIN users o ON o.id = a.owner_id`);
+    const appList = rows.map((a) => {
+      const f = apps.get(a.slug) || { people: new Set(), peopleAll: new Set(), days: new Set(), anon: 0 };
+      const x = { ...a, owner_ours: !!own.get(a.owner_email), people: f.people.size, people_all: f.peopleAll.size, days_used: f.days.size, anon_visitor_days: f.anon, anon_days: 0,
+        built_with: builtBy.has(a.slug) ? label(builtBy.get(a.slug)) : 'CLI or web' };
+      x.kind = kindOf({ ...x, outside_people: f.people.size });
+      return x;
+    });
+    return { owner, regular, apps: appList };
+  }
+
   // ------------------------------------------------------------------ people
   function people({ days = 14 } = {}) {
     const t = now(), d0 = today() - days + 1, since30 = t - 30 * DAY;
     const users = q('SELECT id, email, created_at, plan FROM users ORDER BY created_at DESC');
     const ev = by(q(`SELECT user_id AS k,
         MAX(at) AS last_at,
-        SUM(kind = 'deploy') AS publishes, SUM(kind = 'ai_publish') AS via_ai, MAX(CASE WHEN kind = 'deploy' THEN at END) AS last_publish,
+        SUM(kind = 'deploy') AS publishes, SUM(kind = 'ai_publish') AS via_ai, MAX(CASE WHEN kind = 'deploy' THEN at END) AS last_publish, MIN(CASE WHEN kind = 'deploy' THEN at END) AS first_publish, MIN(CASE WHEN kind = 'share' THEN at END) AS first_share,
         SUM(kind = 'share') AS shares, SUM(CASE WHEN kind = 'invite' THEN COALESCE(json_extract(meta, '$.count'), 1) END) AS invited,
         COUNT(DISTINCT CASE WHEN kind = 'app_open' THEN app_slug END) AS opened, SUM(kind = 'limit_hit') AS limits, SUM(kind = 'error') AS errors,
         SUM(kind = 'feedback') AS feedback, SUM(kind = 'login') AS logins,
         SUM(CASE WHEN kind = 'entries_added' THEN COALESCE(json_extract(meta, '$.count'), 1) END) AS entries_ai
       FROM events WHERE user_id IS NOT NULL GROUP BY user_id`));
-    const signup = by(q(`SELECT user_id AS k, json_extract(meta, '$.via') AS via FROM events WHERE kind = 'signup' GROUP BY user_id`));
+    const signup = by(q(`SELECT user_id AS k, json_extract(meta, '$.via') AS via, json_extract(meta, '$.src') AS src, MIN(at) AS at FROM events WHERE kind = 'signup' GROUP BY user_id`));
+    // The first AI app they connected, for sign-ups from before the source was recorded.
+    const firstConnect = by(q(`SELECT user_id AS k, MIN(at) AS at, json_extract(meta, '$.client') AS client FROM events WHERE kind = 'ai_connect' GROUP BY user_id`));
     const apps = by(q(`SELECT owner_id AS k, COUNT(*) AS apps,
         SUM(public_role != 'none' OR signin_role != 'none' OR org_role != 'none' OR team_slug IS NOT NULL
           OR EXISTS (SELECT 1 FROM members m WHERE m.app_slug = apps.slug)) AS shared_apps,
@@ -137,9 +202,7 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
     const reach = by(q(`SELECT a.owner_id AS k, COUNT(DISTINCT CASE WHEN v.email IS NOT NULL AND v.email != u.email THEN v.email END) AS reach_people,
         COUNT(DISTINCT CASE WHEN v.email IS NULL THEN v.visitor END) AS reach_anon, COALESCE(SUM(v.views), 0) AS views
       FROM {visits} v JOIN apps a ON a.slug = v.app_slug JOIN users u ON u.id = a.owner_id WHERE v.day >= ? GROUP BY a.owner_id`, today() - 29));
-    // Opens counted by telemetry, for apps whose visits are older than the visits table keeps.
-    const opensEv = by(q(`SELECT a.owner_id AS k, COUNT(DISTINCT e.user_id) AS n FROM events e JOIN apps a ON a.slug = e.app_slug
-      WHERE e.kind = 'app_open' AND e.user_id != a.owner_id GROUP BY a.owner_id`));
+    const facts = reachFacts(users, signup);
     const entries = by(q(`SELECT created_by AS k, SUM(n) AS n FROM record_stats WHERE created_by != '' GROUP BY created_by`));
     const inApps = by(q(`SELECT a.owner_id AS k, SUM(r.n) AS n FROM record_stats r JOIN apps a ON a.slug = r.app_slug GROUP BY a.owner_id`));
     const sharedWith = by(q(`SELECT email AS k, COUNT(*) AS n FROM members GROUP BY email`));
@@ -159,7 +222,9 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
     }
     const ai = aiFor();
     const rows = users.map((u) => {
-      const e = ev.get(u.id) || {}, a = apps.get(u.id) || {}, r = reach.get(u.id) || {}, vb = visitsBy.get(u.email) || {};
+      const e = ev.get(u.id) || {}, a = apps.get(u.id) || {}, r = reach.get(u.id) || {}, vb = visitsBy.get(u.email) || {}, f = facts.owner.get(u.id) || {}, sg = signup.get(u.id) || {};
+      const own = ours(u.email, { via: sg.via });
+      const src = SOURCE_IDS.has(sg.src) ? { source: sg.src, source_inferred: false } : inferSource(sg, firstConnect.get(u.id), u);
       const p = {
         id: u.id, email: u.email, created_at: u.created_at, via: [null, 'before_telemetry'].includes(signup.get(u.id)?.via ?? null) ? null : signup.get(u.id).via, plan: u.plan || null,
         admin: !!isAdmin(u.email),
@@ -168,18 +233,26 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
         apps: a.apps || 0, shared_apps: a.shared_apps || 0,
         publishes: e.publishes || 0, via_ai: e.via_ai || 0, last_publish: e.last_publish || null,
         shares: e.shares || 0, invited: e.invited || 0,
-        reach_people: Math.max(r.reach_people || 0, opensEv.get(u.id)?.n || 0), reach_anon: r.reach_anon || 0, views: r.views || 0,
+        reach_people: f.outside_people, outside_people: f.outside_people, reach_anon: r.reach_anon || 0, views: r.views || 0,
+        anon_visitor_days: f.anon_visitor_days, anon_days: f.anon_days, regular_days: f.regular_days, real_since: f.real_since,
         opened: Math.max(e.opened || 0, vb.apps || 0), shared_with: sharedWith.get(u.email)?.n || 0,
         entries: entries.get(u.email)?.n || 0, entries_in_apps: inApps.get(u.id)?.n || 0,
         limits: e.limits || 0, errors: e.errors || 0, feedback: e.feedback || 0,
         ai: ai.get(u.id) || [], teams: teams.get(u.email) || [], passkeys: passkeys.get(u.id)?.n || 0,
         activity: strip.get(u.id) || Array(days).fill(0),
       };
+      Object.assign(p, src, { ours: own, regular_days: facts.regular.get(u.email)?.size || 0, outside_people: f.outside_people || 0, anon_visitor_days: f.anon_visitor_days || 0, anon_days: f.anon_days || 0 });
+      p.first_publish_day = e.first_publish ? Math.floor((e.first_publish - u.created_at) / DAY) : null;
+      p.self_served = !own && !!e.first_publish && !!e.first_share && e.first_publish - u.created_at <= T.selfServeDays * DAY && e.first_share - u.created_at <= T.selfServeDays * DAY;
       p.active_days = p.activity.filter(Boolean).length;
       p.stage = stageOf(p);
+      p.real = !p.ours && (p.stage === 'reached' || p.stage === 'regular');
       return p;
     });
-    return { generated_at: new Date(t).toISOString(), days, first_day: new Date(d0 * DAY).toISOString().slice(0, 10), since_30: since30, people: rows };
+    const out = { generated_at: new Date(t).toISOString(), days, first_day: new Date(d0 * DAY).toISOString().slice(0, 10), since_30: since30, people: rows };
+    // The app facts ride along for the Growth tab, but stay out of the JSON.
+    Object.defineProperty(out, 'appFacts', { value: facts.apps, enumerable: false });
+    return out;
   }
 
   // ------------------------------------------------------------------ person
@@ -252,5 +325,8 @@ export function createInsights({ db, now = Date.now, isAdmin = () => false }) {
       .map((e) => ({ at: e.at, kind: e.kind, app: e.app, meta: parse(e.meta), user_id: e.user_id, email: e.email }));
   }
 
-  return { people, person, apps, feed, STAGES };
+  const grow = createGrowth({ db, now, sql });
+  // The Growth tab: pass the people you already worked out, to count them once.
+  function growth(data = people(), extra = {}) { return grow.growth(data, extra); }
+  return { people, person, apps, feed, growth, STAGES };
 }
