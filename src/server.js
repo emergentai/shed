@@ -29,6 +29,7 @@ import { startMarkdown, skillMarkdown } from './start.js';
 import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage, personPage } from './admin.js';
 import { createInsights } from './insights.js';
+import { oursMatcher, sourceLabel, SOURCE_IDS } from './growth.js';
 import { HttpError } from './errors.js';
 import { createStripe, upgradePage, confirmingPage, periodOf, ENDED, LAPSED } from './billing.js';
 import { createOAuth } from './oauth.js';
@@ -192,6 +193,8 @@ export function createShed(opts = {}) {
     // "Continue with Google" (Better Auth): { clientId, clientSecret }. Off when unset.
     google: opts.google?.clientId && opts.google?.clientSecret ? opts.google : null,
     admins: opts.adminEmails || null, // optional (email) => boolean: may delete any app, to take down abuse
+    // Test accounts the admin page leaves out of its numbers, like the admins (SHED_TEST_ACCOUNTS: addresses, * allowed).
+    testAccounts: Array.isArray(opts.testAccounts) ? opts.testAccounts : [],
     // Where "Reach out to EmergentAI" goes: an email by default, so people write to us rather than land on a website.
     // Who runs this server, for "reach out" links (SHED_CONTACT). None by default: a self-hosted Shed
     // never points its people at EmergentAI.
@@ -300,7 +303,9 @@ export function createShed(opts = {}) {
   // and the log says who looked. (Writes are refused anyway; this covers sign-ins, opens and the like.)
   const rawTrack = tel.track;
   tel.track = (kind, o = {}) => rawTrack(kind, o.user?.readOnly ? { ...o, user: o.user.actor, meta: { ...o.meta, viewing_as: o.user.email } } : o);
-  const insights = createInsights({ db: store.db, now: cfg.now || Date.now, isAdmin: (email) => !!cfg.admins?.(email) });
+  const ours = oursMatcher({ isAdmin: (email) => !!cfg.admins?.(email), reviewEmail: cfg.reviewLogin?.email, patterns: cfg.testAccounts });
+  const insights = createInsights({ db: store.db, now: cfg.now || Date.now, isAdmin: (email) => !!cfg.admins?.(email), ours });
+  store.rollupReach(0, Math.floor(Date.now() / 864e5)); // anonymous visitor-days outlive the visits behind them
   tel.checkDisk();
   const subscribers = new Map(); // slug -> Map<res, anonymous?>
   const hits = new Map(); // rate-limit key -> [timestamps]
@@ -323,7 +328,9 @@ export function createShed(opts = {}) {
   // Expired sign-in links, device codes, handoff codes and sessions are deleted, and old rate-limit entries dropped.
   const sweep = setInterval(() => {
     store.purgeExpired();
-    store.purgeVisits(Math.floor(Date.now() / 864e5) - 90);
+    const today = Math.floor(Date.now() / 864e5);
+    store.rollupReach(today - 4, today);
+    store.purgeVisits(today - 90);
     tel.purge();
     tel.checkDisk();
     const cutoff = Date.now() - 60 * 60e3;
@@ -910,8 +917,29 @@ export function createShed(opts = {}) {
   }
   const readCookies = (req) => {
     const c = cookies(req);
-    return { shed_session: c[cookieName('shed_session')], shed_app: c[cookieName('shed_app')], shed_seen: c[cookieName('shed_seen')], shed_as: c[cookieName('shed_as')] };
+    return { shed_session: c[cookieName('shed_session')], shed_app: c[cookieName('shed_app')], shed_seen: c[cookieName('shed_seen')], shed_as: c[cookieName('shed_as')], shed_src: c[cookieName('shed_src')] };
   };
+
+  // The usage numbers, with the funnel and "active" counted by the same rule as the Growth tab and the People stages.
+  function usageNow(days, data = insights.people(), g = insights.growth(data).excluding) {
+    const u = tel.usage({ days });
+    u.funnel = { signed_up: g.funnel.signed_up, deployed: g.funnel.deployed, shared: g.funnel.shared, opened_by_someone_else: g.funnel.reached, reached: g.funnel.reached, real: g.funnel.real };
+    u.active_users = g.active;
+    return u;
+  }
+
+  // How a new person found us: the AI app whose sign-in sent them here, an app they were invited to, or the label in their cookie.
+  function signupSource(req, next, via) {
+    const m = String(next || '').match(/^\/oauth\/authorize\?(.*)$/);
+    if (m) {
+      const q = new URLSearchParams(m[1]), c = q.get('client_id') ? store.oauthClient(q.get('client_id')) : null;
+      const l = clientLabel({ name: c?.name }, q.get('redirect_uri') || '');
+      return l === 'ChatGPT' ? 'chatgpt' : l === 'Claude' ? 'claude' : 'other';
+    }
+    if (via === 'app_link') return 'shared-app';
+    const k = readCookies(req).shed_src;
+    return SOURCE_IDS.has(k) ? k : 'direct';
+  }
 
   // ------------------------------------------------------------------ platform
   async function platform(req, res, url) {
@@ -920,6 +948,11 @@ export function createShed(opts = {}) {
     if (ROOT_ICONS.has(p) && (req.method === 'GET' || req.method === 'HEAD')) return serveAsset(res, ROOT_ICONS.get(p));
     const cookies = readCookies(req);
     const self = sessionUser(cookies.shed_session, 'web');
+    // Where a first visit came from, as a coarse label in a cookie (never the referrer's address): used once, when they sign up.
+    if (req.method === 'GET' && !self && !cookies.shed_src && (p === '/' || /^\/(start|pricing|connect|migrate)$/.test(p) || /^\/(docs|use-cases)(\/|$)/.test(p))) {
+      const label = sourceLabel({ query: url.searchParams, referer: req.headers.referer, baseHost: cfg.baseHost.split(':')[0], appsHost: cfg.appsHost.split(':')[0] });
+      if (label) res.setHeader('Set-Cookie', [...[].concat(res.getHeader('Set-Cookie') || []), cookie('shed_src', label, 30 * 86400)]);
+    }
     // Viewing as someone: only in the admin's own browser, while the admin is signed in.
     const viewing = self && !self.readOnly && cookies.shed_as ? sessionUser(cookies.shed_as, 'web') : null;
     const webUser = viewing?.readOnly && viewing.actor.id === self.id ? viewing : self;
@@ -1018,7 +1051,7 @@ export function createShed(opts = {}) {
       if (!mayUseServer(email, next)) return back(LOGIN_HELP[403], 403);
       const isNew = !store.userByEmail(email);
       const user = store.ensureUser(email);
-      if (isNew) tel.track('signup', { user, meta: { via: 'google' } });
+      if (isNew) tel.track('signup', { user, meta: { via: 'google', src: signupSource(req, next, 'google') } });
       tel.track('login', { user, meta: { via: 'google' } });
       res.setHeader('Set-Cookie', [...clear, cookie('shed_session', store.createSession(user.id, 'web'), 30 * 86400)]);
       return redirect(res, next);
@@ -1098,7 +1131,7 @@ export function createShed(opts = {}) {
       if (!row) return html(res, 400, pages.sent(email || '', null, appFor(next), next, { codeError: 'That code didn\'t work. Check the newest email from Shed, or use its link.' }));
       const isNew = !store.userByEmail(row.email);
       const user = store.ensureUser(row.email);
-      if (isNew) tel.track('signup', { user, meta: { via: 'code' } });
+      if (isNew) tel.track('signup', { user, meta: { via: 'code', src: signupSource(req, next, 'code') } });
       tel.track('login', { user, meta: { via: 'code' } });
       res.setHeader('Set-Cookie', cookie('shed_session', store.createSession(user.id, 'web'), 30 * 86400));
       return redirect(res, next);
@@ -1121,7 +1154,7 @@ export function createShed(opts = {}) {
       const isNew = !store.userByEmail(row.email);
       const user = store.ensureUser(row.email);
       const via = row.device_code ? 'cli' : appFromNext(form.get('next') || '') ? 'app_link' : 'web';
-      if (isNew) tel.track('signup', { user, meta: { via } });
+      if (isNew) tel.track('signup', { user, meta: { via, src: signupSource(req, form.get('next') || '', via) } });
       tel.track('login', { user, meta: { via } });
       const t = store.createSession(user.id, 'web');
       res.setHeader('Set-Cookie', cookie('shed_session', t, 30 * 86400));
@@ -1172,8 +1205,9 @@ export function createShed(opts = {}) {
       // The admin pages are always the admin's own, even while viewing as someone.
       if (!self) return redirect(res, '/login?next=/admin');
       if (!isAdmin(self)) return html(res, 404, pages.message('Not found.'));
-      return html(res, 200, adminPage(tel.usage({ days: 14 }), self, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() },
-        { people: insights.people(), apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s), infra: infraNow() }));
+      const peopleData = insights.people(), grow = insights.growth(peopleData);
+      return html(res, 200, adminPage(usageNow(14, peopleData, grow.excluding), self, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() },
+        { people: peopleData, growth: grow, apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s), infra: infraNow() }));
     }
     const adminPerson = p.match(/^\/admin\/people\/([^/]+)$/);
     if (adminPerson && req.method === 'GET') {
@@ -1356,7 +1390,11 @@ export function createShed(opts = {}) {
 
     if (p === '/api/admin/usage' && m === 'GET') {
       if (!cfg.admins?.(user.email)) throw new HttpError(404, 'Not found.');
-      return json(res, 200, tel.usage({ days: Number(url.searchParams.get('days')) || 14 }));
+      return json(res, 200, usageNow(Number(url.searchParams.get('days')) || 14));
+    }
+    if (p === '/api/admin/growth' && m === 'GET') {
+      if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
+      return json(res, 200, insights.growth());
     }
     if (p === '/api/admin/people' && m === 'GET') {
       if (!isAdmin(user)) throw new HttpError(404, 'Not found.');

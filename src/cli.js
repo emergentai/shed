@@ -153,6 +153,8 @@ export async function main(argv) {
         teamPlan: parseTeamPlan(args['team-plan'] ?? process.env.SHED_TEAM_PLAN ?? 'on'),
         google: { clientId: process.env.SHED_GOOGLE_CLIENT_ID, clientSecret: process.env.SHED_GOOGLE_CLIENT_SECRET },
         adminEmails: allowList(args.admins || process.env.SHED_ADMIN_EMAILS),
+        // Accounts the admin page leaves out of its growth numbers, like the admins: a comma list, * allowed.
+        testAccounts: String(args['test-accounts'] || process.env.SHED_TEST_ACCOUNTS || '').split(',').map((x) => x.trim()).filter(Boolean),
         // Alerts go to SHED_ALERT_EMAILS, or else to the admins listed by address (not by @domain).
         alertEmails: emailsOnly(args['alert-emails'] || process.env.SHED_ALERT_EMAILS || args.admins || process.env.SHED_ADMIN_EMAILS),
         alertWebhook: args['alert-webhook'] || process.env.SHED_ALERT_WEBHOOK,

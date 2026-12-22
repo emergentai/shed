@@ -5,6 +5,7 @@
 // /api/admin/usage, /api/admin/people and /api/admin/people/<id>.
 import { esc, layout, FEEDBACK_KINDS } from './pages.js';
 import { STAGES, describe, groupOf } from './insights.js';
+import { SOURCES, T } from './growth.js';
 
 const CSS = `
 main.page:has(.adm) { padding-top: 0 }
@@ -30,6 +31,7 @@ main.page:has(.adm) { padding-top: 0 }
 .adm-tools input { width: auto; accent-color: var(--ink) }
 .js .tab:not(.is-on) { display: none }
 .hide-admins .is-admin { display: none !important }
+.hide-admins .g-in, body:not(.hide-admins) .g-ex { display: none }
 
 /* KPI strip with a 14-day trend under each number. */
 .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 2px solid var(--ink); border-bottom: 1px solid var(--ink); margin-bottom: 26px }
@@ -75,11 +77,23 @@ main.page:has(.adm) { padding-top: 0 }
 .stage.s-reached { background: var(--go); color: var(--paper); box-shadow: none }
 .stage.s-shared { background: var(--signal); color: #15140f; box-shadow: none }
 .stage.s-published { background: var(--ink); color: var(--paper); box-shadow: none }
+.stage.s-regular { color: var(--go) }
 .stage.s-visitor { color: var(--ink-2) } .stage.s-signed_up { color: var(--mute) }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; box-shadow: inset 0 0 0 1.25px var(--mute) }
-.dot.s-reached { background: var(--go); box-shadow: none } .dot.s-shared { background: var(--signal); box-shadow: none } .dot.s-published { background: var(--ink); box-shadow: none } .dot.s-visitor { box-shadow: inset 0 0 0 1.25px var(--ink-2) }
+.dot.s-reached { background: var(--go); box-shadow: none } .dot.s-shared { background: var(--signal); box-shadow: none } .dot.s-published { background: var(--ink); box-shadow: none } .dot.s-regular { box-shadow: inset 0 0 0 1.25px var(--go) } .dot.s-visitor { box-shadow: inset 0 0 0 1.25px var(--ink-2) }
 .tag { display: inline-block; font: 500 11px/1 var(--mono); padding: 3px 5px; margin: 0 3px 0 0; background: var(--paper-2); color: var(--ink-2); white-space: nowrap }
 .tag.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--go); margin-right: 5px; vertical-align: 1px }
+
+/* Growth tab: one section a question. */
+.g-sec { margin: 0 0 44px } .g-sec > h2 { font: 800 22px/1.15 var(--sans); font-stretch: 110%; text-transform: none; letter-spacing: 0; display: block; margin: 0 0 4px }
+.g-sec .decide { font: 400 13px/1.5 var(--mono); color: var(--mute); margin: 0 0 16px; max-width: none } .g-sec .decide b { color: var(--ink-2); font-weight: 500 }
+.g-cols { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 32px; align-items: start } @media (max-width: 900px) { .g-cols { grid-template-columns: 1fr } }
+.sub-h { font: 700 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; margin: 22px 0 10px } .sub-h:first-child { margin-top: 0 }
+.floor { font: 500 12px/1.4 var(--mono); color: var(--mute); border: 1px dashed var(--hair); padding: 8px 10px; margin: 10px 0 0 }
+.tbl-wrap.flat { max-height: none } .tbl td.src { font-weight: 600 } .tbl td.tiny { font: 400 12.5px/1.4 var(--mono); color: var(--mute) }
+.bar-s { display: block; height: 6px; background: var(--paper-2); margin-top: 5px } .bar-s i { display: block; height: 100%; background: var(--ink) }
+@media (max-width: 620px) { .g-sec .mini { display: block; overflow-x: auto } .g-sec .mini td, .g-sec .mini th { white-space: nowrap } }
+.tbl td.heat { background: color-mix(in srgb, var(--go) calc(var(--h) * 55%), transparent) }
 
 /* Big tables: sticky header, sortable, rows open the person. */
 .bar-tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px }
@@ -184,7 +198,7 @@ const STAGE = Object.fromEntries(STAGES.map(([k, label, help]) => [k, { label, h
 const stage = (k) => `<span class="stage s-${esc(k)}" title="${esc(STAGE[k]?.help || '')}">${esc(STAGE[k]?.label || k)}</span>`;
 const personUrl = (p) => `/admin/people/${encodeURIComponent(p.id || p.user_id)}`;
 function tags(p) {
-  return [p.admin ? '<span class="tag" title="In SHED_ADMIN_EMAILS">admin</span>' : '',
+  return [p.admin ? '<span class="tag" title="In SHED_ADMIN_EMAILS">admin</span>' : p.ours ? '<span class="tag" title="A test account or one of our own">ours</span>' : '',
     ...(p.ai || []).map((a) => `<span class="tag${a.live ? ' live' : ''}" title="${a.live ? 'Connected now' : 'Connected once, not now'}">${esc(a.client)}</span>`),
     ...(p.teams || []).map((t) => `<span class="tag" title="Team ${esc(t.role)}">team ${esc(t.team)}</span>`)].join('');
 }
@@ -198,8 +212,8 @@ document.documentElement.classList.add('js');
 // Tabs follow the address (#people), so links and the back button work.
 const tabs = [...document.querySelectorAll('.adm-tabs a')];
 function show() {
-  const id = (location.hash || '#overview').slice(1);
-  const on = document.querySelector('.tab#' + CSS.escape(id)) ? id : 'overview';
+  const id = (location.hash || '#growth').slice(1);
+  const on = document.querySelector('.tab#' + CSS.escape(id)) ? id : 'growth';
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('is-on', t.id === on));
   tabs.forEach((a) => a.toggleAttribute('aria-current', a.hash === '#' + on));
   window.scrollTo(0, 0);
@@ -208,8 +222,8 @@ history.scrollRestoration = 'manual';
 addEventListener('hashchange', show); show(); addEventListener('load', () => setTimeout(() => window.scrollTo(0, 0)));
 // Hide Shed's own admins everywhere, remembered in this browser.
 const team = document.getElementById('hide-admins');
-const applyTeam = () => { document.body.classList.toggle('hide-admins', team.checked); localStorage.setItem('shed-admin-hide', team.checked ? '1' : '0'); filter(); };
-team.checked = localStorage.getItem('shed-admin-hide') !== '0';
+const applyTeam = () => { document.body.classList.toggle('hide-admins', !team.checked); localStorage.setItem('shed-admin-incl', team.checked ? '1' : '0'); filter(); };
+team.checked = localStorage.getItem('shed-admin-incl') === '1';
 team.addEventListener('change', applyTeam);
 // Sort any .tbl by clicking a header: numbers by data-v, text by what it says.
 document.querySelectorAll('.tbl th[data-sort]').forEach((th) => th.addEventListener('click', () => {
@@ -229,7 +243,7 @@ function filter() {
     const qv = (document.getElementById(tbl.dataset.filter)?.value || '').trim().toLowerCase();
     let shown = 0; const counts = {};
     for (const r of tbl.tBodies[0].rows) {
-      const admin = team.checked && r.classList.contains('is-admin');
+      const admin = !team.checked && r.classList.contains('is-admin');
       const hitQ = !qv || r.dataset.q.includes(qv);
       if (!admin && hitQ) counts[r.dataset.stage] = (counts[r.dataset.stage] || 0) + 1;
       const ok = !admin && hitQ && (tbl.id !== 'people-tbl' || stageOn === 'all' || r.dataset.stage === stageOn);
@@ -248,6 +262,82 @@ document.querySelectorAll('#stages button').forEach((b) => b.addEventListener('c
 applyTeam();
 `;
 
+// ------------------------------------------------------------------ Growth
+// A count, with its share beside it only when the base is big enough to mean something.
+const SRC = Object.fromEntries(SOURCES.map(([k, label, help]) => [k, { label, help }])); SRC.unrecorded = { label: 'Not recorded', help: 'Signed up before sources were recorded, with no AI app connected on day one.' };
+function rateCell(r, { word = 'not yet' } = {}) {
+  if (!r || !r.b) return '<span class="mute">' + word + '</span>';
+  return r.small ? n(r.a) + ' of ' + n(r.b) : n(r.a) + ' of ' + n(r.b) + '<span class="sub">' + r.pct + '%</span>';
+}
+const tooFew = (r) => (!r || !r.b ? 'not yet' : r.small ? 'too few to tell' : r.pct + '%');
+// One view of the Growth tab: the numbers without our own accounts, or with them.
+function growthView(g, { cls, infra, errors, now, appUrl }) {
+  const k = (label, value, sub) => '<div><span class="sh-label">' + label + '</span><div class="n"><span>' + value + '</span></div><div class="s">' + sub + '</div></div>';
+  const wk = g.weekly, maxW = Math.max(1, ...wk.map((w) => w.active));
+  const wkBars = '<div class="chart" style="--n:' + wk.length + ';height:120px">' + wk.map((w) => '<div title="Week of ' + esc(w.week) + ': ' + w.active + ' people"><i class="c-ok" style="height:' + (w.active / maxW) * 100 + '%"></i></div>').join('') + '</div><div class="axis">' + wk.map((w, i) => '<span>' + (i % 2 ? '' : esc(w.week.slice(5))) + '</span>').join('') + '</div>';
+  const heat = (c) => c && c.b ? '<td class="num heat" style="--h:' + (c.a / c.b).toFixed(2) + '">' + n(c.a) + ' of ' + n(c.b) + '</td>' : '<td class="num zero">not yet</td>';
+  const oldest = g.retention.length ? g.retention[g.retention.length - 1] : null;
+  const src = g.sources, srcMax = Math.max(1, ...src.map((x) => x.signups));
+  const cut = (r) => (r.b >= T.floor ? '<span class="sub">' + Math.round((r.a / r.b) * 100) + '%</span>' : '');
+  const recorded = src.filter((x) => x.source !== 'unrecorded').reduce((a, x) => a + x.signups, 0), inferred = src.reduce((a, x) => a + (x.inferred || 0), 0), unrec = src.find((x) => x.source === 'unrecorded')?.signups || 0;
+  const real = g.real_list;
+  return '<div class="' + cls + '">' +
+  '<div class="kpis">' +
+  k('Real users', n(g.real_users), '+' + n(g.real_new_week) + ' this week · of ' + n(g.outside_signups) + ' people') +
+  k('Active, this week', n(g.active.week), n(g.active.day) + ' today · ' + n(g.active.month) + ' in 30 d') +
+  k('Came back', tooFew(g.came_back) === 'too few to tell' || !g.came_back.b ? n(g.came_back.a) + '<small class="mute" style="font-size:15px"> of ' + n(g.came_back.b) + '</small>' : g.came_back.pct + '%', n(g.came_back.a) + ' of ' + n(g.came_back.b) + ' people 2+ weeks old were active after week one') +
+  k('Paying', n(g.paying), 'active Stripe subscriptions' + (g.comped ? ' · ' + n(g.comped) + ' comped, not counted' : '')) +
+  k('Self-served', n(g.self_served), 'published and shared within ' + T.selfServeDays + ' days, no outreach needed') +
+  k('Errors, 24 h', n(errors || 0), infra ? 'disk ' + Math.round(infra.disk.used_ratio * 100) + '% · database ' + bytes(infra.database.file_bytes) : '') +
+  '</div>' +
+
+  '<div class="g-sec"><h2>1 · Is it worth keeping up?</h2><p class="decide"><b>Decision:</b> keep running it as is, spend on it, or pause. <b>Looks at:</b> real people, by week, and what they come back to.</p>' +
+  '<div class="g-cols"><div><h3 class="sub-h">Active people per week</h3>' + wkBars +
+  '<p class="note" style="margin-top:8px">Counts, not rates. Active means they published, shared, added entries or opened a shared app that week. Signing in alone doesn\'t count.</p>' +
+  '<h3 class="sub-h">Retention by sign-up week</h3>' +
+  (g.retention.length ? '<div class="tbl-wrap flat"><table class="tbl"><thead><tr><th>Signed up, week of</th><th class="num">People</th><th class="num">Published</th><th class="num">Week 1</th><th class="num">Week 2</th><th class="num">Week 3</th><th class="num">Week 4</th></tr></thead><tbody>' +
+    g.retention.map((r) => '<tr><td class="mono">' + esc(r.week) + '</td>' + cell(r.people) + cell(r.published) + r.windows.map(heat).join('') + '</tr>').join('') + '</tbody></table></div>' : '<p class="empty">Nobody has signed up yet.</p>') +
+  '<p class="floor">Still using at 4 weeks: <b>' + (g.kept_4w.b ? (g.kept_4w.small ? 'too few to tell' : g.kept_4w.pct + '%') : 'too few to tell') + '</b>. ' + n(g.kept_4w.a) + ' of ' + n(g.kept_4w.b) + ' people are old enough' + (g.kept_4w.small ? '; a rate shows from ' + T.floor + '.' : '.') + (oldest ? '' : '') + ' Each cell counts the people who are old enough to have that week.</p>' +
+  '</div><div><h3 class="sub-h">Apps people come back to</h3>' +
+  (g.repeat.length ? '<table class="mini"><thead><tr><th>App</th><th class="num" style="width:58px" title="Signed-in people other than the owner and us, 30 days">People</th><th class="num" style="width:54px" title="Days with a visit, 30 days">Days</th><th class="num" style="width:58px" title="Anonymous visitor-days, bots left out, 30 days">Anon</th></tr></thead><tbody>' +
+    g.repeat.map((a) => '<tr><td class="cut mono"><a href="' + esc(appUrl(a.slug)) + '">' + esc(a.slug) + '</a>' + (a.owner_ours ? ' <span class="tag" title="Owned by one of us">ours</span>' : '') + '</td>' + '<td class="num">' + n(a.people) + '</td><td class="num">' + n(a.days) + '</td><td class="num">' + n(a.anon) + '</td></tr>').join('') + '</tbody></table>' : '<p class="empty">No app has been opened by someone outside yet.</p>') +
+  '<p class="note" style="margin-top:8px">Counted whoever owns the app. Our own people count as owners, never as the ones using it.</p>' +
+  '<h3 class="sub-h">What it takes to run</h3><dl class="kv"><dt>Disk</dt><dd>' + (infra?.disk ? Math.round(infra.disk.used_ratio * 100) + '% used' : '–') + '</dd><dt>Database</dt><dd>' + (infra ? bytes(infra.database.file_bytes) : '–') + '</dd><dt>Errors</dt><dd>' + n(errors || 0) + ' in 24 hours</dd></dl>' +
+  '</div></div></div>' +
+
+  '<div class="g-sec"><h2>2 · How do people find Shed?</h2><p class="decide"><b>Decision:</b> which door to invest in, and where to put our outreach. <b>Looks at:</b> where each sign-up came from, and how far each source gets.</p>' +
+  '<div class="tbl-wrap flat"><table class="tbl"><thead><tr><th>Source</th><th class="num">Signed up</th><th class="num">Published</th><th class="num">Shared</th><th class="num">Reached</th><th class="num">Self-served</th></tr></thead><tbody>' +
+  src.map((x) => '<tr><td class="src" title="' + esc(SRC[x.source]?.help || '') + '">' + esc(SRC[x.source]?.label || x.source) + (x.inferred ? ' <span class="tag" title="' + x.inferred + ' of these are worked out from the AI app they connected">inferred</span>' : '') + '<span class="bar-s"><i style="width:' + Math.round((x.signups / srcMax) * 100) + '%"></i></span></td><td class="num' + (x.signups ? '' : ' zero') + '">' + n(x.signups) + '</td>' +
+    [x.published, x.shared, x.reached].map((v) => '<td class="num' + (v ? '' : ' zero') + '">' + n(v) + (x.signups >= T.floor ? cut({ a: v, b: x.signups }) : '') + '</td>').join('') + cell(x.self_served) + '</tr>').join('') +
+  '</tbody></table></div>' +
+  '<p class="floor">A share shows only where ' + T.floor + ' or more people signed up; below that you see the count. ' + n(recorded - inferred) + ' sign-ups have a recorded source, ' + n(inferred) + ' are worked out from the AI app they connected, ' + n(unrec) + ' are unknown. ChatGPT counts the directory and connectors added by hand together.</p>' +
+  '<h3 class="sub-h">Self-served: published and shared within ' + T.selfServeDays + ' days, on their own</h3>' +
+  (g.self_served_list.length ? '<table class="mini"><thead><tr><th>Person</th><th style="width:120px">Source</th><th class="num" style="width:104px">First publish</th><th class="num" style="width:60px">Apps</th><th class="num" style="width:104px">Others on it</th></tr></thead><tbody>' +
+    g.self_served_list.map((p) => '<tr><td class="cut"><a href="' + personUrl(p) + '">' + esc(p.email) + '</a></td><td>' + esc(SRC[p.source]?.label || p.source) + '</td><td class="num">day ' + n(p.publish_day) + '</td><td class="num">' + n(p.apps) + '</td><td class="num">' + n(p.others) + '</td></tr>').join('') + '</tbody></table>' : '<p class="empty">Nobody yet.</p>') +
+  '</div>' +
+
+  '<div class="g-sec"><h2>3 · What are people building?</h2><p class="decide"><b>Decision:</b> which kind of app to make easier, and what to show first. <b>Looks at:</b> kinds, volume and who opens them. Counts only, never what\'s inside.</p>' +
+  '<div class="g-cols"><div><div class="tbl-wrap flat"><table class="tbl"><thead><tr><th>Kind of app</th><th class="num">Apps</th><th class="num">Builders</th><th class="num">Entries</th><th class="num" title="Signed-in people outside, 30 days">People opening</th><th class="num" title="Anonymous visitor-days, 30 days">Anon</th></tr></thead><tbody>' +
+  g.kinds.map((x) => '<tr><td class="src">' + esc(x.label) + '</td>' + cell(x.apps) + cell(x.builders) + cell(x.entries) + cell(x.people) + cell(x.anon) + '</tr>').join('') + '</tbody></table></div>' +
+  '<p class="note" style="margin-top:8px">Worked out from how an app is shared and whether others add entries, never from its content. "Unclear" is shown rather than guessed.</p></div>' +
+  '<div><h3 class="sub-h">Data volume</h3><dl class="kv"><dt>Entries</dt><dd>' + n(g.entries.total) + ' across ' + n(g.entries.apps) + ' apps' + (g.entries.apps ? ' <span class="mute mono">· median ' + n(g.entries.median) + ' per app</span>' : '') + '</dd>' + (g.entries.most ? '<dt>Most</dt><dd>' + n(g.entries.most.n) + ' in one app <span class="mute mono">(' + esc((g.kinds.find((x) => x.kind === g.entries.most.kind) || {}).label || '') + ')</span></dd>' : '') + '</dl>' +
+  '<h3 class="sub-h">Built with</h3>' + (g.built_with.length ? '<dl class="kv">' + g.built_with.map((b) => '<dt>' + esc(b.client) + '</dt><dd>' + n(b.apps) + ' apps · ' + n(b.people) + ' people</dd>').join('') + '</dl>' : '<p class="empty">No apps yet.</p>') +
+  '<p class="note" style="margin-top:8px">The AI app that published each app, or the one the owner had connected.</p></div></div></div>' +
+
+  '<div class="g-sec"><h2>4 · Is there product-market fit?</h2><p class="decide"><b>Decision:</b> push on growth, or fix the product first. <b>Looks at:</b> who comes back, who pays, and how people say they\'d feel if Shed went away.</p>' +
+  '<div class="tbl-wrap flat"><table class="tbl"><thead><tr><th>Signal</th><th class="num">Now</th><th>How to read it</th></tr></thead><tbody>' +
+  '<tr><td class="src">Still using at 4 weeks</td><td class="num">' + (g.kept_4w.b && !g.kept_4w.small ? g.kept_4w.pct + '%<span class="sub">' + n(g.kept_4w.a) + ' of ' + n(g.kept_4w.b) + '</span>' : 'too few to tell') + '</td><td>Active in the 7 days from day 28. ' + n(g.kept_4w.b) + ' people are old enough; a rate shows from ' + T.floor + '.</td></tr>' +
+  '<tr><td class="src">Came back</td><td class="num">' + (g.came_back.small ? n(g.came_back.a) + ' of ' + n(g.came_back.b) : rateCell(g.came_back)) + '</td><td>People 2+ weeks old who were active after their first week.' + (g.came_back.small ? ' Under ' + T.floor + ' people, so no percentage.' : '') + '</td></tr>' +
+  '<tr><td class="src">Paying</td><td class="num">' + n(g.paying) + '</td><td>Active Stripe subscriptions only.' + (g.comped ? ' ' + n(g.comped) + ' on a plan set by hand, shown as comped.' : '') + '</td></tr>' +
+  '<tr><td class="src">Very disappointed if Shed went away</td><td class="num">too few to tell</td><td>' + n(g.ellis.n) + ' answers so far. The usual bar is 40% of 30 or more answers.</td></tr>' +
+  '</tbody></table></div>' +
+  '<h3 class="sub-h">The real users, and why each counts</h3>' +
+  (real.length ? '<table class="mini"><thead><tr><th>Person</th><th style="width:130px">Stage</th><th>Why</th><th class="num" style="width:56px">Seen</th></tr></thead><tbody>' +
+    real.map((p) => '<tr class="' + (p.ours ? 'is-admin' : '') + '"><td class="cut"><a href="' + personUrl(p) + '">' + esc(p.email) + '</a></td><td>' + stage(p.stage) + '</td><td>' + esc(p.why) + '</td><td class="num mono">' + ago(p.last_seen, now) + '</td></tr>').join('') + '</tbody></table>' : '<p class="empty">No real users yet: someone outside who uses an app, or keeps coming back to a shared one.</p>') +
+  '<p class="note" style="margin-top:8px">A real user is someone outside our team whose app others really use (a signed-in person, or ' + T.anonVisitorDays + '+ anonymous visitor-days over ' + T.anonDays + '+ days), or who opened shared apps on ' + T.regularDays + '+ days. The People tab, the funnel and the Growth sync use the same rule.</p></div>' +
+  '</div>';
+}
+
 export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [], counts: [] }, x = {}) {
   const now = Date.parse(u.generated_at);
   const people = x.people?.people || [];
@@ -259,11 +349,12 @@ export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [],
   const col = (k) => u.daily.map((d) => d[k]);
   const last7 = (k) => u.daily.slice(-7).reduce((a, d) => a + (d[k] || 0), 0);
   const openFb = feedback.counts.reduce((a, c) => a + (c.open || 0), 0);
-  const adminIds = new Set(people.filter((p) => p.admin).map((p) => p.id));
+  const adminIds = new Set(people.filter((p) => p.ours).map((p) => p.id));
   const slugsBy = new Map(); for (const a of apps) slugsBy.set(a.owner_id, [...(slugsBy.get(a.owner_id) || []), a.slug]);
 
   const head = `<div class="adm-head"><h1>Admin</h1>
 <nav class="adm-tabs" aria-label="Admin sections">
+  <a href="#growth">Growth</a>
   <a href="#overview">Overview</a>
   <a href="#people">People <b>${n(people.length || u.totals.users)}</b></a>
   <a href="#apps">Apps <b>${n(u.totals.apps)}</b></a>
@@ -272,11 +363,15 @@ export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [],
   <a href="#infra">Infra${x.infra?.requests.last_hour.e5 ? ` <b class="hot" title="Server errors, last hour">${n(x.infra.requests.last_hour.e5)}</b>` : ''}</a>
   <a href="#teams">Teams <b>${n(teams.length)}</b></a>
 </nav>
-<div class="adm-tools"><label title="Leave out the people in SHED_ADMIN_EMAILS"><input type="checkbox" id="hide-admins" checked> Hide admins</label><span>${esc(u.generated_at.replace('T', ' ').slice(0, 16))} UTC</span></div>
+<div class="adm-tools"><label title="Our admins, their +aliases, the review login and the test accounts are left out by default"><input type="checkbox" id="hide-admins"> Include our team and test accounts</label><span>${esc(u.generated_at.replace('T', ' ').slice(0, 16))} UTC</span></div>
 </div>`;
 
+  // ------------------------------------------------------------------ growth
+  const gx = x.growth, gctx = { infra: x.infra, errors: u.errors.day, now, appUrl };
+  const growthTab = gx ? `<section class="tab" id="growth">${growthView(gx.excluding, { ...gctx, cls: 'g-ex' })}${growthView(gx.including, { ...gctx, cls: 'g-in' })}</section>` : '';
+
   // ---------------------------------------------------------------- overview
-  const steps = [['Signed up, last 30 days', f.signed_up], ['Published an app', f.deployed], ['Shared it', f.shared], ['Someone else opened it', f.opened_by_someone_else]];
+  const steps = [['Signed up, last 30 days', f.signed_up], ['Published an app', f.deployed], ['Shared it', f.shared], ['Someone else really used it', f.opened_by_someone_else]];
   const kpi = (label, value, sub, values, bad) => `<div><span class="sh-label">${label}</span><div class="n${bad ? ' bad' : ''}"><span>${value}</span>${spark(values, bad)}</div><div class="s">${sub}</div></div>`;
   const active = [...people].sort((a, b) => b.last_seen - a.last_seen).slice(0, 16);
   const overview = `<section class="tab" id="overview">
@@ -298,7 +393,7 @@ export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [],
 </div>
 <div>
   <h2>Who's been around <a href="#people">all people →</a></h2>
-  ${active.length ? `<table class="mini"><thead><tr><th>Person</th><th class="w-strip">Last 14 days</th><th class="num w-seen">Seen</th></tr></thead><tbody>${active.map((p) => `<tr class="${p.admin ? 'is-admin' : ''}"><td class="cut"><span class="dot s-${esc(p.stage)}" title="${esc(STAGE[p.stage]?.label || '')}"></span><a href="${personUrl(p)}">${esc(p.email)}</a></td><td>${strip(p.activity, firstDay)}</td><td class="num mono">${ago(p.last_seen, now)}</td></tr>`).join('')}</tbody></table>` + `<p class="legend" style="margin-top:8px">${STAGES.map(([k, label]) => `<span style="--c:transparent"><i class="dot s-${k}"></i>${esc(label)}</span>`).join('')}</p>` : '<p class="empty">Nobody yet.</p>'}
+  ${active.length ? `<table class="mini"><thead><tr><th>Person</th><th class="w-strip">Last 14 days</th><th class="num w-seen">Seen</th></tr></thead><tbody>${active.map((p) => `<tr class="${p.ours ? 'is-admin' : ''}"><td class="cut"><span class="dot s-${esc(p.stage)}" title="${esc(STAGE[p.stage]?.label || '')}"></span><a href="${personUrl(p)}">${esc(p.email)}</a></td><td>${strip(p.activity, firstDay)}</td><td class="num mono">${ago(p.last_seen, now)}</td></tr>`).join('')}</tbody></table>` + `<p class="legend" style="margin-top:8px">${STAGES.map(([k, label]) => `<span style="--c:transparent"><i class="dot s-${k}"></i>${esc(label)}</span>`).join('')}</p>` : '<p class="empty">Nobody yet.</p>'}
 </div>
 <div>
   <h2>Live <small>latest first</small></h2>
@@ -324,7 +419,7 @@ ${people.length ? `<div class="tbl-wrap"><table class="tbl" id="people-tbl" data
 <th data-sort class="num" title="Other signed-in people who opened their apps, 30 days · visitors not signed in · page views">Reach</th>
 <th data-sort class="num" title="Apps others shared with them that they opened">Opened</th><th data-sort class="num" title="Entries they added to any app · entries in their own apps">Entries</th><th data-sort class="num" title="Limits hit · errors">Trouble</th>
 <th data-sort class="num">Joined</th></tr></thead><tbody>
-${[...people].sort((a, b) => b.last_seen - a.last_seen).map((p) => `<tr data-href="${personUrl(p)}" data-stage="${esc(p.stage)}" class="${p.admin ? 'is-admin' : ''}" data-q="${esc([p.email, ...(slugsBy.get(p.id) || []), ...(p.ai || []).map((a) => a.client), ...(p.teams || []).map((t) => t.team)].join(' ').toLowerCase())}">
+${[...people].sort((a, b) => b.last_seen - a.last_seen).map((p) => `<tr data-href="${personUrl(p)}" data-stage="${esc(p.stage)}" class="${p.ours ? 'is-admin' : ''}" data-q="${esc([p.email, ...(slugsBy.get(p.id) || []), ...(p.ai || []).map((a) => a.client), ...(p.teams || []).map((t) => t.team)].join(' ').toLowerCase())}">
 <td><a class="email" href="${personUrl(p)}">${esc(p.email)}</a><span class="sub">${p.via ? esc(p.via.replace('_', ' ')) : 'signed up'}${p.plan ? ' · ' + esc(p.plan) : ''}${p.passkeys ? ' · passkey' : ''} ${tags(p)}</span></td>
 <td data-v="${STAGES.length - STAGES.findIndex(([k]) => k === p.stage)}">${stage(p.stage)}</td>
 <td class="num mono" data-v="${p.last_seen || 0}">${ago(p.last_seen, now)}</td>
@@ -374,7 +469,7 @@ ${u.recent_errors.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>
 <div><h2>Plan limits hit <small>7 days</small></h2>
 ${u.limits_hit.length ? `<table class="mini"><thead><tr><th>Limit</th><th class="num w-n">Times</th><th class="num w-n">People</th></tr></thead><tbody>${u.limits_hit.map((l) => `<tr><td>${esc(l.limit_name)}</td><td class="num">${n(l.n)}</td><td class="num">${n(l.people)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody hit a plan limit.</p>'}
 <h2 style="margin-top:26px">People with trouble</h2>
-${people.some((p) => p.limits + p.errors) ? `<table class="mini"><thead><tr><th>Person</th><th class="num w-n">Limits</th><th class="num w-n">Errors</th></tr></thead><tbody>${people.filter((p) => p.limits + p.errors).sort((a, b) => b.limits + b.errors - a.limits - a.errors).slice(0, 15).map((p) => `<tr class="${p.admin ? 'is-admin' : ''}"><td class="cut"><a href="${personUrl(p)}">${esc(p.email)}</a></td><td class="num">${n(p.limits)}</td><td class="num">${n(p.errors)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody.</p>'}
+${people.some((p) => p.limits + p.errors) ? `<table class="mini"><thead><tr><th>Person</th><th class="num w-n">Limits</th><th class="num w-n">Errors</th></tr></thead><tbody>${people.filter((p) => p.limits + p.errors).sort((a, b) => b.limits + b.errors - a.limits - a.errors).slice(0, 15).map((p) => `<tr class="${p.ours ? 'is-admin' : ''}"><td class="cut"><a href="${personUrl(p)}">${esc(p.email)}</a></td><td class="num">${n(p.limits)}</td><td class="num">${n(p.errors)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody.</p>'}
 </div></div></section>`;
 
   // ------------------------------------------------------------------- infra
@@ -410,7 +505,7 @@ document.querySelectorAll('[data-fb]').forEach((b) => b.addEventListener('click'
 }));
 ${SCRIPT}</script>`;
 
-  const body = `<div class="adm">${head}${overview}${peopleTab}${appsTab}${fbTab}${errTab}${infraTab}${teamsTab}</div>${actions}`;
+  const body = `<div class="adm">${head}${growthTab}${overview}${peopleTab}${appsTab}${fbTab}${errTab}${infraTab}${teamsTab}</div>${actions}`;
   return layout('Admin', `<style>${CSS}</style>${body}`, user, { wide: true });
 }
 
