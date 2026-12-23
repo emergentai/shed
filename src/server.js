@@ -30,6 +30,7 @@ import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage, personPage } from './admin.js';
 import { createInsights } from './insights.js';
 import { robotsTxt, sitemapXml, seoHead, wantsMarkdown, isMarketingPath, INDEXNOW_KEY } from './seo.js';
+import { validGaId, analyticsSnippet, GA_CSP } from './analytics.js';
 import { createTraffic, classify, isAgentFile, firstTouch, readFirst, cleanCampaign } from './traffic.js';
 import { oursMatcher, sourceLabel, SOURCE_IDS } from './growth.js';
 import { HttpError } from './errors.js';
@@ -204,6 +205,8 @@ export function createShed(opts = {}) {
     // The public site (the homepage and /pricing), and what plans are called and cost. Off and neutral by
     // default; Shed Cloud sets them in its own config (SHED_SITE, SHED_FREE_NAME, SHED_TEAM_NAME, SHED_TEAM_PRICE).
     site: !!opts.site,
+    // Google Analytics on the public pages, only when the operator gives a measurement id; opt-in for visitors (see analytics.js).
+    gaId: validGaId(opts.gaId),
     planNames: { free: opts.freeName || 'Free plan', solo: opts.soloName || 'Solo', team: opts.teamName || 'Team plan' },
     // Solo (a person's own paid plan): its limits and price, shown only when Stripe has a Solo price.
     soloPlan: opts.soloPlan || SOLO_DEFAULTS,
@@ -292,7 +295,12 @@ export function createShed(opts = {}) {
   const dataLimits = (app) => { const l = limitsForApp(app); return { records: l.recordsPerApp, bytes: l.dataBytesPerApp }; };
   // Shed's own pages get the operator's privacy and terms links in their footer, when it has them.
   const legalLinks = Object.entries(cfg.legal).map(([slug, d]) => `<a href="/${slug}">${d.label}</a> · `).join('');
-  const html = (res, status, body) => sendHtml(res, status, (res.seo && status === 200 ? seoHead(body, res.seo.origin, res.seo.path) : body).replace('<!--sh-legal-->', legalLinks));
+  const html = (res, status, body) => {
+    const tagged = res.seo && status === 200 ? seoHead(body, res.seo.origin, res.seo.path) : body;
+    const ga = cfg.gaId && res.seo && status === 200 && isMarketingPath(res.seo.path) && tagged.includes('</body>');
+    if (ga) res.ga = true;
+    sendHtml(res, status, (ga ? tagged.replace('</body>', `${analyticsSnippet(cfg.gaId)}</body>`) : tagged).replace('<!--sh-legal-->', legalLinks));
+  };
   // Started once, on first use; a failure is logged and the button answers with an error, not a crash.
   let googleSignIn = null;
   const google = () => (googleSignIn ??= createGoogleSignIn({ ...cfg.google, baseUrl: `${base.protocol}//${base.host}`, dataDir: cfg.dataDir, secure: cfg.secure, quiet: !!opts.log }));
@@ -2637,9 +2645,10 @@ function loadLegal(dir) {
   return out;
 }
 function sendHtml(res, status, body) {
+  const ga = res.ga;
   send(res, status, body, {
     'Content-Type': 'text/html; charset=utf-8', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+    'Content-Security-Policy': ga ? `default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' ${GA_CSP.script}; connect-src 'self' ${GA_CSP.connect}; img-src 'self' ${GA_CSP.img}; frame-ancestors 'none'` : "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
   });
 }
 function redirect(res, location) { send(res, 302, '', { Location: location }); }
