@@ -127,6 +127,7 @@ export async function main(argv) {
         chatgptAppUrl: args['chatgpt-app-url'] || process.env.SHED_CHATGPT_APP_URL || undefined,
         reviewLogin: { email: process.env.SHED_REVIEW_EMAIL, password: process.env.SHED_REVIEW_PASSWORD },
         openaiChallenge: process.env.SHED_OPENAI_APPS_CHALLENGE || undefined,
+        gaId: process.env.SHED_GA_ID || undefined,
         site: ['1', 'on', 'true'].includes(String(args.site ?? process.env.SHED_SITE ?? '').toLowerCase()) || args.site === true,
         freeName: args['free-name'] || process.env.SHED_FREE_NAME || undefined,
         teamName: args['team-name'] || process.env.SHED_TEAM_NAME || undefined,
