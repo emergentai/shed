@@ -91,12 +91,12 @@ export const CARD_JS = `
 function card(a, inTeam, tag) {
   const owner = a.role === 'owner', who = a.role ? access(a, inTeam) : 'You can\\'t open this one';
   // Open always opens the app. The rest of the card goes to the app's own page for its owners, who have things to manage there.
-  const href = owner ? '/apps/' + encodeURIComponent(a.slug) : a.url;
+  const href = owner ? '/apps/' + encodeURIComponent(a.slug) : a.open_url || a.url;
   const name = 'class="name" title="' + esc(a.name) + '"';
   return '<li class="app"><div class="app-top"><div>' + (a.role ? '<a ' + name + ' href="' + esc(href) + '">' + esc(a.name) + '</a>' : '<span ' + name + '>' + esc(a.name) + '</span>') +
     '<span class="addr cut" title="' + esc(host(a.url)) + '">' + esc(host(a.url)) + '</span></div></div>' +
     '<div class="app-end"><div class="cut"><div class="cut" title="' + esc(who) + '">' + esc(who) + '</div><small class="cut" title="Version ' + a.version + '">' + (tag ? esc(tag) + ' · ' : '') + (owner || !a.role ? '' : 'You can ' + (a.role === 'editor' ? 'edit' : 'view') + ' · ') + ago(a.updated_at) + '</small></div>' +
-    (a.role ? '<a class="sh-btn is-quiet" href="' + esc(a.url) + '" aria-label="Open ' + esc(a.name) + '">Open</a>' : '') + '</div></li>';
+    (a.role ? '<a class="sh-btn is-quiet" href="' + esc(a.open_url || a.url) + '" aria-label="Open ' + esc(a.name) + '">Open</a>' : '') + '</div></li>';
 }
 `;
 
@@ -196,7 +196,7 @@ function render() {
   $('tools').hidden = !at;
   if (!at) { $('apps').innerHTML = ''; return; }
   const t = at.team;
-  $('place').innerHTML = t ? '<a href="' + esc(t.url) + '">' + esc(host(t.url)) + '</a><span>' + (t.limits.apps ? t.usage.apps + ' of ' + t.limits.apps + ' apps' : plural(t.usage.apps, 'app')) + '</span><span>' + (t.usage.members === 1 ? '1 person' : t.usage.members + ' people') + '</span>' +
+  $('place').innerHTML = t ? '<a href="' + esc(t.open_url || t.url) + '">' + esc(host(t.url)) + '</a><span>' + (t.limits.apps ? t.usage.apps + ' of ' + t.limits.apps + ' apps' : plural(t.usage.apps, 'app')) + '</span><span>' + (t.usage.members === 1 ? '1 person' : t.usage.members + ' people') + '</span>' +
     '<a class="sh-btn is-quiet is-small" href="/teams/' + encodeURIComponent(t.slug) + '">' + (t.role === 'admin' ? 'Manage team' : 'Team details') + '</a>'
     : '<span>' + ({ personal: 'Apps you made for yourself', shared: 'Apps other people gave you access to' }[at.id] || 'Everything you can open') + '</span>';
   $('find').hidden = all.length < 5;

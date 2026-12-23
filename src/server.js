@@ -358,7 +358,7 @@ export function createShed(opts = {}) {
   const ops = {
     me: (user) => ({ email: user.email, plan: planInfo(user) }),
     apps: (user) => appsFor(user),
-    teams: (user) => store.teamsFor(user.email).map(teamSummary),
+    teams: (user) => store.teamsFor(user.email).map((t) => ({ ...teamSummary(t), ...viewOpen(t.slug, user) })),
     app(user, slug, { owner = false } = {}) {
       const s = String(slug || '').trim().toLowerCase();
       const app = SLUG_RE.test(s) ? store.app(s) || ownSuffixedApp(user, s) : null;
@@ -647,7 +647,7 @@ export function createShed(opts = {}) {
       name: plan, label: { free: cfg.planNames.free, solo: cfg.planNames.solo, unlimited: 'No limits', 'self-hosted': 'Self-hosted' }[plan] || plan,
       limits: { apps: fin(l.apps), deploy_mb: mb(l.deployBytes), records_per_app: l.recordsPerApp, data_mb_per_app: mb(l.dataBytesPerApp), ...(cfg.uploads ? { files_mb_per_app: mb(l.filesBytesPerApp) } : {}), versions: l.keepVersions },
       usage: { apps: store.appsOwnedBy(user.id) },
-      teams: store.teamsFor(user.email).map(teamSummary),
+      teams: store.teamsFor(user.email).map((t) => ({ ...teamSummary(t), ...viewOpen(t.slug, user) })),
       ...(plan === 'free' && cfg.site ? { upgrade_url: platformUrl(upgradePath()) } : {}),
       // What the next plan up gives them, for the dashboard's upgrade prompts. Only where it can be bought on the spot.
       ...(plan === 'free' && stripe.solo ? { upgrade: { name: cfg.planNames.solo, price: cfg.soloPrice, apps: cfg.soloPlan.apps, data_mb: cfg.soloPlan.data_mb } } : {}),
@@ -657,6 +657,9 @@ export function createShed(opts = {}) {
   const upgradePath = () => (stripe.solo ? '/upgrade?plan=solo' : '/pricing');
   // A paid plan's state as its payer sees it: nothing that identifies them at Stripe.
   const billingOut = (b) => b ? { status: b.status, renews_at: b.cancel_at ? null : b.renews_at, ends_at: b.cancel_at } : null;
+  // While viewing as someone, an app's or team's address must go through Shed first: the address on its own
+  // would use whatever session this browser already has there (the admin's), not the viewed person's.
+  const viewOpen = (slug, user) => user?.readOnly ? { open_url: platformUrl(`/auth/app?app=${slug}&next=/`) } : {};
   function teamSummary(t) {
     const l = teamLimits();
     return { slug: t.slug, name: t.name, url: teamUrl(t.slug), role: t.role || null, plan: cfg.freePlan ? cfg.planNames.team : 'Self-hosted', price: cfg.freePlan ? cfg.teamIntroPrice || cfg.teamPrice : null,
@@ -1678,7 +1681,7 @@ export function createShed(opts = {}) {
   }
   function describe(app, user) {
     return {
-      slug: app.slug, name: app.name, url: appUrl(app.slug), version: app.current_version,
+      slug: app.slug, name: app.name, url: appUrl(app.slug), ...viewOpen(app.slug, user), version: app.current_version,
       role: store.roleFor(app, user, cfg.orgDomain), org_role: app.org_role, public_role: app.public_role, signin_role: app.signin_role,
       signin_domain: app.signin_domain || null, rules: app.rules ? JSON.parse(app.rules) : {},
       team: app.team_slug || null, team_role: app.team_slug ? app.team_role : null,
@@ -1698,7 +1701,7 @@ export function createShed(opts = {}) {
   }
   function teamDetail(team, user) {
     const counts = { role: store.teamRole(team.slug, user.email), apps: store.teamAppCount(team.slug), members: store.teamMembers(team.slug).length };
-    return { ...teamSummary({ ...team, ...counts }), members: store.teamMembers(team.slug),
+    return { ...teamSummary({ ...team, ...counts }), ...viewOpen(team.slug, user), members: store.teamMembers(team.slug),
       apps: store.teamApps(team.slug).map((a) => ({ ...describe(a, user), members: store.members(a.slug).length })) };
   }
   // A paid checkout becomes a team, once: the payer is its admin. If its address went to someone else
@@ -1792,7 +1795,7 @@ export function createShed(opts = {}) {
     const m = req.method;
     const [, slug, action = ''] = url.pathname.match(/^\/api\/teams(?:\/([^/]+))?(\/[a-z]+)?$/) || [];
     if (!slug && m === 'GET') {
-      return json(res, 200, { teams: store.teamsFor(user.email).map(teamSummary), ...(isAdmin(user) ? { all: store.allTeams().map(teamSummary) } : {}) });
+      return json(res, 200, { teams: store.teamsFor(user.email).map((t) => ({ ...teamSummary(t), ...viewOpen(t.slug, user) })), ...(isAdmin(user) ? { all: store.allTeams().map(teamSummary) } : {}) });
     }
     if (!slug && m === 'POST') {
       if (!isAdmin(user)) throw new HttpError(403, `Teams are switched on by this server's admins. ${reachOut}`);

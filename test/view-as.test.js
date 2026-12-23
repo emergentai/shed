@@ -151,3 +151,98 @@ test('only admins can view as someone, and only in their own signed-in browser',
   await req('POST', base, '/logout', { headers: { cookie: both, ...FORM } });
   assert.ok(!shed.store.sessionUser(as.split('=')[1], 'web'));
 });
+
+// ---- Open app while viewing: the viewed person's session, even when the admin already has his own there.
+const NAV = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document', 'user-agent': 'Mozilla/5.0 (X11) Firefox/120' };
+const visits = (slug) => shed.store.visitStats(slug, 0).total;
+function publishedApp(slug, owner, html = '<p>hi</p>') {
+  const o = shed.store.ensureUser(owner);
+  shed.store.createApp(slug, slug, o.id);
+  const dir = path.join(dataDir, 'apps', slug, 'v1');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'index.html'), html);
+  shed.store.addVersion(slug, owner, 1, html.length);
+  shed.store.setCurrentVersion(slug, 1);
+  shed.store.setAccess(slug, { public_role: 'viewer' });
+  return o;
+}
+/** Follows the open link the page gives while viewing; the browser's app cookie is replaced by the callback's. */
+async function openWhileViewing(both, slug) {
+  const a = (await req('GET', base, `/api/apps/${slug}`, { headers: { cookie: both, ...API } })).json();
+  assert.ok(a.open_url, 'a link that goes through Shed');
+  assert.ok(a.url.startsWith('http') && !a.url.includes('/auth/app'), 'the plain address stays the plain address');
+  const hop = await req('GET', new URL(a.open_url).host, new URL(a.open_url).pathname + new URL(a.open_url).search, { headers: { cookie: both } });
+  const cb = new URL(hop.headers.location);
+  const landed = await req('GET', cb.host, cb.pathname + cb.search);
+  return { host: cb.host, cookie: setCookie(landed, 'shed_app'), open_url: a.open_url };
+}
+
+test('Open app while viewing lands as the viewed person, over the admin\'s own app session', async () => {
+  const pam = shed.store.ensureUser('pam@startup.test');
+  if (!shed.store.app('pam-poll')) pamsApp();
+  const ops = session('ops@shed.test');
+  const opsUser = shed.store.ensureUser('ops@shed.test');
+  // The admin was in the app as himself earlier: a 30-day app session for that address already exists.
+  const own = shed.store.createSession(opsUser.id, 'app', 'pam-poll');
+  const both = await startViewing(ops, pam.id);
+
+  const opened = await openWhileViewing(both, 'pam-poll');
+  assert.match(opened.open_url, /\/auth\/app\?app=pam-poll&next=\//);
+  assert.notEqual(opened.cookie, `shed_app=${own}`);
+  const me = (await req('GET', opened.host, '/_shed/me', { headers: { cookie: opened.cookie } })).json();
+  assert.equal(me.user.email, 'pam@startup.test');
+  assert.equal(me.read_only, true);
+  // The old behaviour, for contrast: the admin's own cookie is still the admin.
+  const mine = await req('GET', opened.host, '/', { headers: { cookie: `shed_app=${own}` } });
+  assert.match(mine.text, /shared with\s+(<[^>]+>)?ops@shed\.test/); // the bug: that's who he'd land as
+
+  // The page itself offers the same link, and so does the dashboard card.
+  const apps = (await req('GET', base, '/api/apps', { headers: { cookie: both, ...API } })).json().apps;
+  assert.equal(apps.find((a) => a.slug === 'pam-poll').open_url, opened.open_url);
+  // Not viewing: no such link; the plain address is used.
+  const plain = (await req('GET', base, '/api/apps/pam-poll', { headers: { cookie: ops, ...API } })).json();
+  assert.equal(plain.open_url, undefined);
+
+  // Stopping ends the viewed session; the admin's own is untouched and works as before.
+  await req('POST', base, '/admin/view-as/stop', { headers: { cookie: both, ...FORM } });
+  assert.equal((await req('GET', opened.host, '/_shed/me', { headers: { cookie: opened.cookie } })).status, 401); // no longer anyone
+  const after = await req('GET', opened.host, '/', { headers: { cookie: `shed_app=${own}` } });
+  assert.match(after.text, /shared with\s+(<[^>]+>)?ops@shed\.test/); // the bug: that's who he'd land as
+});
+
+test('viewing as someone never moves an app\'s visitors or views, on any path', async () => {
+  const pam = shed.store.ensureUser('pam@startup.test');
+  if (!shed.store.app('pam-poll')) pamsApp();
+  // Someone else's app that pam can open as a plain viewer (so the owner shortcut isn't what keeps the count at 0).
+  publishedApp('bob-board', 'bob@startup.test');
+  shed.store.setAccess('pam-poll', { public_role: 'viewer' });
+  const ops = session('ops@shed.test');
+  const both = await startViewing(ops, pam.id);
+
+  // Control: a real visitor does count, so a 0 below means something.
+  const bobHost = new URL(shed.appUrl('bob-board')).host;
+  await req('GET', bobHost, '/', { headers: { ...NAV, cookie: 'shed_seen=1' } });
+  assert.equal(visits('bob-board').visitors, 1, 'a real visitor is counted');
+  const before = { bob: visits('bob-board'), pam: visits('pam-poll') };
+
+  for (const slug of ['pam-poll', 'bob-board']) {
+    for (let i = 0; i < 3; i++) { // repeat opens
+      const o = await openWhileViewing(both, slug);
+      const h = { cookie: o.cookie, ...NAV };
+      assert.equal((await req('GET', o.host, '/', { headers: h })).status, 200);
+      assert.equal((await req('GET', o.host, '/index.html', { headers: h })).status, 200);
+      assert.equal((await req('GET', o.host, '/', { headers: { ...h, 'sec-fetch-dest': 'iframe' } })).status, 200); // inside a page
+      await req('GET', o.host, '/_shed/me', { headers: h });
+      assert.equal((await req('GET', o.host, '/_shed/db/votes', { headers: { ...h, 'x-shed': '1' } })).status, 200);
+      assert.equal((await req('GET', o.host, '/_shed/db/votes?app=pam-poll', { headers: { ...h, 'x-shed': '1' } })).status < 500, true); // connected app
+      assert.equal((await req('POST', o.host, '/_shed/problems', { headers: { cookie: o.cookie, 'content-type': 'application/json' }, body: { kind: 'error', message: 'boom' } })).status, 204);
+      assert.equal((await req('GET', o.host, '/_shed/files', { headers: { ...h, 'x-shed': '1' } })).status < 500, true);
+    }
+  }
+  assert.deepEqual({ bob: visits('bob-board'), pam: visits('pam-poll') }, before);
+  assert.equal(visits('pam-poll').visitors, 0);
+  assert.equal(visits('pam-poll').views, 0);
+  const ev = kinds();
+  assert.ok(!ev.some((e) => e.email === 'pam@startup.test' && (e.kind === 'app_open' || e.kind === 'visit')));
+  assert.ok(ev.filter((e) => e.kind === 'view_as_open').length >= 6);
+});
