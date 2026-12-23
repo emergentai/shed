@@ -56,8 +56,8 @@ async function load() {
   const L = t.limits, U = t.usage;
   const over = t.billing === 'canceled' || t.billing === 'incomplete_expired', late = t.billing === 'past_due' || t.billing === 'unpaid';
   const head = '<header class="sun bar"><div class="w"><a class="back" href="/">← Your apps</a><div class="bar-row"><div class="who-app"><h1>' + esc(t.name) + '</h1>' +
-    '<div class="app-meta"><a href="' + esc(t.url) + '">' + esc(host(t.url)) + '</a><span>' + plural(U.apps, 'app') + (L.apps ? ' of ' + L.apps : '') + '</span><span>' + people(U.members) + (L.members ? ' of ' + L.members : '') + '</span><span>' + (t.role ? 'You’re ' + (t.role === 'admin' ? 'an admin' : 'a member') : 'You run this Shed') + '</span></div></div>' +
-    '<div class="acts">' + (admin && t.billing ? '<button class="is-quiet is-small" id="billing">Billing</button>' : '') + '<a class="sh-btn is-small" href="' + esc(t.url) + '">Open team page</a></div></div>' +
+    '<div class="app-meta"><a href="' + esc(t.open_url || t.url) + '">' + esc(host(t.url)) + '</a><span>' + plural(U.apps, 'app') + (L.apps ? ' of ' + L.apps : '') + '</span><span>' + people(U.members) + (L.members ? ' of ' + L.members : '') + '</span><span>' + (t.role ? 'You’re ' + (t.role === 'admin' ? 'an admin' : 'a member') : 'You run this Shed') + '</span></div></div>' +
+    '<div class="acts">' + (admin && t.billing ? '<button class="is-quiet is-small" id="billing">Billing</button>' : '') + '<a class="sh-btn is-small" href="' + esc(t.open_url || t.url) + '">Open team page</a></div></div>' +
     '<nav class="tabs" aria-label="About this team"><a href="#apps">Apps<b>' + t.apps.length + '</b></a><a href="#people">People<b>' + t.members.length + '</b></a></nav></div></header>';
   const line = (bad, text, btn) => '<div role="status" class="status' + (bad ? ' is-bad' : '') + '"><span>' + text + '</span>' + (admin ? btn : '') + '<span class="bill-err" role="alert"></span></div>';
   const status = (late ? line(true, '<b>The last payment for this team didn’t go through.</b> Its apps still work. ' + (admin ? 'Update the card to keep the plan.' : 'Ask an admin to update the card.'), '<button class="is-small" data-bill="portal">Update card</button>')
@@ -116,8 +116,8 @@ export function teamHome(team, user, role, apps, members, home, cfg) {
   const host = (u) => u.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const can = (r) => (r === 'viewer' ? 'view' : 'edit');
   const list = apps.length
-    ? `<ul class="grid">${apps.map((a) => `<li class="app"><div class="app-top"><div><a class="name" href="${esc(a.url)}" title="${esc(a.name)}">${esc(a.name)}</a><span class="addr cut">${esc(host(a.url))}</span></div></div>
-        <div class="app-end"><div class="cut"><div class="cut">You can ${can(a.role)}</div><small class="cut">Updated ${new Date(a.updated_at).toISOString().slice(0, 10)}</small></div><a class="sh-btn is-quiet" href="${esc(a.url)}" aria-label="Open ${esc(a.name)}">Open</a></div></li>`).join('')}</ul>`
+    ? `<ul class="grid">${apps.map((a) => `<li class="app"><div class="app-top"><div><a class="name" href="${esc(a.open_url || a.url)}" title="${esc(a.name)}">${esc(a.name)}</a><span class="addr cut">${esc(host(a.url))}</span></div></div>
+        <div class="app-end"><div class="cut"><div class="cut">You can ${can(a.role)}</div><small class="cut">Updated ${new Date(a.updated_at).toISOString().slice(0, 10)}</small></div><a class="sh-btn is-quiet" href="${esc(a.open_url || a.url)}" aria-label="Open ${esc(a.name)}">Open</a></div></li>`).join('')}</ul>`
     : `<div class="none"><p>No apps yet. To add the first, tell your AI ${askFor(team.name)}</p></div>`;
   return layout(team.name, `
 <header class="sun bar is-plain"><div class="w"><div class="bar-row"><div class="who-app"><h1>${esc(team.name)}</h1>

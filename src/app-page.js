@@ -112,8 +112,8 @@ async function load() {
   const note = flash; flash = '';
   const head = '<header class="sun bar' + (owner ? '' : ' is-plain') + '"><div class="w"><a class="back" href="/">← Your apps</a><div class="bar-row"><div class="who-app"><div>' +
     '<h1>' + esc(a.name) + '</h1>' +
-    '<div class="app-meta"><a href="' + esc(a.url) + '">' + esc(host(a.url)) + '</a><span>v' + a.version + ', ' + ago(a.updated_at) + '</span>' + (owner ? '' : '<span>You can ' + (a.role === 'editor' ? 'edit' : 'view') + '</span>') + '</div></div></div>' +
-    '<div class="acts"><button class="is-quiet is-small" data-copy-link="' + esc(a.url) + '">Copy link</button><a class="sh-btn is-small" href="' + esc(a.url) + '">Open app</a></div></div>' +
+    '<div class="app-meta"><a href="' + esc(a.open_url || a.url) + '">' + esc(host(a.url)) + '</a><span>v' + a.version + ', ' + ago(a.updated_at) + '</span>' + (owner ? '' : '<span>You can ' + (a.role === 'editor' ? 'edit' : 'view') + '</span>') + '</div></div></div>' +
+    '<div class="acts"><button class="is-quiet is-small" data-copy-link="' + esc(a.url) + '">Copy link</button><a class="sh-btn is-small" href="' + esc(a.open_url || a.url) + '">Open app</a></div></div>' +
     (owner ? '<nav class="tabs" aria-label="About this app">' + tabsFor(a).map(([id, label, n]) => '<a href="#' + id + '">' + label + (n === undefined ? '' : '<b>' + n.toLocaleString() + '</b>') + '</a>').join('') + '</nav>' : '') + '</div></header>';
   if (!owner) {
     el.innerHTML = head + '<div class="w under"><div class="cols">' + box('Who can open it', '<p class="sh-mute">To change this, ask ' + esc(a.owner) + '.</p>', { blurb: esc(access(a)) + '.' }) + '</div></div>';
