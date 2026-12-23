@@ -59,7 +59,7 @@ Viewers read, editors write, and owners deploy and share. A viewer's write fails
 
 ## Where people came from
 
-On a first visit Shed may keep one word in a cookie for 30 days, such as `chatgpt` or `direct`, and save it with the person's sign-up so the admin can see which channels bring people. It is the same word for everyone from that channel, so it identifies no one. The referring address, the query string and the visitor's network address are never stored. Anonymous visitors to an app are counted per day under a pseudonym that changes daily and is never kept: only the daily count is.
+On a first visit Shed may keep one word in a cookie for 30 days, such as `chatgpt` or `direct`, and save it with the person's sign-up so the admin can see which channels bring people. It is the same word for everyone from that channel, so it identifies no one. Alongside it, Shed may keep the page they first landed on and the `utm_campaign` word from the link, so the admin can see which page and campaign a sign-up came from. The referring address, the query string and the visitor's network address are never stored with a person. Visits to Shed's own public pages are counted on the server, as one browser on one day under a pseudonym that changes daily, plus the website that sent them and the page they landed on; search and AI crawlers are counted by the name they give. None of it carries an address, a full user agent or an email, and it is deleted after 13 months. Anonymous visitors to an app are counted per day under a pseudonym that changes daily and is never kept: only the daily count is.
 
 ## Services Shed calls
 

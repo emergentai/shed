@@ -29,7 +29,8 @@ import { startMarkdown, skillMarkdown } from './start.js';
 import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage, personPage } from './admin.js';
 import { createInsights } from './insights.js';
-import { robotsTxt, sitemapXml, seoHead, wantsMarkdown, INDEXNOW_KEY } from './seo.js';
+import { robotsTxt, sitemapXml, seoHead, wantsMarkdown, isMarketingPath, INDEXNOW_KEY } from './seo.js';
+import { createTraffic, classify, isAgentFile, firstTouch, readFirst, cleanCampaign } from './traffic.js';
 import { oursMatcher, sourceLabel, SOURCE_IDS } from './growth.js';
 import { HttpError } from './errors.js';
 import { createStripe, upgradePage, confirmingPage, periodOf, ENDED, LAPSED } from './billing.js';
@@ -326,12 +327,15 @@ export function createShed(opts = {}) {
     if (!hits.has(key) && hits.size >= MAX_LIMIT_KEYS) hits.delete(hits.keys().next().value);
     hits.set(key, [...recent, Date.now()]);
   }
+  // Visits to the public pages and the crawlers that read them, counted here (see traffic.js).
+  const traffic = createTraffic({ db: store.db });
   // Expired sign-in links, device codes, handoff codes and sessions are deleted, and old rate-limit entries dropped.
   const sweep = setInterval(() => {
     store.purgeExpired();
     const today = Math.floor(Date.now() / 864e5);
     store.rollupReach(today - 4, today);
     store.purgeVisits(today - 90);
+    traffic.purge(today - 400);
     tel.purge();
     tel.checkDisk();
     const cutoff = Date.now() - 60 * 60e3;
@@ -921,7 +925,7 @@ export function createShed(opts = {}) {
   }
   const readCookies = (req) => {
     const c = cookies(req);
-    return { shed_session: c[cookieName('shed_session')], shed_app: c[cookieName('shed_app')], shed_seen: c[cookieName('shed_seen')], shed_as: c[cookieName('shed_as')], shed_src: c[cookieName('shed_src')] };
+    return { shed_session: c[cookieName('shed_session')], shed_app: c[cookieName('shed_app')], shed_seen: c[cookieName('shed_seen')], shed_as: c[cookieName('shed_as')], shed_src: c[cookieName('shed_src')], shed_first: c[cookieName('shed_first')] };
   };
 
   // The usage numbers, with the funnel and "active" counted by the same rule as the Growth tab and the People stages.
@@ -953,9 +957,26 @@ export function createShed(opts = {}) {
     const cookies = readCookies(req);
     const self = sessionUser(cookies.shed_session, 'web');
     // Where a first visit came from, as a coarse label in a cookie (never the referrer's address): used once, when they sign up.
+    const sitePath = p.length > 1 ? p.replace(/\/$/, '') : p;
+    const campaign = cleanCampaign(url.searchParams.get('utm_campaign'));
+    const label0 = cfg.site && req.method === 'GET' && !self && (isMarketingPath(sitePath) || isAgentFile(p)) ? sourceLabel({ query: url.searchParams, referer: req.headers.referer, baseHost: cfg.baseHost.split(':')[0], appsHost: cfg.appsHost.split(':')[0] }) : null;
+    if (cfg.site && req.method === 'GET' && !self && (isMarketingPath(sitePath) || isAgentFile(p))) {
+      const dest = req.headers['sec-fetch-dest'];
+      if (!dest || dest === 'document') {
+        const day = Math.floor(Date.now() / DAY_MS);
+        let refHost = ''; try { refHost = new URL(req.headers.referer || '').hostname.toLowerCase(); } catch { /* none */ }
+        const own = refHost === cfg.baseHost.split(':')[0];
+        traffic.record({ path: sitePath, ua: req.headers['user-agent'], src: label0 || 'direct', campaign, refHost: own ? '' : refHost,
+          who: createHmac('sha256', visitKey).update(`${day}|${clientIp(req)}|${req.headers['user-agent'] || ''}`).digest('hex').slice(0, 16) });
+      }
+    }
     if (req.method === 'GET' && !self && !cookies.shed_src && (p === '/' || /^\/(start|pricing|connect|migrate)$/.test(p) || /^\/(docs|use-cases)(\/|$)/.test(p))) {
       const label = sourceLabel({ query: url.searchParams, referer: req.headers.referer, baseHost: cfg.baseHost.split(':')[0], appsHost: cfg.appsHost.split(':')[0] });
       if (label) res.setHeader('Set-Cookie', [...[].concat(res.getHeader('Set-Cookie') || []), cookie('shed_src', label, 30 * 86400)]);
+    }
+    // The page they first landed on and the campaign on the link, kept the same 30 days and only alongside a recorded source or campaign.
+    if (req.method === 'GET' && !self && !cookies.shed_first && (label0 || campaign) && isMarketingPath(sitePath) && classify(req.headers['user-agent']).cls === 'human') {
+      res.setHeader('Set-Cookie', [...[].concat(res.getHeader('Set-Cookie') || []), cookie('shed_first', firstTouch(sitePath, campaign), 30 * 86400)]);
     }
     // Search tags (canonical, Open Graph, JSON-LD) for the public marketing pages, for people who aren't signed in.
     if (cfg.site && req.method === 'GET' && !self) res.seo = { origin: platformUrl('').replace(/\/$/, ''), path: p.length > 1 ? p.replace(/\/$/, '') : p };
@@ -1057,7 +1078,7 @@ export function createShed(opts = {}) {
       if (!mayUseServer(email, next)) return back(LOGIN_HELP[403], 403);
       const isNew = !store.userByEmail(email);
       const user = store.ensureUser(email);
-      if (isNew) tel.track('signup', { user, meta: { via: 'google', src: signupSource(req, next, 'google') } });
+      if (isNew) tel.track('signup', { user, meta: { via: 'google', src: signupSource(req, next, 'google'), ...readFirst(readCookies(req).shed_first) } });
       tel.track('login', { user, meta: { via: 'google' } });
       res.setHeader('Set-Cookie', [...clear, cookie('shed_session', store.createSession(user.id, 'web'), 30 * 86400)]);
       return redirect(res, next);
@@ -1137,7 +1158,7 @@ export function createShed(opts = {}) {
       if (!row) return html(res, 400, pages.sent(email || '', null, appFor(next), next, { codeError: 'That code didn\'t work. Check the newest email from Shed, or use its link.' }));
       const isNew = !store.userByEmail(row.email);
       const user = store.ensureUser(row.email);
-      if (isNew) tel.track('signup', { user, meta: { via: 'code', src: signupSource(req, next, 'code') } });
+      if (isNew) tel.track('signup', { user, meta: { via: 'code', src: signupSource(req, next, 'code'), ...readFirst(readCookies(req).shed_first) } });
       tel.track('login', { user, meta: { via: 'code' } });
       res.setHeader('Set-Cookie', cookie('shed_session', store.createSession(user.id, 'web'), 30 * 86400));
       return redirect(res, next);
@@ -1160,7 +1181,7 @@ export function createShed(opts = {}) {
       const isNew = !store.userByEmail(row.email);
       const user = store.ensureUser(row.email);
       const via = row.device_code ? 'cli' : appFromNext(form.get('next') || '') ? 'app_link' : 'web';
-      if (isNew) tel.track('signup', { user, meta: { via, src: signupSource(req, form.get('next') || '', via) } });
+      if (isNew) tel.track('signup', { user, meta: { via, src: signupSource(req, form.get('next') || '', via), ...readFirst(readCookies(req).shed_first) } });
       tel.track('login', { user, meta: { via } });
       const t = store.createSession(user.id, 'web');
       res.setHeader('Set-Cookie', cookie('shed_session', t, 30 * 86400));
@@ -1213,7 +1234,7 @@ export function createShed(opts = {}) {
       if (!isAdmin(self)) return html(res, 404, pages.message('Not found.'));
       const peopleData = insights.people(), grow = insights.growth(peopleData);
       return html(res, 200, adminPage(usageNow(14, peopleData, grow.excluding), self, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() },
-        { people: peopleData, growth: grow, apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s), infra: infraNow() }));
+        { people: peopleData, growth: grow, traffic: traffic.summary(30), apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s), infra: infraNow() }));
     }
     const adminPerson = p.match(/^\/admin\/people\/([^/]+)$/);
     if (adminPerson && req.method === 'GET') {
@@ -1413,6 +1434,10 @@ export function createShed(opts = {}) {
     if (p === '/api/admin/growth' && m === 'GET') {
       if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
       return json(res, 200, insights.growth());
+    }
+    if (p === '/api/admin/traffic' && m === 'GET') {
+      if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
+      return json(res, 200, traffic.summary(Math.min(90, Number(url.searchParams.get('days')) || 30)));
     }
     if (p === '/api/admin/people' && m === 'GET') {
       if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
