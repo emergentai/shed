@@ -90,7 +90,6 @@ test('a campaign link to a public page sets the landing cookie; a crawler is cou
   assert.ok(!(bot.headers['set-cookie'] || []).join(';').includes('shed_first'));
   await get('/llms.txt', { 'user-agent': 'Mozilla/5.0 (compatible; OAI-SearchBot/1.0)' });
   await get('/login', ua); await get('/healthz', ua);
-  await new Promise((r) => setTimeout(r, 50));
   const db = new DatabaseSync(path.join(dataDir, 'shed.db'));
   const hits = db.prepare('SELECT path, cls, agent, SUM(n) AS n FROM site_hits GROUP BY path, cls, agent ORDER BY path').all().map((x) => ({ ...x }));
   db.close();
