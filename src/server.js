@@ -29,6 +29,7 @@ import { startMarkdown, skillMarkdown } from './start.js';
 import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage, personPage } from './admin.js';
 import { createInsights } from './insights.js';
+import { robotsTxt, sitemapXml, seoHead, wantsMarkdown, INDEXNOW_KEY } from './seo.js';
 import { oursMatcher, sourceLabel, SOURCE_IDS } from './growth.js';
 import { HttpError } from './errors.js';
 import { createStripe, upgradePage, confirmingPage, periodOf, ENDED, LAPSED } from './billing.js';
@@ -290,7 +291,7 @@ export function createShed(opts = {}) {
   const dataLimits = (app) => { const l = limitsForApp(app); return { records: l.recordsPerApp, bytes: l.dataBytesPerApp }; };
   // Shed's own pages get the operator's privacy and terms links in their footer, when it has them.
   const legalLinks = Object.entries(cfg.legal).map(([slug, d]) => `<a href="/${slug}">${d.label}</a> · `).join('');
-  const html = (res, status, body) => sendHtml(res, status, body.replace('<!--sh-legal-->', legalLinks));
+  const html = (res, status, body) => sendHtml(res, status, (res.seo && status === 200 ? seoHead(body, res.seo.origin, res.seo.path) : body).replace('<!--sh-legal-->', legalLinks));
   // Started once, on first use; a failure is logged and the button answers with an error, not a crash.
   let googleSignIn = null;
   const google = () => (googleSignIn ??= createGoogleSignIn({ ...cfg.google, baseUrl: `${base.protocol}//${base.host}`, dataDir: cfg.dataDir, secure: cfg.secure, quiet: !!opts.log }));
@@ -956,6 +957,8 @@ export function createShed(opts = {}) {
       const label = sourceLabel({ query: url.searchParams, referer: req.headers.referer, baseHost: cfg.baseHost.split(':')[0], appsHost: cfg.appsHost.split(':')[0] });
       if (label) res.setHeader('Set-Cookie', [...[].concat(res.getHeader('Set-Cookie') || []), cookie('shed_src', label, 30 * 86400)]);
     }
+    // Search tags (canonical, Open Graph, JSON-LD) for the public marketing pages, for people who aren't signed in.
+    if (cfg.site && req.method === 'GET' && !self) res.seo = { origin: platformUrl('').replace(/\/$/, ''), path: p.length > 1 ? p.replace(/\/$/, '') : p };
     // Viewing as someone: only in the admin's own browser, while the admin is signed in.
     const viewing = self && !self.readOnly && cookies.shed_as ? sessionUser(cookies.shed_as, 'web') : null;
     const webUser = viewing?.readOnly && viewing.actor.id === self.id ? viewing : self;
@@ -1271,6 +1274,12 @@ export function createShed(opts = {}) {
       const site = cfg.baseHost === DOCS_HOST ? null : { origin: platformUrl('').replace(/\/$/, ''), host: cfg.baseHost, appsHost: cfg.appsHost };
       return send(res, 200, llmsTxt(platformUrl('').replace(/\/$/, ''), site), { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     }
+    if (cfg.site && req.method === 'GET') {
+      const origin = platformUrl('').replace(/\/$/, '');
+      if (p === '/robots.txt') return send(res, 200, robotsTxt(origin), { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+      if (p === '/sitemap.xml') return send(res, 200, sitemapXml(origin), { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+      if (p === `/${INDEXNOW_KEY}.txt`) return send(res, 200, INDEXNOW_KEY, { 'Content-Type': 'text/plain; charset=utf-8' });
+    }
     if (p === '/start.md' && req.method === 'GET') return send(res, 200, startMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/skill.md' && req.method === 'GET') return send(res, 200, skillMarkdown(cfg), { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     if (p === '/pricing' && req.method === 'GET' && cfg.site) return html(res, 200, pages.pricing(cfg, webUser, webUser ? planFor(webUser) : null));
@@ -1319,6 +1328,12 @@ export function createShed(opts = {}) {
       if (slug.endsWith('.md')) {
         const md = docsMarkdown(slug.slice(0, -3), site);
         if (md) return send(res, 200, md, { 'Content-Type': 'text/markdown; charset=utf-8' });
+      }
+      // Docs pages differ by what the client asks for, so caches must keep them apart.
+      res.setHeader('Vary', 'Accept');
+      if (wantsMarkdown(req.headers.accept)) {
+        const md = docsMarkdown(slug || 'index', site);
+        if (md) return send(res, 200, md, { 'Content-Type': 'text/markdown; charset=utf-8', Vary: 'Accept' });
       }
       const page = docsPage(slug, webUser, site, cfg);
       if (page) return html(res, 200, page);
