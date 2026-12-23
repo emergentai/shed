@@ -92,5 +92,5 @@ export function useCasePage(cfg, user, slug) {
 </div></section>
 ${closing('Online in about two minutes.', 'Start with three apps for free. No card needed.')}
 </div>`;
-  return layout(`${x.name}`, body, user, { head: `<style>${CSS}</style>`, nav: siteNav(cfg), description: `${x.line} Open the live app, copy it, and make it your own on Shed.` });
+  return layout(`${x.name} you can build with AI, free`, body, user, { head: `<style>${CSS}</style>`, nav: siteNav(cfg), description: `${x.line} Open the live app, copy it, and make it your own on Shed.` });
 }
