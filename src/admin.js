@@ -270,6 +270,32 @@ function rateCell(r, { word = 'not yet' } = {}) {
   return r.small ? n(r.a) + ' of ' + n(r.b) : n(r.a) + ' of ' + n(r.b) + '<span class="sub">' + r.pct + '%</span>';
 }
 const tooFew = (r) => (!r || !r.b ? 'not yet' : r.small ? 'too few to tell' : r.pct + '%');
+// Visits to the public pages and the crawlers that read them, from our own counter (traffic.js).
+const BOT_WORD = { training: 'Training', search: 'Search', user: 'Asked by a person', other: 'Other' };
+export function trafficSection(t) {
+  if (!t) return '';
+  const rate = t.visitor_days_30 >= T.floor ? (t.signups / t.visitor_days_30 * 100).toFixed(1) + ' per 100 visits' : 'too few visits to tell';
+  const empty = '<p class="empty">Nothing yet.</p>';
+  const tbl = (head, rows) => rows.length ? '<table class="mini"><thead><tr>' + head + '</tr></thead><tbody>' + rows.join('') + '</tbody></table>' : empty;
+  return '<div class="g-sec"><h2>Visitors to the public site</h2><p class="decide"><b>Decision:</b> which page and which link bring people in. <b>Looks at:</b> the last ' + t.days + ' days of visits to the home page, use cases, docs and pricing. A visit is one browser on one day; nobody is named and nothing is kept for more than 13 months.</p>' +
+  '<div class="kpis">' +
+  '<div><span class="sh-label">Visits, 7 days</span><div class="n"><span>' + n(t.visitor_days_7) + '</span></div></div>' +
+  '<div><span class="sh-label">Visits, ' + t.days + ' days</span><div class="n"><span>' + n(t.visitor_days_30) + '</span></div><div class="s">' + n(t.page_views) + ' page views</div></div>' +
+  '<div><span class="sh-label">Sign-ups, ' + t.days + ' days</span><div class="n"><span>' + n(t.signups) + '</span></div><div class="s">' + esc(rate) + '</div></div>' +
+  '</div>' +
+  '<div class="g-cols"><div><h3 class="sub-h">Where visits start</h3>' +
+  tbl('<th>Page</th><th class="num" style="width:70px">Visits</th><th class="num" style="width:80px">Sign-ups</th>', t.pages.map((r) => '<tr><td class="cut mono">' + esc(r.page) + '</td><td class="num">' + n(r.visitors) + '</td><td class="num' + (r.signups ? '' : ' zero') + '">' + n(r.signups) + '</td></tr>')) +
+  '<h3 class="sub-h">Campaigns</h3>' +
+  tbl('<th>utm_campaign</th><th class="num" style="width:70px">Visits</th><th class="num" style="width:80px">Sign-ups</th>', t.campaigns.map((r) => '<tr><td class="cut mono">' + esc(r.campaign) + '</td><td class="num">' + n(r.visitors) + '</td><td class="num' + (r.signups ? '' : ' zero') + '">' + n(r.signups) + '</td></tr>')) +
+  '</div><div><h3 class="sub-h">Where visitors come from</h3>' +
+  tbl('<th>Source</th><th class="num" style="width:70px">Visits</th>', t.sources.map((r) => '<tr><td>' + esc(SRC[r.src]?.label || r.src) + '</td><td class="num">' + n(r.visitors) + '</td></tr>')) +
+  '<h3 class="sub-h">Other websites sending visitors</h3>' +
+  tbl('<th>Site</th><th class="num" style="width:70px">Visits</th>', t.referrers.map((r) => '<tr><td class="cut mono">' + esc(r.host) + '</td><td class="num">' + n(r.visitors) + '</td></tr>')) +
+  '</div></div>' +
+  '<h3 class="sub-h">Crawlers and AI assistants</h3>' +
+  '<div class="tbl-wrap flat">' + tbl('<th>Crawler</th><th style="width:130px">What it does</th><th class="num" style="width:64px">Hits</th><th style="width:96px">Last seen</th><th>Read most</th>', t.bots.map((b) => '<tr><td class="mono">' + esc(b.agent) + '</td><td>' + esc(BOT_WORD[b.cls] || b.cls) + '</td><td class="num">' + n(b.hits) + '</td><td class="mono">' + esc(b.last) + '</td><td class="cut mono">' + b.files.map(esc).join(', ') + '</td></tr>')) + '</div>' +
+  '<p class="note" style="margin-top:8px">Counted by the name a crawler gives itself, which can be faked. Training crawlers collect pages for models; search crawlers feed an assistant\'s index; "asked by a person" means someone asked an assistant about a page. Counting started ' + esc(t.since || 'today') + '.</p></div>';
+}
 // One view of the Growth tab: the numbers without our own accounts, or with them.
 function growthView(g, { cls, infra, errors, now, appUrl }) {
   const k = (label, value, sub) => '<div><span class="sh-label">' + label + '</span><div class="n"><span>' + value + '</span></div><div class="s">' + sub + '</div></div>';
@@ -368,7 +394,7 @@ export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [],
 
   // ------------------------------------------------------------------ growth
   const gx = x.growth, gctx = { infra: x.infra, errors: u.errors.day, now, appUrl };
-  const growthTab = gx ? `<section class="tab" id="growth">${growthView(gx.excluding, { ...gctx, cls: 'g-ex' })}${growthView(gx.including, { ...gctx, cls: 'g-in' })}</section>` : '';
+  const growthTab = gx ? `<section class="tab" id="growth">${trafficSection(x.traffic)}${growthView(gx.excluding, { ...gctx, cls: 'g-ex' })}${growthView(gx.including, { ...gctx, cls: 'g-in' })}</section>` : '';
 
   // ---------------------------------------------------------------- overview
   const steps = [['Signed up, last 30 days', f.signed_up], ['Published an app', f.deployed], ['Shared it', f.shared], ['Someone else really used it', f.opened_by_someone_else]];
