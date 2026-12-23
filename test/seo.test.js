@@ -39,7 +39,7 @@ test('robots.txt allows search, keeps private paths out and points at the sitema
 test('sitemap.xml lists the home page, every use case and the docs', async () => {
   const r = await get(port, '/sitemap.xml');
   assert.equal(r.status, 200);
-  for (const p of ['/pricing', '/use-cases', '/docs/quickstart', '/migrate']) assert.ok(r.text.includes(`localhost:${port}${p}</loc>`), p);
+  for (const p of ['/pricing', '/use-cases', '/docs/quickstart', '/migrate', '/compare/claude-artifacts', '/compare/chatgpt-sites']) assert.ok(r.text.includes(`localhost:${port}${p}</loc>`), p);
   for (const x of USE_CASES) assert.ok(r.text.includes(`/use-cases/${x.slug}</loc>`), x.slug);
   assert.ok(!r.text.includes('/login') && !r.text.includes('/admin'));
 });
@@ -78,4 +78,20 @@ test('the IndexNow key file is served, and a server without the public site has 
   assert.equal(k.text, INDEXNOW_KEY);
   for (const p of ['/robots.txt', '/sitemap.xml', `/${INDEXNOW_KEY}.txt`]) assert.equal((await get(plainPort, p)).status, 404, p);
   assert.ok(!/rel="canonical"/.test((await get(plainPort, '/docs/quickstart')).text));
+});
+
+test('the comparison pages are fair, dated, sourced, tagged for search, and only on the public site', async () => {
+  for (const [slug, other, src] of [['claude-artifacts', 'Claude artifacts', 'support.claude.com'], ['chatgpt-sites', 'ChatGPT Sites', 'help.openai.com']]) {
+    const r = await get(port, '/compare/' + slug);
+    assert.equal(r.status, 200, slug);
+    assert.match(r.text, new RegExp('<th>' + other + '</th>'));
+    assert.match(r.text, /December 2026/);
+    assert.ok(r.text.includes(src), 'cites ' + src);
+    assert.match(r.text, new RegExp('rel="canonical" href="[^"]+/compare/' + slug + '"'));
+    assert.match(r.text, /Stay with .* if/, 'says when the other one is the better pick');
+    assert.ok(!r.text.includes('undefined'));
+    assert.equal((await get(plainPort, '/compare/' + slug)).status, 404);
+  }
+  assert.equal((await get(port, '/compare/nope')).status, 404);
+  assert.match((await get(port, '/')).text, /href="\/compare\/claude-artifacts"/);
 });
