@@ -29,6 +29,15 @@ export function unpack(buf) {
   return JSON.parse(buf.subarray(4, at).toString()).map(([p, size]) => ({ path: p, data: buf.subarray(at, (at += size)) }));
 }
 
+const etagOf = (body) => `W/"${createHash('sha1').update(body).digest('base64url').slice(0, 20)}"`;
+// Adds the gzip and brotli forms to an entry, unless it's small or they don't help.
+async function squash(e) {
+  const { body } = e;
+  if (body.length <= 1024) return;
+  [e.gz, e.br] = await Promise.all([gzip(body, { level: 6 }), brotli(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length } })]);
+  if (e.gz.length > body.length * 0.95) e.gz = e.br = null;
+}
+
 // store: versions and apps. blobs: where copies go, or null. cacheBytes: memory for pages.
 export function createSites({ appsDir, store, blobs = null, cacheBytes = 64 * 1048576, maxFile = 4 * 1048576, log = () => {}, room = async () => {} }) {
   const dirOf = (slug, v) => path.join(appsDir, slug, `v${v}`);
@@ -153,13 +162,24 @@ export function createSites({ appsDir, store, blobs = null, cacheBytes = 64 * 10
       const at = m ? m.index + m[0].length : 0;
       body = Buffer.from(text.slice(0, at) + WATCH + text.slice(at));
     }
-    const e = { body, ext, etag: `W/"${createHash('sha1').update(body).digest('base64url').slice(0, 20)}"` };
-    if (TEXT.test(file) && body.length > 1024) {
-      [e.gz, e.br] = await Promise.all([gzip(body, { level: 6 }), brotli(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length } })]);
-      if (e.gz.length > body.length * 0.95) e.gz = e.br = null;
-    }
+    const e = { body, ext, etag: etagOf(body) };
+    if (TEXT.test(file)) await squash(e);
     // Two people asking first at the same moment both read it; only one copy is kept. A deleted app's isn't.
     if (!cache.has(key) && store.app(app.slug)?.created_at === app.created_at) keep(key, e);
+    return e;
+  }
+  // A page changed on its way out (Google Tag Manager added): the same entry shape as read() gives, compressed once and kept
+  // for a while. Its ETag comes from the new bytes, so it changes when what was added does. `make` gets the page's text.
+  const variants = new Map(); // "etag|tag" -> entry, least recently used first
+  async function derive(f, tag, make) {
+    const key = `${f.etag}|${tag}`;
+    const hit = variants.get(key);
+    if (hit) { variants.delete(key); variants.set(key, hit); return hit; }
+    const body = Buffer.from(make(f.body.toString('utf8')));
+    const e = { body, ext: f.ext, etag: etagOf(body) };
+    await squash(e);
+    variants.set(key, e);
+    if (variants.size > 200) variants.delete(variants.keys().next().value);
     return e;
   }
   // The smallest form of it this browser takes.
@@ -169,6 +189,6 @@ export function createSites({ appsDir, store, blobs = null, cacheBytes = 64 * 10
     if (e.gz && /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/i.test(a)) return { body: e.gz, encoding: 'gzip' };
     return { body: e.body, encoding: null };
   }
-  return { read, pick, ensure, save, cool, tidy, dirOf, removeCopy: (app, v) => blobs?.remove(keyOf(app, v)),
+  return { read, derive, pick, ensure, save, cool, tidy, dirOf, removeCopy: (app, v) => blobs?.remove(keyOf(app, v)),
     forget(slug) { forget(slug); for (const d of here) if (d.startsWith(path.join(appsDir, slug) + path.sep)) here.delete(d); }, stats: () => ({ files: cache.size, bytes: held }) };
 }
