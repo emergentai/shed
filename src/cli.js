@@ -31,6 +31,7 @@ Using a Shed
   shed data add <app> <collection> <file.json|file.csv|->   add entries, as if typed into the page
   shed data update <app> <collection> <id> '{"field":"value"}'   change some fields of one entry
   shed data rm <app> <collection> <id...>   remove entries (owners)
+  shed domain <add|ls|check|rm> <app> [domain]   (beta) serve an app from your own domain, like example.com
   shed rollback <app> <version>         e.g. shed rollback my-app v2 (data is kept)
   shed rm <app> --yes
 
@@ -139,6 +140,9 @@ export async function main(argv) {
         soloPlan: parseSoloPlan(process.env.SHED_SOLO_PLAN ?? 'on'),
         stripe: { secretKey: process.env.STRIPE_SECRET_KEY, priceId: process.env.STRIPE_PRICE_TEAM, soloPriceId: process.env.STRIPE_PRICE_SOLO, webhookSecret: process.env.STRIPE_WEBHOOK_SECRET, portalConfig: process.env.STRIPE_PORTAL_CONFIG },
         appsUrl: args['apps-url'] || process.env.SHED_APPS_URL || undefined,
+        customDomains: ['1', 'on', 'true'].includes(String(args['custom-domains'] ?? process.env.SHED_CUSTOM_DOMAINS ?? '').toLowerCase()) || args['custom-domains'] === true,
+        domainTarget: process.env.SHED_DOMAIN_TARGET || undefined,
+        domainIps: String(process.env.SHED_DOMAIN_IPS || '').split(',').map((x) => x.trim()).filter(Boolean),
         legacyHosts: String(args['legacy-hosts'] || process.env.SHED_LEGACY_HOSTS || '').split(',').filter((h) => h.trim()),
         allowedEmails: allowList(args.allow || process.env.SHED_ALLOWED_EMAILS),
         maxDeployBytes: Number(args['max-deploy-mb'] || process.env.SHED_MAX_DEPLOY_MB || 50) * 1024 * 1024,
@@ -282,6 +286,24 @@ export async function main(argv) {
       const warn = shareWarnings(a, { publicRole: args.public, owners, orgDomain: owners.length ? (await request('GET', '/api/me')).org_domain : null });
       if (warn) console.log('\n' + warn);
       return;
+    }
+    case 'domain': case 'domains': {
+      const sub = rest[0] || 'ls', slug = need(rest[1], 'app'), host = rest[2];
+      const show = (r) => {
+        if (!r.enabled) { console.log('Custom domains aren’t available for this app yet.'); return; }
+        if (r.unavailable || r.paused) console.log((r.unavailable || r.paused) + '\n');
+        if (!r.domains.length) { console.log('No custom domains yet. Add one: shed domain add ' + slug + ' example.com'); return; }
+        for (const d of r.domains) {
+          console.log(`${d.host}  ${d.status === 'live' ? 'live' : d.status.replace('_', ' ')}${d.reason ? ' · ' + d.reason : ''}`);
+          for (const x of d.records || []) console.log(`  ${x.type.padEnd(5)} ${x.name}  →  ${x.value}`);
+        }
+        console.log('\nCustom domains are in beta.');
+      };
+      if (sub === 'ls') return show(await request('GET', `/api/apps/${slug}/domains`));
+      if (sub === 'add') { need(host, 'domain'); const r = await request('POST', `/api/apps/${slug}/domains`, { host }); console.log('Add these records at your domain’s DNS provider, then run: shed domain check ' + slug + ' ' + host + '\n'); return show(r); }
+      if (sub === 'check') { need(host, 'domain'); return show(await request('POST', `/api/apps/${slug}/domains/${encodeURIComponent(host)}/check`)); }
+      if (sub === 'rm' || sub === 'remove') { need(host, 'domain'); await request('DELETE', `/api/apps/${slug}/domains/${encodeURIComponent(host)}`); console.log(`Removed ${host}. You can delete its DNS records too.`); return; }
+      throw new Error('Use: shed domain add|ls|check|rm <app> [domain]');
     }
     case 'rollback': {
       const slug = need(rest[0], 'app');

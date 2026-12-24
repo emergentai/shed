@@ -36,6 +36,7 @@ import { validGaId, analyticsSnippet, GA_CSP } from './analytics.js';
 import { createTraffic, classify, isAgentFile, firstTouch, readFirst, cleanCampaign } from './traffic.js';
 import { oursMatcher, sourceLabel, SOURCE_IDS } from './growth.js';
 import { HttpError } from './errors.js';
+import { createDomains, flyCerts, normalizeHost, isApex, records as domainRecords, PER_PERSON } from './domains.js';
 import { createStripe, upgradePage, confirmingPage, periodOf, ENDED, LAPSED } from './billing.js';
 import { createOAuth } from './oauth.js';
 import { createRemoteMcp } from './remote.js';
@@ -91,7 +92,7 @@ const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 // Addresses no new app or team may take: Shed's own pages, mail and DNS hosts, and names that
 // would pass for Shed. An app that already has one of these keeps it (see deployFiles).
 export const RESERVED = new Set([
-  'www', 'api', 'app', 'apps', 'admin', 'login', 'auth', 'static', 'mail', 'shed',
+  'www', 'domains', 'api', 'app', 'apps', 'admin', 'login', 'auth', 'static', 'mail', 'shed',
   'docs', 'doc', 'help', 'support', 'status', 'blog', 'news', 'mcp', 'oauth', 'connect', 'new', 'start', 'pricing', 'billing',
   'account', 'accounts', 'settings', 'dashboard', 'console', 'cdn', 'assets', 'img', 'images', 'media', 'files', 'download', 'downloads',
   'dev', 'staging', 'test', 'beta', 'demo', 'internal', 'security', 'abuse', 'legal', 'terms', 'privacy', 'about', 'contact',
@@ -152,6 +153,10 @@ export function createShed(opts = {}) {
     // the platform's domain blocked or toss cookies at it. Unset: apps are <app>.<baseHost>, as before.
     appsHost: (opts.appsUrl ? new URL(opts.appsUrl).host : base.host).toLowerCase(),
     // Domains this Shed used to live on: pages and apps redirect here, the API and health check still answer.
+    // Custom domains (beta): who may use them is the custom_domains flag. domainTarget is the name a subdomain's CNAME points at (on Fly,
+    // <app>.fly.dev); domainIps are the addresses a bare domain's A/AAAA records point at. See domains.js.
+    domainTarget: opts.domainTarget || (opts.env?.FLY_APP_NAME ? `${opts.env.FLY_APP_NAME}.fly.dev` : null),
+    domainIps: opts.domainIps || [],
     legacyHosts: (opts.legacyHosts || []).map((h) => String(h).trim().toLowerCase()).filter(Boolean),
     proto: base.protocol,
     secure: base.protocol === 'https:',
@@ -308,6 +313,14 @@ export function createShed(opts = {}) {
   const google = () => (googleSignIn ??= createGoogleSignIn({ ...cfg.google, baseUrl: `${base.protocol}//${base.host}`, dataDir: cfg.dataDir, secure: cfg.secure, quiet: !!opts.log }));
   if (cfg.google) google().catch((e) => cfg.log(`Google sign-in is off: ${e.message}`));
   const tel = createTelemetry({ db: store.db, cfg });
+  // Certificates come from Fly (FLY_API_TOKEN + FLY_APP_NAME). Self-hosting elsewhere: SHED_CUSTOM_DOMAINS=on says a proxy in front makes them.
+  // With neither, custom domains stay off for everyone, whatever the flag says (domainsReady).
+  const domainCerts = opts.domainCerts !== undefined ? opts.domainCerts
+    : (opts.env?.FLY_API_TOKEN && opts.env?.FLY_APP_NAME ? flyCerts({ token: opts.env.FLY_API_TOKEN, app: opts.env.FLY_APP_NAME, scheme: opts.env.FLY_API_AUTH }) : null);
+  const domainsReady = !!domainCerts || !!opts.customDomains;
+  // New domains move along only while the app's owner has the flag. A domain that is already live is not asked again.
+  const domains = createDomains({ store, dnsLookup: opts.domainDns, log: (...a) => tel.log(...a), certs: domainCerts,
+    mayAdvance: (row) => domainsReady && flagOnFor('custom_domains', store.app(row.app_slug)) });
   const stripe = createStripe(cfg.stripe || {});
   cfg.billing = stripe.enabled;
   cfg.soloBilling = stripe.solo;
@@ -845,6 +858,7 @@ export function createShed(opts = {}) {
   // Deletes an app: its data, versions, uploads and address. Its folder is moved aside in the same step that frees the
   // name, so whoever takes the name next can never find the last app's data under it.
   async function deleteWholeApp(slug) {
+    await domains.releaseApp(slug).catch(() => {});
     await removeAppFiles(slug);
     await cells.drop(slug);
     const aside = path.join(cfg.dataDir, 'apps', `.gone-${randomUUID()}`);
@@ -1243,13 +1257,17 @@ export function createShed(opts = {}) {
       const slug = url.searchParams.get('app') || '';
       const next = safeNext(url.searchParams.get('next'));
       const app = store.app(slug);
+      // Back to a custom domain only if it's a live domain of this very app, so this can't send people anywhere else.
+      const asked = String(url.searchParams.get('host') || '').toLowerCase();
+      const custom = asked && app ? store.liveCustomDomain(asked) : null;
+      const back = (p) => custom && custom.app_slug === slug ? `${cfg.proto}//${custom.host}${p}` : appUrl(slug, p);
       // The quiet check a public app makes on its first page load: not signed in to Shed means
       // straight back to the app, as a visitor, rather than a sign-in page they didn't ask for.
-      if (!webUser && app && url.searchParams.get('quiet') === '1' && app.public_role !== 'none') return redirect(res, appUrl(slug, next));
+      if (!webUser && app && url.searchParams.get('quiet') === '1' && app.public_role !== 'none') return redirect(res, back(next));
       if (!webUser) return redirect(res, '/login?next=' + encodeURIComponent(url.pathname + url.search));
       if (!app && !store.team(slug)) return html(res, 404, pages.message('No such app.'));
       const code = store.createAppCode(webUser.id, slug, webUser.actor?.id || null);
-      return redirect(res, (app ? appUrl : teamUrl)(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
+      return redirect(res, app ? back(`/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`) : teamUrl(slug, `/_shed/callback?code=${code}&next=${encodeURIComponent(next)}`));
     }
     if (p.startsWith('/admin') || p.startsWith('/api/admin')) store.settle(); // the counts they add up
     // For uptime checks and Fly: the database answers and the disk isn't full.
@@ -1653,6 +1671,9 @@ export function createShed(opts = {}) {
       await blobs.remove(fileKey(app.slug, fileDel[2]));
       return json(res, 200, { deleted: fileDel[2] });
     }
+    // Custom domains (beta): /api/apps/<app>/domains, .../domains/<host>, .../domains/<host>/check
+    const dom = p.match(/^\/api\/apps\/([^/]+)\/domains(?:\/([^/]+?)(\/check)?)?$/);
+    if (dom) return await domainsApi(req, res, user, ops.app(user, dom[1], { owner: true }), dom[2] ? decodeURIComponent(dom[2]).toLowerCase() : null, !!dom[3]);
     const match = p.match(/^\/api\/apps\/([^/]+)(\/[a-z]+)?$/);
     if (!match) throw new HttpError(404, 'Not found.');
     const [, asked, action = ''] = match;
@@ -1671,7 +1692,7 @@ export function createShed(opts = {}) {
       const f = store.fileBytes(slug);
       return json(res, 200, { ...describe(app, user), members: store.members(slug), versions: store.versions(slug), records: store.countRecords(slug),
         ...(cfg.uploads ? { files: { count: f.c, bytes: f.n, ...(own ? { recent: store.files(slug, undefined, 50).map((x) => fileOut(app, x, true)) } : {}) } } : {}),
-        ...(own ? { settings: settingsOut(app), visits: visitsFor(app) } : {}) });
+        ...(own ? { settings: settingsOut(app), visits: visitsFor(app), custom_domains: domainsOut(app) } : {}) });
     }
     // Everything people entered, and what they uploaded, as one file to keep or to move elsewhere.
     if (action === '/export' && m === 'GET') {
@@ -1778,6 +1799,47 @@ export function createShed(opts = {}) {
   function appsFor(user) {
     return store.appsFor(user, cfg.orgDomain).map((a) => ({ ...describe(a, user), members: store.members(a.slug).length }));
   }
+  // ---------------------------------------------------------------- custom domains (beta)
+  const domainOut = (r) => ({ host: r.host, status: r.status, reason: r.reason || null, url: `${cfg.proto}//${r.host}`, created_at: r.created_at, verified_at: r.verified_at || null,
+    ...(r.status === 'live' ? {} : { records: domainRecords(r.host, r.token, cfg) }) });
+  // What an owner sees. available: they may add a domain now (the flag is on for this app's owner and this Shed can get certificates).
+  // A flag turned off later hides the box only when there are no domains; existing ones stay listed so they can be seen and removed.
+  function domainsOut(app) {
+    const list = store.customDomainsFor(app.slug).map(domainOut), on = flagOnFor('custom_domains', app);
+    return { beta: true, enabled: on || list.length > 0, available: on && domainsReady, ...(on && !domainsReady ? { unavailable: 'Custom domains aren’t set up on this Shed yet. Nothing is wrong with your app.' } : {}),
+      ...(!on && list.length ? { paused: 'Custom domains are no longer switched on for this app. Domains that are live keep working; you can remove them.' } : {}), domains: list };
+  }
+  async function domainsApi(req, res, user, app, host, check) {
+    const m = req.method;
+    // Seeing and removing: whenever the app has domains. Adding and re-checking: only while the flag is on for the app's owner.
+    const on = flagOnFor('custom_domains', app);
+    if (!on && !store.customDomainsFor(app.slug).length) throw new HttpError(404, 'Custom domains aren’t available for this app yet. They are being rolled out gradually.');
+    if (!host && m === 'GET') return json(res, 200, domainsOut(app));
+    const need = () => {
+      if (!on) throw new HttpError(403, 'Custom domains aren’t available for this app yet. They are being rolled out gradually.');
+      if (!domainsReady) throw new HttpError(503, 'Custom domains aren’t set up on this Shed yet (it has no way to get certificates). Nothing is wrong with your app.');
+    };
+    if (!host && m === 'POST') {
+      need();
+      limit(`domain-add:${user.id}`, 20, 3600e3, 'Too many domains added. Try again in an hour.');
+      let h;
+      try { h = normalizeHost((await readJson(req)).host, { reserved: [cfg.baseHost, cfg.appsHost, ...cfg.legacyHosts, 'shedcloud.dev', 'shedcloud.app'] }); }
+      catch (e) { throw e.status ? e : new HttpError(400, e.message); }
+      if (isApex(h) && !cfg.domainIps.length) throw new HttpError(400, `A bare domain like ${h} isn't set up on this Shed yet. Use www.${h} (or another name with something in front of it).`);
+      let row;
+      try { row = await domains.claim({ host: h, app, owner: user, maxPerPerson: PER_PERSON }); }
+      catch (e) { throw new HttpError(e.status || 500, e.message); }
+      tel.track('domain_add', { user, app: app.slug, meta: { apex: !h.startsWith('www.') } });
+      await domains.advance(row).catch(() => {}); // the owner may have added the records first
+      return json(res, 200, domainsOut(app));
+    }
+    const row = store.customDomain(host);
+    if (!row || row.app_slug !== app.slug) throw new HttpError(404, `${host} isn’t connected to this app.`);
+    if (check && m === 'POST') { need(); limit(`domain-check:${host}`, 20, 600e3, 'Checked a lot just now. Give DNS a few minutes.'); await domains.advance(row); return json(res, 200, domainsOut(app)); }
+    if (!check && m === 'DELETE') { await domains.remove(host); tel.track('domain_remove', { user, app: app.slug }); return json(res, 200, domainsOut(app)); }
+    throw new HttpError(405, 'Method not allowed.');
+  }
+
   function describe(app, user) {
     return {
       slug: app.slug, name: app.name, url: appUrl(app.slug), ...viewOpen(app.slug, user), version: app.current_version,
@@ -2107,17 +2169,25 @@ export function createShed(opts = {}) {
   }
 
   // ---------------------------------------------------------------------- apps
-  async function appHost(req, res, url, slug) {
+  async function appHost(req, res, url, slug, customHost = null) {
+    // On a custom domain, signing in comes back to that domain, not the app's Shed address.
+    const via = customHost ? `&host=${encodeURIComponent(customHost)}` : '';
     // The design kit is served on every subdomain, so even "no app here" is styled.
     if (serveAsset(res, url.pathname)) return;
     const app = store.app(slug);
     if (!app && store.team(slug)) return teamHost(req, res, url, store.team(slug));
+    // Once an app has a live custom domain, that is its address: pages on its Shed address move there for good. /_shed/ stays
+    // (the SDK, its data, sign-in and callbacks, and embeds of the old address keep working), as do the design assets served above.
+    if (app && !customHost && !url.pathname.startsWith('/_shed/') && (req.method === 'GET' || req.method === 'HEAD')) {
+      const main = mainDomain(slug);
+      if (main) return sendMoved(req, res, `${cfg.proto}//${main.host}${url.pathname}${url.search}`);
+    }
     if (!app && !sessionUser(readCookies(req).shed_app, 'app', slug) && url.pathname !== '/_shed/login') {
       // To someone not signed in, a missing app and a private one look the same.
       if (req.method === 'GET' && !url.pathname.startsWith('/_shed/')) return redirect(res, `/_shed/login?next=${encodeURIComponent(url.pathname + url.search)}`);
       throw new HttpError(401, 'Sign in to use this app.');
     }
-    if (!app && url.pathname === '/_shed/login') return redirect(res, platformUrl(`/auth/app?app=${slug}&next=/`));
+    if (!app && url.pathname === '/_shed/login') return redirect(res, platformUrl(`/auth/app?app=${slug}&next=/${via}`));
     if (!app) return html(res, 404, pages.message(`There's no app called "${slug}" here.`, platformUrl(), { home: platformUrl(), linkText: 'Go to your apps', detail: 'Check the address for typos, or ask whoever sent it for a new link.' }));
     const c = readCookies(req);
     const user = sessionUser(c.shed_app, 'app', slug);
@@ -2132,7 +2202,7 @@ export function createShed(opts = {}) {
       res.setHeader('Set-Cookie', cookie('shed_app', store.createSession(row.user_id, 'app', slug, row.actor_id ? VIEW_TTL : undefined, row.actor_id || null), row.actor_id ? VIEW_TTL / 1000 : 30 * 86400));
       return redirect(res, safeNext(url.searchParams.get('next')));
     }
-    if (p === '/_shed/login') return redirect(res, platformUrl(`/auth/app?app=${slug}&next=${encodeURIComponent(safeNext(url.searchParams.get('next')))}`));
+    if (p === '/_shed/login') return redirect(res, platformUrl(`/auth/app?app=${slug}&next=${encodeURIComponent(safeNext(url.searchParams.get('next')))}${via}`));
     if (p === '/_shed/logout') {
       // Other sites, sibling apps included, can't sign people out by linking here.
       const site = req.headers['sec-fetch-site'];
@@ -2141,7 +2211,7 @@ export function createShed(opts = {}) {
       res.setHeader('Set-Cookie', cookie('shed_app', '', 0));
       // "Use another account": straight to Shed's sign-in page. Going back to the app would sign the
       // same person in again, silently, from their Shed session.
-      if (url.searchParams.get('switch') === '1') return redirect(res, platformUrl(`/login?next=${encodeURIComponent(`/auth/app?app=${slug}&next=/`)}`));
+      if (url.searchParams.get('switch') === '1') return redirect(res, platformUrl(`/login?next=${encodeURIComponent(`/auth/app?app=${slug}&next=/${via}`)}`));
       return redirect(res, '/');
     }
 
@@ -2151,7 +2221,7 @@ export function createShed(opts = {}) {
     if (!user && rank(role) >= rank('viewer') && req.method === 'GET' && !p.startsWith('/_shed/') && !c.shed_seen &&
         req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document') {
       res.setHeader('Set-Cookie', cookie('shed_seen', '1', 3600));
-      return redirect(res, platformUrl(`/auth/app?app=${slug}&quiet=1&next=${encodeURIComponent(safeNext(p + url.search))}`));
+      return redirect(res, platformUrl(`/auth/app?app=${slug}&quiet=1&next=${encodeURIComponent(safeNext(p + url.search))}${via}`));
     }
 
     if (rank(role) < rank('viewer')) {
@@ -2195,7 +2265,7 @@ export function createShed(opts = {}) {
       const text = appSettings(app).llms;
       if (text) return llmsFile(req, res, text);
     }
-    return serveFile(req, res, app, p);
+    return serveFile(req, res, app, p, customHost);
   }
   function llmsFile(req, res, text) {
     const body = Buffer.from(text), etag = `W/"${createHash('sha1').update(body).digest('base64url').slice(0, 20)}"`;
@@ -2368,7 +2438,7 @@ export function createShed(opts = {}) {
     }
   }
 
-  async function serveFile(req, res, app, pathname) {
+  async function serveFile(req, res, app, pathname, customHost = null) {
     if (!app.current_version) return html(res, 404, pages.message('This app has not been deployed yet.', null, { home: platformUrl() }));
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
     let rel;
@@ -2378,15 +2448,19 @@ export function createShed(opts = {}) {
     if (!f) return html(res, 404, pages.message('Not found.', null, { home: platformUrl() }));
     // Google Tag Manager goes on the app's own HTML pages when its owner set an ID and the gtm flag is on for them (never on a
     // file fetched by a script). The page is re-made and kept; its ETag follows the new bytes, so it changes with the ID.
+    // On a custom domain a page also says that this address is the real one (a canonical tag), unless the page already names one.
     let page = f;
-    const dest = req.headers['sec-fetch-dest'], ask = f.body && (f.ext === '.html' || f.ext === '.htm') ? gtmFor(app) : null;
-    const gtm = ask && (!dest || ['document', 'iframe', 'frame'].includes(dest)) ? ask : null;
-    if (gtm) page = await sites.derive(f, 'gtm:' + gtm, (text) => withGtm(text, gtm));
+    const dest = req.headers['sec-fetch-dest'], isPage = f.body && (f.ext === '.html' || f.ext === '.htm');
+    const forPage = !dest || ['document', 'iframe', 'frame'].includes(dest);
+    const ask = isPage ? gtmFor(app) : null;
+    const gtm = ask && forPage ? ask : null;
+    const canon = customHost && isPage && forPage ? `${cfg.proto}//${customHost}${pathname.replace(/index\.html?$/, '')}` : null;
+    if (gtm || canon) page = await sites.derive(f, [gtm && 'gtm:' + gtm, canon && 'canon:' + canon].filter(Boolean).join('|'), (text) => withCanonical(gtm ? withGtm(text, gtm) : text, canon));
     const { body, encoding } = page.body ? sites.pick(page, req.headers['accept-encoding']) : { body: null, encoding: null };
     const headers = {
       // no-cache: the browser keeps a copy and asks each time whether it's still the one (ETag), so a new version shows at once.
       'Cache-Control': 'no-cache', ETag: page.etag, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
-      ...(f.br || ask ? { Vary: [f.br && 'Accept-Encoding', ask && 'Sec-Fetch-Dest'].filter(Boolean).join(', ') } : {}),
+      ...(f.br || ask || canon ? { Vary: [f.br && 'Accept-Encoding', (ask || canon) && 'Sec-Fetch-Dest'].filter(Boolean).join(', ') } : {}),
       // Other sites can't frame an app to trick people into clicking its buttons, except the sites its owner named.
       'Content-Security-Policy': `frame-ancestors 'self'${appSettings(app).embed.map((h) => ` https://${h}`).join('')}`,
     };
@@ -2469,14 +2543,20 @@ export function createShed(opts = {}) {
       if (b.behind_ms > 10 * 60e3) tel.alert('backup:behind', `Backups are ${Math.round(b.behind_ms / 60e3)} minutes behind`, { error: b.last_error || 'slow', fix: 'Check object storage. People are still being served; this machine has the only copy of the newest changes.' }).catch(() => {});
     }, 60e3));
   }
+  timers.push(setInterval(() => domains.tick().catch((e) => tel.log('warn', 'domains_tick', { error: e.message })), 60e3));
   for (const t of timers) t.unref();
 
+  // The address an app's own domains agree on: the first one added that is live. The Shed address and the twin send people there.
+  const mainDomain = (slug) => store.customDomainsFor(slug).find((d) => d.status === 'live') || null;
+  const sendMoved = (req, res, to) => send(res, req.method === 'GET' || req.method === 'HEAD' ? 301 : 308, '', { Location: to });
   // -------------------------------------------------------------------- server
   async function handle(req, res) {
     const t0 = process.hrtime.bigint();
     const host = String(req.headers.host || '').toLowerCase();
     let route = 'unknown';
     try { route = routeOf(host, cfg.baseHost, req.method, new URL(req.url, 'http://x').pathname, cfg.appsHost); } catch { /* bad URL: stays unknown */ }
+    const custom = route === 'unknown_host' ? store.liveCustomDomain(host) : null;
+    if (custom) { try { route = routeOf('x.' + cfg.appsHost, cfg.baseHost, req.method, new URL(req.url, 'http://x').pathname, cfg.appsHost); } catch { /* stays unknown */ } }
     res.on('close', () => {
       const s = Number(process.hrtime.bigint() - t0) / 1e9;
       tel.observe(route, res.statusCode, s);
@@ -2485,7 +2565,9 @@ export function createShed(opts = {}) {
     });
     try {
       const url = new URL(req.url, `${cfg.proto}//${host || cfg.baseHost}`);
-      if (cfg.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      // includeSubDomains only on Shed's own domains: on a customer's domain it would force HTTPS onto their other subdomains.
+      const ours = [cfg.baseHost, cfg.appsHost, ...cfg.legacyHosts].some((h) => host === h || host.endsWith('.' + h));
+      if (cfg.secure) res.setHeader('Strict-Transport-Security', ours ? 'max-age=31536000; includeSubDomains' : 'max-age=31536000');
       const legacy = cfg.legacyHosts.find((h) => host === h || host.endsWith('.' + h));
       if (legacy) {
         // Saved CLI sign-ins point at the old domain, and fetch drops Authorization on a cross-origin
@@ -2511,6 +2593,12 @@ export function createShed(opts = {}) {
         if (store.team(onBase) && !store.app(onBase)) return await appHost(req, res, url, onBase);
         // An app's old address, from before apps moved to their own domain: the same page there, for good.
         return send(res, 308, '', { Location: `${appUrl(onBase).slice(0, -1)}${url.pathname}${url.search}` });
+      }
+      if (custom) {
+        // An app's www and bare names: the one added second sends people to the first (the main address).
+        const main = mainDomain(custom.app_slug);
+        if (main && main.host !== host) return sendMoved(req, res, `${cfg.proto}//${main.host}${url.pathname}${url.search}`);
+        return await appHost(req, res, url, custom.app_slug, host);
       }
       return html(res, 404, pages.message(`Unknown host. Expected ${cfg.baseHost} or <app>.${cfg.appsHost}.`));
     } catch (err) {
@@ -2550,7 +2638,7 @@ export function createShed(opts = {}) {
       server.listen(port, host, () => { server.off('error', no); r(server.address().port); });
     }),
     close: () => new Promise((r) => { clearInterval(sweep); clearInterval(pings); timers.forEach(clearTimeout); tel.stop(); googleSignIn?.then((g) => g.close(), () => {}); for (const s of subscribers.values()) for (const res of s.keys()) res.end(); metricsServer?.close(); server.closeAllConnections?.(); server.close(async () => { await cells.close(); store.data.closeAll(); store.settle(); replicator?.detach('shed'); await replicator?.close(); store.db.close(); r(); }); }),
-    look, makeRoom, compactAll, backupStatus, sites,
+    look, makeRoom, compactAll, backupStatus, sites, domains,
   };
 }
 
@@ -2695,6 +2783,15 @@ function decodeSeg(x) {
   try { return decodeURIComponent(x); } catch { throw new HttpError(400, 'Bad path.'); }
 }
 
+// <link rel="canonical"> in the head, unless the page already has one (the owner's own wins). href is already a full address.
+export function withCanonical(text, href) {
+  if (!href || /<link\b[^>]*\brel\s*=\s*["']?canonical/i.test(text)) return text;
+  const tag = `<link rel="canonical" href="${href.replace(/[&"<>]/g, (c) => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[c])}">`;
+  const m = text.match(/<\/head\s*>/i) || text.match(/<head(\s[^>]*)?>/i);
+  if (!m) return text; // a fragment with no head: nothing to put it in
+  const at = /^<\//.test(m[0]) ? m.index : m.index + m[0].length;
+  return text.slice(0, at) + tag + text.slice(at);
+}
 // Google's standard container snippet, in the head, and its noscript iframe, first thing in the body. id is already checked (GTM-XXXX).
 export function withGtm(text, id) {
   const head = `<!-- Google Tag Manager --><script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${id}');</script><!-- End Google Tag Manager -->`;

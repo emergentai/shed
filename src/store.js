@@ -83,6 +83,13 @@ CREATE TABLE IF NOT EXISTS flags (name TEXT PRIMARY KEY, audience TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS flag_log (id INTEGER PRIMARY KEY AUTOINCREMENT, flag TEXT NOT NULL, at INTEGER NOT NULL, by TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS passkey_challenges (
   challenge_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT, expires_at INTEGER NOT NULL);
+-- Custom domains (beta): an app served from its owner's own domain. See domains.js.
+CREATE TABLE IF NOT EXISTS custom_domains (
+  host TEXT PRIMARY KEY, app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, owner_id TEXT NOT NULL,
+  token TEXT NOT NULL, status TEXT NOT NULL, reason TEXT, created_at INTEGER NOT NULL, verified_at INTEGER,
+  last_check_at INTEGER, lapsed_at INTEGER);
+CREATE INDEX IF NOT EXISTS custom_domains_app ON custom_domains(app_slug);
+CREATE INDEX IF NOT EXISTS custom_domains_owner ON custom_domains(owner_id);
 `;
 
 export const TEAM_ROLES = ['member', 'admin'];
@@ -381,6 +388,24 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
       if (org_role) q('UPDATE apps SET org_role = ? WHERE slug = ?').run(org_role, slug);
       if (public_role) q('UPDATE apps SET public_role = ? WHERE slug = ?').run(public_role, slug);
     },
+    // Custom domains (beta).
+    customDomain(host) { return q('SELECT * FROM custom_domains WHERE host = ?').get(host); },
+    liveCustomDomain(host) { return q("SELECT * FROM custom_domains WHERE host = ? AND status = 'live'").get(host); },
+    customDomainsFor(slug) { return q('SELECT * FROM custom_domains WHERE app_slug = ? ORDER BY created_at, host').all(slug); },
+    customDomainsBy(userId) { return q('SELECT * FROM custom_domains WHERE owner_id = ?').all(userId); },
+    allCustomDomains() { return q('SELECT * FROM custom_domains').all(); },
+    newDomainToken() { return token(18); },
+    addCustomDomain(r) {
+      q('INSERT INTO custom_domains (host, app_slug, owner_id, token, status, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(r.host, r.app_slug, r.owner_id, r.token, r.status, r.created_at);
+      return q('SELECT * FROM custom_domains WHERE host = ?').get(r.host);
+    },
+    setCustomDomain(host, patch) {
+      for (const [k, v] of Object.entries(patch)) {
+        if (!['status', 'reason', 'verified_at', 'last_check_at', 'lapsed_at'].includes(k)) continue;
+        q(`UPDATE custom_domains SET ${k} = ? WHERE host = ?`).run(v ?? null, host);
+      }
+    },
+    deleteCustomDomain(host) { q('DELETE FROM custom_domains WHERE host = ?').run(host); },
     deleteApp(slug) { data.close(slug); settle(); q('DELETE FROM apps WHERE slug = ?').run(slug); },
     setAppTeam(slug, team) { q('UPDATE apps SET team_slug = ?, updated_at = ? WHERE slug = ?').run(team, now(), slug); },
     setTeamRole(slug, role) { q('UPDATE apps SET team_role = ? WHERE slug = ?').run(role, slug); },

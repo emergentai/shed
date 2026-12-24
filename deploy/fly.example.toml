@@ -25,6 +25,9 @@ kill_timeout = "30s"
   SHED_METRICS_PORT = "9091"
   # Continuous backups to object storage. Run `fly storage create` first, then uncomment (docs/self-host.md#backups).
   # SHED_BACKUPS = "on"
+  # Custom domains (docs/custom-domains.md): what customers point their DNS at. The token is a secret (FLY_API_TOKEN), these are not.
+  # SHED_DOMAIN_TARGET = "domains.example.com"   # a CNAME at your own DNS to this app's fly.dev name; default <app>.fly.dev
+  # SHED_DOMAIN_IPS = "203.0.113.10,2001:db8::10" # this app's addresses (fly ips list), for bare domains
   # SHED_ALLOWED_EMAILS, SHED_ADMIN_EMAILS and RESEND_API_KEY are set as secrets, and for "Continue with
   # Google" SHED_GOOGLE_CLIENT_ID, SHED_GOOGLE_CLIENT_SECRET and BETTER_AUTH_SECRET. Alerts go to the
   # admins by email; set SHED_ALERT_WEBHOOK (a Slack or Discord webhook URL) as a secret to also post there.
