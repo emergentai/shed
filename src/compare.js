@@ -14,8 +14,9 @@ export const COMPARE_PAGES = {
     head: 'Shed or Claude artifacts?',
     lead: 'Claude artifacts are the quickest way to make a small app, and many can be shared with a link. Shed is where that app lives once a team or a client depends on it, whichever AI made it.',
     pick: [
-      ['Stay with Claude artifacts if', 'you build in Claude, the app is for you or a few people who have Claude accounts, and its saved data fits in the storage Claude gives each artifact.'],
-      ['Move to Shed if', 'people without a Claude account need to sign in and change data, you want different roles for different people, you use more than one AI, or you want to run the same apps on your own server.'],
+      ['Anyone can sign in', 'Your clients and teammates open the app with an email link, Google or a passkey. They never need a Claude account.'],
+      ['Roles for every person', 'Choose who only looks, who can add and change data, and who owns it, person by person or for a whole company.'],
+      ['Yours to keep', 'Open source, download all your data, or run the same apps on your own server.'],
     ],
     rows: [
       ['Who can open it', 'Anyone you add by email, anyone at your company, or anyone with the link. Visitors sign in with email, Google or a passkey', 'Most artifacts shared with "Anyone with the link" open without an account. Email invitations need the person to have a Claude account'],
@@ -39,8 +40,9 @@ export const COMPARE_PAGES = {
     head: 'Shed or ChatGPT Sites?',
     lead: 'ChatGPT Sites turns a chat into a live site with its own database and a custom domain. Shed is the same idea for any AI, built for the people you share it with.',
     pick: [
-      ['Stay with ChatGPT Sites if', 'you build in ChatGPT, you want your own domain name or server-side code and secrets, and the people who use it are fine signing in with ChatGPT.'],
-      ['Move to Shed if', 'your viewers and editors should not need a ChatGPT account, you use Claude or other AIs too, you want apps that share data, or you want to self-host.'],
+      ['Not tied to ChatGPT', 'Make it in Claude, ChatGPT, Cursor or any agent. Your viewers and editors never need a ChatGPT account.'],
+      ['Apps that share data', 'One app can read another\'s data live, and each person keeps the lesser of their two roles.'],
+      ['Open and yours', 'Open source, download all your data, or run it on your own server. Viewers are always free.'],
     ],
     rows: [
       ['Who can open it', 'Anyone you add by email, anyone at your company, or anyone with the link. Visitors sign in with email, Google or a passkey', 'Public Sites open without signing in. Limited Sites are for invited people, who sign in with the invited ChatGPT account'],
@@ -48,7 +50,6 @@ export const COMPARE_PAGES = {
       ['Database', 'One per app, with live updates, exact totals and 30 days of undo', 'One database per Site'],
       ['Apps sharing data', 'Yes, with the roles of both apps respected', 'Not that we found'],
       ['Built with', 'Claude, ChatGPT, Cursor, Claude Code or any agent that speaks MCP', 'ChatGPT'],
-      ['Custom domain, server code, secrets', 'Not yet: team addresses like acme.shedcloud.dev only', 'Yes (custom domains vary by workspace type)'],
       ['Move it out', 'Open source (AGPL), self-host, download all your data', 'Not that we found'],
       ['Who it is for', 'Free for 3 apps; viewers are always free', 'ChatGPT Plus, Pro, and supported Business and Enterprise workspaces. Not Free or Go'],
     ],
@@ -60,8 +61,8 @@ export const COMPARE_PAGES = {
 };
 
 const CSS = `${LANDING_CSS}
-.cp-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 36px } .cp-pick div { border: 2px solid var(--ink); padding: 22px } .cp-pick h3 { margin: 0 0 8px; font-size: 20px } .cp-pick p { margin: 0 }
-@media (max-width: 760px) { .cp-pick { grid-template-columns: 1fr } }
+.cp-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 36px } .cp-pick div { border: 2px solid var(--ink); padding: 22px } .cp-pick h3 { margin: 0 0 8px; font-size: 20px } .cp-pick p { margin: 0 }
+@media (max-width: 860px) { .cp-pick { grid-template-columns: 1fr } }
 .cp-src { margin-top: 20px; font-size: 14px } .cp-src li { margin: 4px 0 }
 .cp-links { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 24px }
 `;
@@ -79,7 +80,7 @@ export function compare(cfg, user, slug) {
   <div class="ctas" style="justify-content:center;margin-top:28px"><a class="sh-btn" href="/start">Start free</a><a class="sh-btn is-quiet" href="/connect">Connect Claude or ChatGPT</a></div>
 </div></div>
 <section class="band"><div class="w">
-  <h2>Which one fits?</h2>
+  <h2>Why people choose Shed.</h2>
   <div class="cp-pick">${c.pick.map(([h, p]) => `<div><h3>${esc(h)}</h3><p>${esc(p)}</p></div>`).join('')}</div>
 </div></section>
 <section class="band" style="padding-top:0"><div class="w">

@@ -88,7 +88,8 @@ test('the comparison pages are fair, dated, sourced, tagged for search, and only
     assert.match(r.text, /December 2026/);
     assert.ok(r.text.includes(src), 'cites ' + src);
     assert.match(r.text, new RegExp('rel="canonical" href="[^"]+/compare/' + slug + '"'));
-    assert.match(r.text, /Stay with .* if/, 'says when the other one is the better pick');
+    assert.match(r.text, /Why people choose Shed/);
+    assert.ok(!/Stay with/.test(r.text));
     assert.ok(!r.text.includes('undefined'));
     assert.equal((await get(plainPort, '/compare/' + slug)).status, 404);
   }
