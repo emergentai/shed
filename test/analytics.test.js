@@ -25,7 +25,8 @@ after(async () => { for (const b of boxes) { await b.shed.close(); fs.rmSync(b.d
 
 test('only a well-formed measurement id counts', () => {
   assert.equal(validGaId('G-ABC123XYZ9'), 'G-ABC123XYZ9');
-  for (const bad of ['', 'UA-1234-1', 'G-', 'G-abc', '"><script>', undefined]) assert.equal(validGaId(bad), null, String(bad));
+  assert.equal(validGaId('GTM-M28QCL34'), 'GTM-M28QCL34');
+  for (const bad of ['', 'UA-1234-1', 'GTM-', 'GTM-<x>', 'G-', 'G-abc', '"><script>', undefined]) assert.equal(validGaId(bad), null, String(bad));
 });
 
 test('with an id: public pages get the opt-in bar and a policy that allows Google; nothing loads before consent', async () => {
@@ -41,6 +42,15 @@ test('with an id: public pages get the opt-in bar and a policy that allows Googl
     assert.ok(!/id="consent"/.test(r.text), p);
     assert.ok(!/googletagmanager/.test(r.headers['content-security-policy'] || ''), p);
   }
+});
+
+test('a Tag Manager container loads the GTM way, only after consent', async () => {
+  const port = await boot({ gaId: 'GTM-M28QCL34' });
+  const home = await get(port, '/');
+  assert.match(home.text, /gtm\.js\?id=/);
+  assert.match(home.text, /GTM-M28QCL34/);
+  assert.ok(!/<script[^>]+src="https:\/\/www\.googletagmanager/.test(home.text));
+  assert.match(home.headers['content-security-policy'], /googletagmanager\.com/);
 });
 
 test('without an id nothing changes', async () => {

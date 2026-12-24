@@ -1,7 +1,8 @@
-// Google Analytics on Shed Cloud's public pages, off unless the operator sets SHED_GA_ID (a "G-XXXXXXXX" measurement id).
+// Google Analytics on Shed Cloud's public pages, off unless the operator sets SHED_GA_ID: a Google Tag Manager container ("GTM-XXXXXXX")
+// or a Google Analytics measurement id ("G-XXXXXXXX").
 // Opt-in: nothing from Google loads and no Google cookie is set until the visitor presses "Yes, count me". The choice is kept in
 // this browser only (localStorage), so we keep no record of who said what. Never on app pages (*.shedcloud.app) or when signed in.
-export const validGaId = (s) => (/^G-[A-Z0-9]{4,16}$/.test(String(s || '')) ? String(s) : null);
+export const validGaId = (s) => (/^(G-[A-Z0-9]{4,16}|GTM-[A-Z0-9]{4,12})$/.test(String(s || '')) ? String(s) : null);
 
 // The extra permissions the page's security policy needs for Google Analytics to load after consent.
 export const GA_CSP = { script: 'https://www.googletagmanager.com', connect: 'https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com', img: 'https://*.google-analytics.com https://*.googletagmanager.com' };
@@ -19,9 +20,18 @@ export function analyticsSnippet(id) {
   const KEY = 'shed-analytics', bar = document.getElementById('consent');
   const get = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
   const load = () => {
-    window.dataLayer = window.dataLayer || []; function gtag() { dataLayer.push(arguments); }
-    gtag('js', new Date()); gtag('config', ${JSON.stringify(id)});
-    const s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(${JSON.stringify(id)}); document.head.appendChild(s);
+    const id = ${JSON.stringify(id)};
+    window.dataLayer = window.dataLayer || [];
+    const s = document.createElement('script'); s.async = true;
+    if (id.startsWith('GTM-')) {
+      dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+      s.src = 'https://www.googletagmanager.com/gtm.js?id=' + encodeURIComponent(id);
+    } else {
+      function gtag() { dataLayer.push(arguments); }
+      gtag('js', new Date()); gtag('config', id);
+      s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id);
+    }
+    document.head.appendChild(s);
   };
   if (get() === 'yes') load(); else if (get() !== 'no') bar.hidden = false;
   bar.addEventListener('click', (e) => {
