@@ -138,6 +138,10 @@ $ shed share my-app --remove sam@example.com
 $ shed share my-app --public none
 ```
 
+### `shed domain <add|ls|check|rm> <app> [domain]`
+
+Beta, for the accounts it is switched on for. Serve an app from your own domain. `add` prints the DNS records to create, `check` looks again now, `ls` shows status and `rm` takes the domain off. See [Custom domains](custom-domains.md).
+
 ### `shed data <app> [collection]`
 
 What people entered in an app, one JSON entry per line, grouped by collection. Add `--csv` with a collection name for a spreadsheet. You see what you could see in the app itself: private entries show only your own unless you own the app.

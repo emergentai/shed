@@ -65,9 +65,16 @@ const CSS = `${BOX_CSS}
 .uploads { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 10px } .uploads li { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--card); border: 1.5px solid var(--hair) } .uploads li > div { flex: 1; min-width: 0 } .uploads a, .uploads small { display: block } .uploads a { font-weight: 650 } .uploads small { font-size: 13px }
 .ext { flex: none; display: grid; place-items: center; width: 46px; height: 46px; background: var(--tint); font: 600 12px/1 var(--mono); text-transform: uppercase }
 .opt { display: flex; gap: 12px; align-items: flex-start; text-transform: none; letter-spacing: 0; font: 600 16px/1.45 var(--sans); color: var(--ink) } .opt input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--ink) }
+.llms-ta { width: 100%; min-height: 220px; font: 400 13px/1.5 var(--mono); resize: vertical }
+.llms-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 10px } .llms-row small { font: 400 12.5px/1.3 var(--mono); color: var(--mute) }
 .snippet { font: 400 13px/1.5 var(--mono); background: var(--paper-2); padding: 10px 12px; margin: 0 0 10px; overflow-wrap: anywhere }
 .is-danger h2 { color: var(--stop) } .box.is-danger { flex-direction: row; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap } .box.is-danger p { margin: 4px 0 0 }
 button.is-danger.is-quiet { color: var(--stop); border-color: var(--stop) } button.is-danger.is-quiet:not(:disabled):hover { background: var(--stop); color: #fff; border-color: var(--stop) }
+.dom { padding: 14px 0; border-top: 1.5px solid var(--hair) } .dom:first-of-type { border-top: 0; padding-top: 0 }
+.dom-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px } .dom-h b { font: 600 16px/1.3 var(--mono); overflow-wrap: anywhere } .dom-h .acts { margin-left: auto; display: flex; gap: 8px }
+.dns { width: 100%; border-collapse: collapse; margin: 10px 0 0; font-size: 13.5px } .dns td { padding: 8px 10px 8px 0; vertical-align: top; border-top: 1px solid var(--hair) } .dns code { font: 400 13px/1.45 var(--mono); overflow-wrap: anywhere; word-break: break-all }
+.dns td:first-child { width: 64px; font: 600 12px/1.6 var(--mono) }
+@media (max-width: 560px) { .dns, .dns tbody, .dns tr, .dns td { display: block; width: auto } .dns td:first-child { width: auto; padding-bottom: 0; border-top: 1px solid var(--hair) } .dns td + td { border-top: 0; padding-top: 2px } .dom-h .acts { margin-left: 0 } }
 .tab-lead { margin: 0 0 16px; color: var(--ink-2); max-width: none }
 `;
 
@@ -160,7 +167,25 @@ async function load() {
   const embed = '<form data-act="embed"><div class="add is-two"><input name="sites" value="' + esc(st.embed.join(', ')) + '" placeholder="acme.com, www.acme.com" aria-label="Websites that may show this app"><button>Save</button></div></form>' +
     (st.embed.length ? '<p class="sh-mute" style="font-size:14px;margin:14px 0 8px">Paste this into a page on ' + esc(st.embed.join(' or ')) + ':</p><div class="snippet">' + esc(iframe) + '</div><div><button class="is-quiet is-small" data-copy-link="' + esc(iframe) + '">Copy code</button></div>' +
       (a.public_role === 'none' ? '<p class="sh-note" style="margin:12px 0 0">Sign-in is often blocked inside a frame. For a public form, turn on <b>Anyone with the link</b> under Sharing.</p>' : '') : '');
-  const settings = '<div class="cols">' + box('Emails', notify, { blurb: 'Hear about it when someone fills in this app.' }) + box('On your website', embed, { blurb: 'Sites that may show this app inside a page.' }) +
+  const cd = a.custom_domains;
+  const dstate = { live: 'Live', issuing: 'Setting up HTTPS', waiting_dns: 'Waiting for DNS', failed: 'Failed' };
+  const domRow = (d) => '<div class="dom"><div class="dom-h"><b>' + (d.status === 'live' ? '<a href="' + esc(d.url) + '">' + esc(d.host) + '</a>' : esc(d.host)) + '</b><span class="sh-tape' + (d.status === 'live' ? ' is-signal' : '') + '">' + (dstate[d.status] || esc(d.status)) + '</span>' +
+    '<span class="acts">' + (d.status === 'live' || !cd.available ? '' : '<button class="is-quiet is-small" data-domain-check="' + esc(d.host) + '">Check now</button>') + '<button class="is-quiet is-small" data-domain-rm="' + esc(d.host) + '">Remove</button></span></div>' +
+    (d.reason ? '<p class="sh-mute" style="margin:0">' + esc(d.reason) + '</p>' : '') +
+    (d.records ? '<p class="sh-mute" style="margin:10px 0 0">Add these at the company that manages your domain’s DNS (where you bought it):</p><table class="dns"><tbody>' + d.records.map((r) => '<tr><td>' + esc(r.type) + '</td><td><code>' + esc(r.name) + '</code> → <code>' + esc(r.value) + '</code><br><small class="sh-mute">' + esc(r.why) + '</small></td></tr>').join('') + '</tbody></table>' : '') + '</div>';
+  // Only owners are sent this. Hidden unless the flag is on for this app's owner, or the app already has domains (so they can be seen and removed).
+  const domBody = !cd || !cd.enabled ? '' : (cd.unavailable || cd.paused ? '<p class="sh-note" style="margin:0 0 12px">' + esc(cd.unavailable || cd.paused) + '</p>' : '') + cd.domains.map(domRow).join('') +
+    (cd.available && cd.domains.length < 2 ? '<form data-act="domain"><div class="add is-two"><input name="host" placeholder="example.com or www.example.com" aria-label="Your domain" autocapitalize="off" autocomplete="off" required><button>Add domain</button></div></form>' : '');
+  const domains = !cd || !cd.enabled ? '' : box('Custom domain <span class="sh-tape is-ghost">Beta</span>', domBody, { blurb: 'Open this app at your own address. Once it is live, ' + esc(host(a.url)) + ' sends people there, and search engines see your address as the real one.' });
+  // llms.txt: for anyone with the link only; Google Tag Manager only while it is switched on for this app's owner (the server decides, st.gtm_available).
+  const llmsBox = box('llms.txt', '<form data-act="llms"><textarea class="llms-ta" name="llms" maxlength="20480" spellcheck="false" aria-label="llms.txt" placeholder="# My app\\n\\n> One line on what it is.\\n\\nWho it is for and what it does.">' + esc(st.llms_txt || '') + '</textarea>' +
+    '<div class="llms-row"><button>Save</button><small>' + (st.llms_txt ? 'Saved. Clear it and save to remove it.' : 'Not set.') + '</small></div></form>' +
+    (a.public_role === 'none' ? '<p class="sh-note" style="margin:12px 0 0">It is shown at <b>' + esc(host(a.url)) + '/llms.txt</b> only while <b>Anyone with the link</b> is on under Sharing.</p>' : '<p class="sh-mute" style="font-size:14px;margin:12px 0 0">Shown at <a href="' + esc(a.url) + 'llms.txt">' + esc(host(a.url)) + '/llms.txt</a>.</p>'),
+    { blurb: 'A short text that tells AI assistants and search what this app is. Edit it here, or ask Claude or ChatGPT to set it for you. It replaces an llms.txt file in your app\\'s folder.' });
+  const gtmBox = !st.gtm_available ? '' : box('Google Tag Manager ID', '<form data-act="gtm"><div class="add is-two"><input name="gtm" value="' + esc(st.gtm_id || '') + '" placeholder="GTM-XXXXXXX" pattern="GTM-[A-Za-z0-9]{4,12}" autocomplete="off" spellcheck="false" aria-label="Google Tag Manager ID"><button>Save</button></div></form>' +
+    '<p class="sh-mute" style="font-size:14px;margin:12px 0 0">You are responsible for asking visitors for consent. Google Tag Manager\\'s Consent Mode, in your own container, can do that. Leave it empty to turn this off.</p>',
+    { blurb: 'Adds your Google Tag Manager container to this app\\'s pages, to measure visits and ads.' });
+  const settings = '<div class="cols">' + domains + box('Emails', notify, { blurb: 'Hear about it when someone fills in this app.' }) + box('On your website', embed, { blurb: 'Sites that may show this app inside a page.' }) + llmsBox + gtmBox +
     (a.owner === ME ? '<section class="box is-12 is-danger"><div><h2>Delete app</h2><p>Deletes ' + entriesN(a.records) + ' too. No undo.</p></div><button class="is-quiet is-danger" data-delete>Delete ' + esc(a.name) + '…</button></section>' : '') + '</div>';
 
   // Changing something redraws the page: the box you were in keeps its focus and scroll.
@@ -291,6 +316,10 @@ document.addEventListener('click', async (e) => {
     ex.disabled = false;
     return;
   }
+  const dc = e.target.closest('[data-domain-check]');
+  if (dc) { dc.disabled = true; dc.textContent = 'Checking…'; try { await api('/api/apps/' + SLUG + '/domains/' + encodeURIComponent(dc.dataset.domainCheck) + '/check', {}); } catch (err) { alert(err.message); } return load(); }
+  const dr = e.target.closest('[data-domain-rm]');
+  if (dr) { if (!confirm('Remove ' + dr.dataset.domainRm + '? It stops opening this app straight away. You can delete its DNS records too.')) return; dr.disabled = true; try { await api('/api/apps/' + SLUG + '/domains/' + encodeURIComponent(dr.dataset.domainRm), null, 'DELETE'); } catch (err) { alert(err.message); } return load(); }
   const c = e.target.closest('[data-copy-link]');
   if (c) { const was = c.textContent; await navigator.clipboard.writeText(c.dataset.copyLink); c.textContent = 'Copied'; setTimeout(() => (c.textContent = was), 1400); return; }
   const del = e.target.closest('[data-delete]');
@@ -311,9 +340,15 @@ document.addEventListener('click', async (e) => {
 });
 const outsideOwner = (email, role) => role === 'owner' && ORG && !email.trim().toLowerCase().endsWith('@' + ORG)
   && !confirm(email + ' is outside ' + ORG + '. As an owner they can deploy, share and delete data. Make them an owner?');
-document.addEventListener('submit', (e) => {
+document.addEventListener('submit', async (e) => {
+  const dm = e.target.closest('[data-act=domain]');
+  if (dm) { e.preventDefault(); const b = dm.querySelector('button'); b.disabled = true; try { await api('/api/apps/' + SLUG + '/domains', { host: dm.host.value }); } catch (err) { alert(err.message); } return load(); }
   const em = e.target.closest('[data-act=embed]');
   if (em) { e.preventDefault(); return saveSettings({ embed: em.sites.value }); }
+  const ll = e.target.closest('[data-act=llms]');
+  if (ll) { e.preventDefault(); return saveSettings({ llms_txt: ll.llms.value }); }
+  const gt = e.target.closest('[data-act=gtm]');
+  if (gt) { e.preventDefault(); return saveSettings({ gtm_id: gt.gtm.value }); }
   const f = e.target.closest('[data-act=add]'); if (!f) return; e.preventDefault();
   if (outsideOwner(f.email.value, f.role.value)) return;
   share({ members: [{ email: f.email.value, role: f.role.value }], invite: f.invite.checked });
