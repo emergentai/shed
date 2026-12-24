@@ -30,6 +30,7 @@ import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage, personPage } from './admin.js';
 import { createInsights } from './insights.js';
 import { robotsTxt, sitemapXml, seoHead, wantsMarkdown, isMarketingPath, INDEXNOW_KEY } from './seo.js';
+import { compare } from './compare.js';
 import { validGaId, analyticsSnippet, GA_CSP } from './analytics.js';
 import { createTraffic, classify, isAgentFile, firstTouch, readFirst, cleanCampaign } from './traffic.js';
 import { oursMatcher, sourceLabel, SOURCE_IDS } from './growth.js';
@@ -1314,6 +1315,11 @@ export function createShed(opts = {}) {
     if (p === '/pricing' && req.method === 'GET' && cfg.site) return html(res, 200, pages.pricing(cfg, webUser, webUser ? planFor(webUser) : null));
     // Use cases: the jobs, each with a live demo. Only on Shed Cloud's public site, where the demos are.
     if (p === '/use-cases' && req.method === 'GET' && cfg.site) return html(res, 200, pages.useCases(cfg, webUser));
+    // Honest side-by-sides with the two things people move from.
+    if (p.startsWith('/compare/') && req.method === 'GET' && cfg.site) {
+      const page = compare(cfg, webUser, p.slice('/compare/'.length).replace(/\/$/, ''));
+      if (page) return html(res, 200, page);
+    }
     if (p.startsWith('/use-cases/') && req.method === 'GET' && cfg.site) {
       const page = pages.useCasePage(cfg, webUser, p.slice('/use-cases/'.length).replace(/\/$/, ''));
       if (page) return html(res, 200, page);

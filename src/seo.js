@@ -3,6 +3,7 @@
 // Only the marketing pages get tags; sign-in, account and app pages never do.
 import { USE_CASES, useCase } from './usecases-data.js';
 import { SECTIONS } from './docs.js';
+import { COMPARE_PAGES } from './compare.js';
 
 // IndexNow: a public key file at the site root proves we own the site (https://www.indexnow.org/documentation).
 export const INDEXNOW_KEY = '02f82716254e84abe0d2cc379ef1f267';
@@ -12,9 +13,9 @@ const DEFAULT_IMAGE = '/_shed/demos/crm.jpg';
 
 export function docSlugs() { return SECTIONS.flatMap(([, slugs]) => slugs).filter((s) => s !== 'index'); }
 export function sitePaths() {
-  return [...TOP, ...USE_CASES.map((x) => `/use-cases/${x.slug}`), ...docSlugs().map((s) => `/docs/${s}`)];
+  return [...TOP, ...Object.keys(COMPARE_PAGES).map((k) => `/compare/${k}`), ...USE_CASES.map((x) => `/use-cases/${x.slug}`), ...docSlugs().map((s) => `/docs/${s}`)];
 }
-export const isMarketingPath = (p) => TOP.includes(p) || /^\/use-cases\/[a-z0-9-]+$/.test(p) || /^\/docs\/[a-z0-9-]+$/.test(p);
+export const isMarketingPath = (p) => TOP.includes(p) || /^\/use-cases\/[a-z0-9-]+$/.test(p) || /^\/compare\/[a-z-]+$/.test(p) || /^\/docs\/[a-z0-9-]+$/.test(p);
 
 export function robotsTxt(origin) {
   return `# Shed Cloud. Search engines and AI assistants are welcome; sign-in, account and API paths are not pages.

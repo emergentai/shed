@@ -240,7 +240,7 @@ ${cfg.site ? STORY : ''}
     <thead><tr><th></th><th class="us">Shed</th><th>Claude artifacts</th><th>ChatGPT Sites</th></tr></thead>
     <tbody>${COMPARE.map(([k, a, b, c]) => `<tr><th scope="row">${k}</th><td class="us">${a}</td><td>${b}</td><td>${c}</td></tr>`).join('')}</tbody>
   </table></div>
-  <p class="sh-mute" style="margin-top:16px;font-size:14px">From each product’s own help pages, December 2026. Tell us if something has changed.</p>
+  <p class="sh-mute" style="margin-top:16px;font-size:14px">From each product’s own help pages, December 2026. Tell us if something has changed.${cfg.site ? ' Side by side: <a href="/compare/claude-artifacts">Claude artifacts</a> · <a href="/compare/chatgpt-sites">ChatGPT Sites</a>.' : ''}</p>
 </div></section>
 
 ${cfg.site ? `<section class="band" style="padding-top:0"><div class="w">
