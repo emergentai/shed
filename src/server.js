@@ -443,6 +443,22 @@ export function createShed(opts = {}) {
       if (m) try { react = JSON.parse(m[1]); } catch { /* not ours after all */ }
       return { files, react, skipped };
     },
+    // Every file of the live version, as bytes (base64), for an admin or the owner to pull the source: GET /api/apps/<app>/code.
+    async source(app) {
+      await sites.ensure(app);
+      const root = path.join(appDir(app.slug), `v${app.current_version}`);
+      const files = [];
+      const walk = async (dir, rel) => {
+        for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+          const r = rel ? `${rel}/${e.name}` : e.name;
+          if (e.isDirectory()) await walk(path.join(dir, e.name), r);
+          else if (e.isFile()) files.push({ path: r, data: (await fsp.readFile(path.join(dir, e.name))).toString('base64') });
+        }
+      };
+      await walk(root, '');
+      files.sort((x, y) => x.path.localeCompare(y.path));
+      return { app: app.slug, version: app.current_version, files };
+    },
     // "Make it yours": the files behind a Shed link this person can open, to publish as an app of their own.
     // A folder with an app.html (a demo's take-away copy) gives just that page; otherwise the folder's files.
     // Anyone who can open the page can already read its code, so viewing is enough. Data is never copied.
@@ -1688,7 +1704,13 @@ export function createShed(opts = {}) {
     const slug = app ? app.slug : asked;
     if (!app) throw new HttpError(404, `No app named "${slug}".`);
     const role = store.roleFor(app, user, cfg.orgDomain);
-    if (rank(role) < rank('viewer') && !(m === 'DELETE' && cfg.admins?.(user.email))) throw new HttpError(404, `No app named "${slug}".`);
+    const adminRead = action === '/code' && m === 'GET' && cfg.admins?.(user.email); // read-only, for the factory's source pull
+    if (rank(role) < rank('viewer') && !adminRead && !(m === 'DELETE' && cfg.admins?.(user.email))) throw new HttpError(404, `No app named "${slug}".`);
+    if (action === '/code' && m === 'GET') {
+      if (!app.current_version) throw new HttpError(404, `"${slug}" has not been deployed yet.`);
+      if (role !== 'owner' && !adminRead) throw new HttpError(403, 'Only an owner can read an app\'s code.');
+      return json(res, 200, await ops.source(app));
+    }
 
     if (action === '' && m === 'GET') {
       const own = role === 'owner';
