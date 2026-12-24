@@ -27,6 +27,7 @@ export function describe(e) {
     case 'rollback': return `Rolled ${app} back to v${m.version ?? '?'}`;
     case 'app_deleted': return `Deleted ${app}${m.by_admin ? ' (as a Shed admin)' : ''}`;
     case 'app_open': return `Opened ${app}, shared with them`;
+    case 'flag_set': return `Changed who the ${m.flag} flag is on for`;
     case 'plan_set': return `Plan set to ${m.to || 'the default'}${m.by ? ' by ' + m.by : ''}`;
     case 'limit_hit': return `Hit the ${m.limit || ''} limit${app ? ' on ' + app : ''}`;
     case 'error': return `Got a ${m.status || 500} on ${m.route || 'a request'}${m.message ? ': ' + m.message : ''}`;

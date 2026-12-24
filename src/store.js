@@ -78,6 +78,9 @@ CREATE TABLE IF NOT EXISTS reach_days (
 CREATE TABLE IF NOT EXISTS record_stats (
   app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, created_by TEXT NOT NULL, n INTEGER NOT NULL, bytes INTEGER NOT NULL,
   PRIMARY KEY (app_slug, created_by));
+-- Feature flags (flags.js): who each is on for, as JSON, and a log of every change.
+CREATE TABLE IF NOT EXISTS flags (name TEXT PRIMARY KEY, audience TEXT NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS flag_log (id INTEGER PRIMARY KEY AUTOINCREMENT, flag TEXT NOT NULL, at INTEGER NOT NULL, by TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS passkey_challenges (
   challenge_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT, expires_at INTEGER NOT NULL);
 `;
@@ -128,6 +131,7 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
   const q = (sql) => { let st = kept.get(sql); if (!st) { st = db.prepare(sql); if (kept.size < 500) kept.set(sql, st); } return st; };
   const wrongCodes = new Map(); // email -> wrong sign-in codes since the last good one or the last reset
   const now = () => Date.now();
+  const like = (s) => String(s).replace(/[\\%_]/g, (c) => '\\' + c); // for LIKE ... ESCAPE '\'
 
   // ---- each app's own data (appdata.js), and the counts kept here
   // Two things change with nearly every request: how much data each app holds, and who opened it. They're added up in
@@ -382,6 +386,19 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
     setTeamRole(slug, role) { q('UPDATE apps SET team_role = ? WHERE slug = ?').run(role, slug); },
     setSettings(slug, settings) { q('UPDATE apps SET settings = ? WHERE slug = ?').run(settings && Object.keys(settings).length ? JSON.stringify(settings) : null, slug); },
 
+
+    // ---- feature flags (flags.js)
+    flag(name) { const r = q('SELECT audience FROM flags WHERE name = ?').get(name); try { return r ? JSON.parse(r.audience) : null; } catch { return null; } },
+    flagChange(name) { const r = q('SELECT updated_at, updated_by FROM flags WHERE name = ?').get(name); return r ? { updated_at: r.updated_at, updated_by: r.updated_by } : null; },
+    setFlag(name, audience, by) {
+      const before = q('SELECT audience FROM flags WHERE name = ?').get(name)?.audience || '{}', after = JSON.stringify(audience), at = now();
+      q('INSERT INTO flags (name, audience, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET audience = excluded.audience, updated_at = excluded.updated_at, updated_by = excluded.updated_by').run(name, after, at, by);
+      q('INSERT INTO flag_log (flag, at, by, before, after) VALUES (?, ?, ?, ?, ?)').run(name, at, by, before, after);
+    },
+    flagLog(limit = 30) { return q('SELECT flag, at, by, before, after FROM flag_log ORDER BY id DESC LIMIT ?').all(limit); },
+    // People and teams an admin can pick from, by what they've typed so far.
+    findEmails(text, limit = 8) { return q("SELECT email FROM users WHERE email LIKE ? ESCAPE '\\' ORDER BY (email LIKE ? ESCAPE '\\') DESC, created_at DESC LIMIT ?").all('%' + like(text) + '%', like(text) + '%', limit).map((r) => r.email); },
+    findTeams(text, limit = 8) { return q("SELECT slug, name FROM teams WHERE slug LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' ORDER BY slug LIMIT ?").all('%' + like(text) + '%', '%' + like(text) + '%', limit); },
 
     // ---- files people upload in an app (the bytes are on disk; this is what's known about them)
     addFile(f) {

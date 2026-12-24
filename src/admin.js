@@ -6,6 +6,7 @@
 import { esc, layout, FEEDBACK_KINDS } from './pages.js';
 import { STAGES, describe, groupOf } from './insights.js';
 import { SOURCES, T } from './growth.js';
+import { flagsTab, FLAGS_CSS, FLAGS_SCRIPT } from './admin-flags.js';
 
 const CSS = `
 main.page:has(.adm) { padding-top: 0 }
@@ -388,6 +389,7 @@ export function adminPage(u, user, cfg = {}, teams = [], feedback = { items: [],
   <a href="#errors">Errors <b${u.errors.day ? ' class="hot" title="Last 24 hours"' : ''}>${n(u.errors.day)}</b></a>
   <a href="#infra">Infra${x.infra?.requests.last_hour.e5 ? ` <b class="hot" title="Server errors, last hour">${n(x.infra.requests.last_hour.e5)}</b>` : ''}</a>
   <a href="#teams">Teams <b>${n(teams.length)}</b></a>
+  <a href="#flags">Flags</a>
 </nav>
 <div class="adm-tools"><label title="Our admins, their +aliases, the review login and the test accounts are left out by default"><input type="checkbox" id="hide-admins"> Include our team and test accounts</label><span>${esc(u.generated_at.replace('T', ' ').slice(0, 16))} UTC</span></div>
 </div>`;
@@ -529,10 +531,10 @@ document.querySelectorAll('[data-fb]').forEach((b) => b.addEventListener('click'
   const r = await fetch('/api/admin/feedback/' + b.dataset.fb, { method: 'POST', headers: { 'x-shed-csrf': '1', 'content-type': 'application/json' }, body: JSON.stringify({ done: b.dataset.done === '1' }) });
   if (r.ok) location.reload();
 }));
-${SCRIPT}</script>`;
+${SCRIPT}${x.flags ? FLAGS_SCRIPT : ''}</script>`;
 
-  const body = `<div class="adm">${head}${growthTab}${overview}${peopleTab}${appsTab}${fbTab}${errTab}${infraTab}${teamsTab}</div>${actions}`;
-  return layout('Admin', `<style>${CSS}</style>${body}`, user, { wide: true });
+  const body = `<div class="adm">${head}${growthTab}${overview}${peopleTab}${appsTab}${fbTab}${errTab}${infraTab}${teamsTab}${x.flags ? flagsTab(x.flags) : ''}</div>${actions}`;
+  return layout('Admin', `<style>${CSS}${FLAGS_CSS}</style>${body}`, user, { wide: true });
 }
 
 // The Infra tab: how the server is doing. Requests and process samples are kept in memory, so they start again when it restarts.

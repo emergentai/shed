@@ -29,6 +29,7 @@ import { startMarkdown, skillMarkdown } from './start.js';
 import { createTelemetry, routeOf } from './telemetry.js';
 import { adminPage, personPage } from './admin.js';
 import { createInsights } from './insights.js';
+import { createFlags } from './flags.js';
 import { robotsTxt, sitemapXml, seoHead, wantsMarkdown, isMarketingPath, INDEXNOW_KEY } from './seo.js';
 import { compare } from './compare.js';
 import { validGaId, analyticsSnippet, GA_CSP } from './analytics.js';
@@ -592,6 +593,9 @@ export function createShed(opts = {}) {
     if (user.plan) return user.plan === 'team' ? 'unlimited' : user.plan;
     return cfg.allowedEmails?.(user.email) ? 'unlimited' : 'free';
   }
+  // Feature flags (flags.js). Judged by the person, or by an app's owner: flagOnFor(app).
+  const flags = createFlags({ store, planOf: planFor });
+  const flagOnFor = (name, app) => flags.onForApp(name, app);
   // Cloud Free apps get a short suffix (standup-k7f2), so a good name isn't first come, first served, and
   // no free app can pass for something official. The suffix comes from the person and the name, so deploying
   // "standup" again finds the same app. Team and unlimited apps keep the name as asked.
@@ -718,7 +722,8 @@ export function createShed(opts = {}) {
   function appSettings(app) {
     let s = {};
     try { s = app?.settings ? JSON.parse(app.settings) : {}; } catch { s = {}; }
-    return { notify: !!s.notify, embed: Array.isArray(s.embed) ? s.embed : [], connect: Array.isArray(s.connect) ? s.connect : [] };
+    return { notify: !!s.notify, embed: Array.isArray(s.embed) ? s.embed : [], connect: Array.isArray(s.connect) ? s.connect : [],
+      gtm: typeof s.gtm === 'string' ? s.gtm : '', llms: typeof s.llms === 'string' ? s.llms : '' };
   }
   // A site to embed on: a host name, like "acme.com" or "www.acme.com". Never a path, a port or a wildcard.
   function embedHost(raw) {
@@ -728,9 +733,14 @@ export function createShed(opts = {}) {
     if (!/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h)) throw new HttpError(400, `"${raw}" isn't a website address. Use one like acme.com.`);
     return h;
   }
+  const LLMS_MAX = 20 * 1024;
+  // The Google Tag Manager ID that goes on an app's pages: only when the gtm flag is on for the app's owner.
+  const gtmFor = (app) => { const id = appSettings(app).gtm; return id && flagOnFor('gtm', app) ? id : null; };
   function changeSettings(user, app, body) {
+    // Owners only, here as well as in the routes that call this: the API, the app page and the AI connectors all come through it.
+    if (store.roleFor(app, user, cfg.orgDomain) !== 'owner') throw new HttpError(403, 'Only an owner can change this app.');
     const cur = appSettings(app);
-    const next = { notify: cur.notify, embed: cur.embed, connect: cur.connect };
+    const next = { notify: cur.notify, embed: cur.embed, connect: cur.connect, gtm: cur.gtm, llms: cur.llms };
     if (body.notify !== undefined) next.notify = !!body.notify;
     if (body.embed !== undefined) {
       const list = Array.isArray(body.embed) ? body.embed : String(body.embed || '').split(/[\s,]+/);
@@ -742,13 +752,26 @@ export function createShed(opts = {}) {
       next.connect = [...new Set(list.map((x) => String(x).trim().toLowerCase().replace(/^https?:\/\//, '').split('.')[0]).filter(Boolean))].slice(0, 20);
       for (const c of next.connect) if (!/^[a-z0-9-]{1,63}$/.test(c)) throw new HttpError(400, `"${c}" isn't an app name.`);
     }
-    store.setSettings(app.slug, { ...(next.notify ? { notify: true } : {}), ...(next.embed.length ? { embed: next.embed } : {}), ...(next.connect.length ? { connect: next.connect } : {}) });
-    tel.track('app_settings', { user, app: app.slug, meta: { notify: next.notify, embed: next.embed.length } });
+    if (body.gtm_id !== undefined) {
+      if (!flagOnFor('gtm', app)) throw new HttpError(403, "Google Tag Manager isn't available for this app yet. It is being rolled out gradually.");
+      const id = String(body.gtm_id ?? '').trim().toUpperCase();
+      if (id && !/^GTM-[A-Z0-9]{4,12}$/.test(id)) throw new HttpError(400, `"${String(body.gtm_id).trim().slice(0, 40)}" isn't a Google Tag Manager ID. It looks like GTM-ABC1234.`);
+      next.gtm = id;
+    }
+    if (body.llms_txt !== undefined) {
+      const text = String(body.llms_txt ?? '').replace(/\r\n?/g, '\n');
+      if (Buffer.byteLength(text) > LLMS_MAX) throw new HttpError(400, `llms.txt can be up to ${LLMS_MAX / 1024} KB. This one is ${Math.ceil(Buffer.byteLength(text) / 1024)} KB.`);
+      next.llms = text.trim() ? text : '';
+    }
+    store.setSettings(app.slug, { ...(next.notify ? { notify: true } : {}), ...(next.embed.length ? { embed: next.embed } : {}), ...(next.connect.length ? { connect: next.connect } : {}),
+      ...(next.gtm ? { gtm: next.gtm } : {}), ...(next.llms ? { llms: next.llms } : {}) });
+    tel.track('app_settings', { user, app: app.slug, meta: { notify: next.notify, embed: next.embed.length, gtm: !!next.gtm, llms: !!next.llms } });
     return settingsOut(store.app(app.slug));
   }
+  // What an owner sees (only owners are ever shown this). The Google Tag Manager ID is shown only while the flag is on.
   function settingsOut(app) {
-    const s = appSettings(app);
-    return { notify: s.notify, embed: s.embed, connect: s.connect };
+    const s = appSettings(app), gtm = flagOnFor('gtm', app);
+    return { notify: s.notify, embed: s.embed, connect: s.connect, llms_txt: s.llms, gtm_available: gtm, ...(gtm ? { gtm_id: s.gtm } : {}) };
   }
 
   // ------------------------------------------------- visits: who opened an app, for its owners
@@ -1243,7 +1266,7 @@ export function createShed(opts = {}) {
       if (!isAdmin(self)) return html(res, 404, pages.message('Not found.'));
       const peopleData = insights.people(), grow = insights.growth(peopleData);
       return html(res, 200, adminPage(usageNow(14, peopleData, grow.excluding), self, cfg, store.allTeams().map((t) => ({ ...teamSummary(t), created_at: t.created_at })), { items: store.recentFeedback(100), counts: store.feedbackCounts() },
-        { people: peopleData, growth: grow, traffic: traffic.summary(30), apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s), infra: infraNow() }));
+        { people: peopleData, growth: grow, traffic: traffic.summary(30), apps: insights.apps(), feed: insights.feed(60), appUrl: (s) => appUrl(s), infra: infraNow(), flags: { list: flags.list(), log: store.flagLog(20), teams: Object.fromEntries(store.allTeams().map((t) => [t.slug, t.name])) } }));
     }
     const adminPerson = p.match(/^\/admin\/people\/([^/]+)$/);
     if (adminPerson && req.method === 'GET') {
@@ -1460,6 +1483,28 @@ export function createShed(opts = {}) {
     if (p === '/api/admin/infra' && m === 'GET') {
       if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
       return json(res, 200, infraNow());
+    }
+    // Feature flags: who each is on for. Admins only, like the rest of /admin.
+    if (p === '/api/admin/flags' && m === 'GET') {
+      if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
+      return json(res, 200, { flags: flags.list(), log: store.flagLog() });
+    }
+    const flagSet = p.match(/^\/api\/admin\/flags\/([a-z0-9_]+)$/);
+    if (flagSet && m === 'POST') {
+      if (!isAdmin(user) || user.readOnly) throw new HttpError(404, 'Not found.');
+      if (!flags.list().some((f) => f.name === flagSet[1])) throw new HttpError(404, 'No such flag.');
+      const body = await readJson(req, 64 * 1024);
+      let r;
+      try { r = flags.set(flagSet[1], body, user.email); } catch (e) { throw new HttpError(400, e.message); }
+      tel.track('flag_set', { user, meta: { flag: flagSet[1], from: r.was, to: r.now } });
+      return json(res, 200, { flags: flags.list(), log: store.flagLog() });
+    }
+    // The Flags tab's pickers: people and teams that match what was typed.
+    if (p === '/api/admin/find' && m === 'GET') {
+      if (!isAdmin(user)) throw new HttpError(404, 'Not found.');
+      const text = String(url.searchParams.get('q') || '').trim().slice(0, 80);
+      if (!text) return json(res, 200, { results: [] });
+      return json(res, 200, { results: url.searchParams.get('kind') === 'team' ? store.findTeams(text).map((t) => ({ value: t.slug, label: t.name })) : store.findEmails(text).map((e) => ({ value: e, label: e })) });
     }
     const apiPerson = p.match(/^\/api\/admin\/people\/([^/]+)$/);
     if (apiPerson && m === 'GET') {
@@ -2145,7 +2190,19 @@ export function createShed(opts = {}) {
       if (user?.readOnly) tel.track('view_as_open', { user, app, meta: { role } });
       else { tel.appOpen(user, app, role); recordVisit(req, app, user, role); }
     }
+    // The owner's own llms.txt, for an app open to anyone with the link: it wins over a file in the app's folder.
+    if (p === '/llms.txt' && (req.method === 'GET' || req.method === 'HEAD') && app.public_role !== 'none') {
+      const text = appSettings(app).llms;
+      if (text) return llmsFile(req, res, text);
+    }
     return serveFile(req, res, app, p);
+  }
+  function llmsFile(req, res, text) {
+    const body = Buffer.from(text), etag = `W/"${createHash('sha1').update(body).digest('base64url').slice(0, 20)}"`;
+    const headers = { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=60', ETag: etag, 'X-Content-Type-Options': 'nosniff' };
+    if (String(req.headers['if-none-match'] || '').split(',').some((t) => t.trim() === etag)) { res.writeHead(304, headers); return res.end(); }
+    res.writeHead(200, { ...headers, 'Content-Length': body.length });
+    return res.end(req.method === 'HEAD' ? undefined : body);
   }
 
   // A team's own address (<team>.<server>): its members see the team's apps in one place.
@@ -2319,15 +2376,21 @@ export function createShed(opts = {}) {
     used.set(app.slug, Date.now());
     const f = await sites.read(app, rel);
     if (!f) return html(res, 404, pages.message('Not found.', null, { home: platformUrl() }));
-    const { body, encoding } = f.body ? sites.pick(f, req.headers['accept-encoding']) : { body: null, encoding: null };
+    // Google Tag Manager goes on the app's own HTML pages when its owner set an ID and the gtm flag is on for them (never on a
+    // file fetched by a script). The page is re-made and kept; its ETag follows the new bytes, so it changes with the ID.
+    let page = f;
+    const dest = req.headers['sec-fetch-dest'], ask = f.body && (f.ext === '.html' || f.ext === '.htm') ? gtmFor(app) : null;
+    const gtm = ask && (!dest || ['document', 'iframe', 'frame'].includes(dest)) ? ask : null;
+    if (gtm) page = await sites.derive(f, 'gtm:' + gtm, (text) => withGtm(text, gtm));
+    const { body, encoding } = page.body ? sites.pick(page, req.headers['accept-encoding']) : { body: null, encoding: null };
     const headers = {
       // no-cache: the browser keeps a copy and asks each time whether it's still the one (ETag), so a new version shows at once.
-      'Cache-Control': 'no-cache', ETag: f.etag, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
-      ...(f.br ? { Vary: 'Accept-Encoding' } : {}),
+      'Cache-Control': 'no-cache', ETag: page.etag, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+      ...(f.br || ask ? { Vary: [f.br && 'Accept-Encoding', ask && 'Sec-Fetch-Dest'].filter(Boolean).join(', ') } : {}),
       // Other sites can't frame an app to trick people into clicking its buttons, except the sites its owner named.
       'Content-Security-Policy': `frame-ancestors 'self'${appSettings(app).embed.map((h) => ` https://${h}`).join('')}`,
     };
-    if (String(req.headers['if-none-match'] || '').split(',').some((t) => t.trim() === f.etag)) { res.writeHead(304, headers); return res.end(); }
+    if (String(req.headers['if-none-match'] || '').split(',').some((t) => t.trim() === page.etag)) { res.writeHead(304, headers); return res.end(); }
     res.writeHead(200, { 'Content-Type': TYPES[f.ext] || 'application/octet-stream', 'Content-Length': body ? body.length : f.size, ...(encoding ? { 'Content-Encoding': encoding } : {}), ...headers });
     if (req.method === 'HEAD') return res.end();
     if (body) return res.end(body);
@@ -2469,7 +2532,7 @@ export function createShed(opts = {}) {
   const server = http.createServer(handle);
   let metricsServer = null;
   return {
-    server, store, blobs, cells, cfg, platformUrl, appUrl, telemetry: tel,
+    server, store, flags, blobs, cells, cfg, platformUrl, appUrl, telemetry: tel,
     rateLimitKeys: () => hits.size,
     // Prometheus metrics on their own port, so they're never public (Fly scrapes it privately).
     listenMetrics: (port, host) => new Promise((r) => {
@@ -2632,6 +2695,18 @@ function decodeSeg(x) {
   try { return decodeURIComponent(x); } catch { throw new HttpError(400, 'Bad path.'); }
 }
 
+// Google's standard container snippet, in the head, and its noscript iframe, first thing in the body. id is already checked (GTM-XXXX).
+export function withGtm(text, id) {
+  const head = `<!-- Google Tag Manager --><script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${id}');</script><!-- End Google Tag Manager -->`;
+  const body = `<!-- Google Tag Manager (noscript) --><noscript><iframe src="https://www.googletagmanager.com/ns.html?id=${id}" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript><!-- End Google Tag Manager (noscript) -->`;
+  // Right after <head>, else <html>, else the doctype, else the very start (never before a doctype: that puts the page in quirks mode).
+  const m = text.match(/<head(\s[^>]*)?>/i) || text.match(/<html(\s[^>]*)?>/i) || text.match(/^\s*<!doctype[^>]*>/i);
+  const at = m ? m.index + m[0].length : 0;
+  let out = text.slice(0, at) + head + text.slice(at);
+  const b = out.match(/<body(\s[^>]*)?>/i);
+  if (b) out = out.slice(0, b.index + b[0].length) + body + out.slice(b.index + b[0].length);
+  return out;
+}
 function send(res, status, body, headers = {}) { res.writeHead(status, headers); res.end(body); }
 function json(res, status, obj) { send(res, status, JSON.stringify(obj), { 'Content-Type': 'application/json' }); }
 const html = (res, status, body) => sendHtml(res, status, body.replace('<!--sh-legal-->', ''));
