@@ -36,7 +36,7 @@ import { validGaId, analyticsSnippet, GA_CSP } from './analytics.js';
 import { createTraffic, classify, isAgentFile, firstTouch, readFirst, cleanCampaign } from './traffic.js';
 import { oursMatcher, sourceLabel, SOURCE_IDS } from './growth.js';
 import { HttpError } from './errors.js';
-import { createDomains, flyCerts, normalizeHost, isApex, records as domainRecords, PER_PERSON } from './domains.js';
+import { createDomains, primaryDomain, flyCerts, normalizeHost, isApex, records as domainRecords, PER_PERSON } from './domains.js';
 import { createStripe, upgradePage, confirmingPage, periodOf, ENDED, LAPSED } from './billing.js';
 import { createOAuth } from './oauth.js';
 import { createRemoteMcp } from './remote.js';
@@ -371,6 +371,9 @@ export function createShed(opts = {}) {
   const limitHit = (limit, user, app, status, message) => { tel.track('limit_hit', { user, app, meta: { limit } }); return new HttpError(status, message); };
   const platformUrl = (p = '/') => `${cfg.proto}//${cfg.baseHost}${p}`;
   const appUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.appsHost}${p}`;
+  // The address people are shown, copy and share: the app's live custom domain if it has one, else its shedcloud.app address.
+  // appUrl stays for what must keep the original host (platform paths like /_shed/*, redirects, the sign-in handoff).
+  const appAddress = (slug, p = '/') => { const d = primaryDomain(store.customDomainsFor(slug)); return d ? `${cfg.proto}//${d.host}${p}` : appUrl(slug, p); };
   // Teams keep their address on the platform's domain: their pages are Shed's own, never anyone's upload.
   const teamUrl = (slug, p = '/') => `${cfg.proto}//${slug}.${cfg.baseHost}${p}`;
   const appDir = (slug) => path.join(cfg.dataDir, 'apps', slug);
@@ -410,7 +413,7 @@ export function createShed(opts = {}) {
     },
     deploy: (user, slug, body) => deployFiles(user, slug, body),
     settings: (user, app, body) => changeSettings(user, app, body),
-    appUrl: (slug) => appUrl(slug),
+    appUrl: (slug) => appAddress(slug),
     visits: (app) => visitsFor(app),
     settingsOf: (app) => settingsOut(app),
     problems: (app, opts) => onData(null, app, 'problems', opts),
@@ -844,7 +847,7 @@ export function createShed(opts = {}) {
     const name = String(app.name).replace(/[\r\n]+/g, ' ');
     const page = platformUrl(`/apps/${slug}`);
     await cfg.sendEmail({ to, subject: `${count} new entr${count === 1 ? 'y' : 'ies'} in ${name}`, link: page, cfg, kind: 'notify',
-      text: `${count === 1 ? 'Someone added an entry' : `People added ${count} entries`} to "${name}" (${appUrl(slug)}).\n\n${lines}${count > 10 ? `\n\n…and ${count - 10} more.` : ''}\n\nSee them all, or turn off these emails: ${page}` });
+      text: `${count === 1 ? 'Someone added an entry' : `People added ${count} entries`} to "${name}" (${appAddress(slug)}).\n\n${lines}${count > 10 ? `\n\n…and ${count - 10} more.` : ''}\n\nSee them all, or turn off these emails: ${page}` });
     tel.track('notify_sent', { app: slug, meta: { count } });
   }
 
@@ -1697,7 +1700,7 @@ export function createShed(opts = {}) {
     // Everything people entered, and what they uploaded, as one file to keep or to move elsewhere.
     if (action === '/export' && m === 'GET') {
       if (role !== 'owner') throw new HttpError(403, 'Only an owner can download everything.');
-      const body = await onData(user, app, 'export', { app: { name: app.name, slug, url: appUrl(slug), exported_at: new Date().toISOString(), version: app.current_version, rules: rulesOf(app) },
+      const body = await onData(user, app, 'export', { app: { name: app.name, slug, url: appAddress(slug), exported_at: new Date().toISOString(), version: app.current_version, rules: rulesOf(app) },
         files: cfg.uploads ? store.files(slug, undefined, 1e9).map((x) => fileOut(app, x, true)) : null });
       tel.track('export', { user, app: slug });
       return send(res, 200, body, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${slug}-${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'no-store' });
@@ -1777,7 +1780,7 @@ export function createShed(opts = {}) {
         try {
           // false: this server has no email set up, so nothing went out.
           if (await cfg.sendEmail({ to: email, subject: `${user.email} shared an app with you on Shed`, link, cfg, kind: 'invite',
-            text: `${user.email} shared an app with you on Shed: "${String(updated.name).replace(/[\r\n]+/g, ' ')}". You can ${can} it.\n\n${link}\n\nThis link is yours alone and works once, for 7 days. After that, sign in at ${appUrl(slug)} with this address.\n\nNot expecting this? Ignore it.` }) === false && !cfg.dev) throw new Error('no email');
+            text: `${user.email} shared an app with you on Shed: "${String(updated.name).replace(/[\r\n]+/g, ' ')}". You can ${can} it.\n\n${link}\n\nThis link is yours alone and works once, for 7 days. After that, sign in at ${appAddress(slug)} with this address.\n\nNot expecting this? Ignore it.` }) === false && !cfg.dev) throw new Error('no email');
           invited.push(email);
           if (cfg.dev) devLinks[email] = link;
         } catch (e) {
@@ -1807,7 +1810,7 @@ export function createShed(opts = {}) {
   function domainsOut(app) {
     const list = store.customDomainsFor(app.slug).map(domainOut), on = flagOnFor('custom_domains', app);
     return { beta: true, enabled: on || list.length > 0, available: on && domainsReady, ...(on && !domainsReady ? { unavailable: 'Custom domains aren’t set up on this Shed yet. Nothing is wrong with your app.' } : {}),
-      ...(!on && list.length ? { paused: 'Custom domains are no longer switched on for this app. Domains that are live keep working; you can remove them.' } : {}), domains: list };
+      ...(!on && list.length ? { paused: 'Custom domains are no longer switched on for this app. Domains that are live keep working; you can remove them.' } : {}), domains: list, original_url: appUrl(app.slug) };
   }
   async function domainsApi(req, res, user, app, host, check) {
     const m = req.method;
@@ -1842,7 +1845,7 @@ export function createShed(opts = {}) {
 
   function describe(app, user) {
     return {
-      slug: app.slug, name: app.name, url: appUrl(app.slug), ...viewOpen(app.slug, user), version: app.current_version,
+      slug: app.slug, name: app.name, url: appAddress(app.slug), ...viewOpen(app.slug, user), version: app.current_version,
       role: store.roleFor(app, user, cfg.orgDomain), org_role: app.org_role, public_role: app.public_role, signin_role: app.signin_role,
       signin_domain: app.signin_domain || null, rules: app.rules ? JSON.parse(app.rules) : {},
       team: app.team_slug || null, team_role: app.team_slug ? app.team_role : null,
@@ -2547,7 +2550,7 @@ export function createShed(opts = {}) {
   for (const t of timers) t.unref();
 
   // The address an app's own domains agree on: the first one added that is live. The Shed address and the twin send people there.
-  const mainDomain = (slug) => store.customDomainsFor(slug).find((d) => d.status === 'live') || null;
+  const mainDomain = (slug) => primaryDomain(store.customDomainsFor(slug));
   const sendMoved = (req, res, to) => send(res, req.method === 'GET' || req.method === 'HEAD' ? 301 : 308, '', { Location: to });
   // -------------------------------------------------------------------- server
   async function handle(req, res) {

@@ -47,6 +47,11 @@ export function isApex(host) {
 }
 
 /** The twin that goes with it: www.example.com for example.com and back. */
+// The address an app is known by: its main live custom domain (the one added first; its twin redirects to it), else null.
+// Only a live domain counts. It ignores the custom_domains flag: a live domain keeps serving, so it keeps showing.
+export function primaryDomain(rows) {
+  return (rows || []).filter((d) => d.status === 'live').sort((a, b) => (a.created_at - b.created_at) || (a.host < b.host ? -1 : 1))[0] || null;
+}
 export function twinOf(host) { return host.startsWith('www.') ? host.slice(4) : 'www.' + host; }
 
 /** The DNS records the owner adds. */
