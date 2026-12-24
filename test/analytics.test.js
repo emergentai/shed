@@ -33,7 +33,7 @@ test('with an id: public pages get the opt-in bar and a policy that allows Googl
   const port = await boot({ gaId: 'G-ABC123XYZ9' });
   const home = await get(port, '/');
   assert.match(home.text, /id="consent"/);
-  assert.match(home.text, /Yes, count me/);
+  assert.match(home.text, /We use cookies to understand how Shed is used/);
   assert.match(home.headers['content-security-policy'], /googletagmanager\.com/);
   assert.ok(!/<script[^>]+src="https:\/\/www\.googletagmanager/.test(home.text), 'no Google script tag in the page itself');
   assert.match((await get(port, '/use-cases/crm')).text, /id="consent"/);
