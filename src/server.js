@@ -773,8 +773,12 @@ export function createShed(opts = {}) {
     if (store.roleFor(app, user, cfg.orgDomain) !== 'owner') throw new HttpError(403, 'Only an owner can change this app.');
     const cur = appSettings(app);
     const next = { embed: cur.embed, connect: cur.connect, gtm: cur.gtm, llms: cur.llms };
-    // "Email me new entries" is the caller's own setting, not the app's.
-    if (body.notify !== undefined) store.setNotify(app.slug, user.id, !!body.notify);
+    // "Email new entries" is one switch per owner, kept apart from the app's settings. Any owner can set any owner's (notify_for: their email); without it, the caller's own.
+    if (body.notify !== undefined) {
+      const who = String(body.notify_for || user.email).trim().toLowerCase();
+      if (!ownerEmails(app).includes(who)) throw new HttpError(400, `${who} isn't an owner of this app.`);
+      store.setNotify(app.slug, store.ensureUser(who).id, !!body.notify);
+    }
     if (body.embed !== undefined) {
       const list = Array.isArray(body.embed) ? body.embed : String(body.embed || '').split(/[\s,]+/);
       next.embed = [...new Set(list.filter((x) => String(x).trim()).map(embedHost))].slice(0, 10);
@@ -802,10 +806,11 @@ export function createShed(opts = {}) {
     return settingsOut(store.app(app.slug), user);
   }
   // What an owner sees (only owners are ever shown this). The Google Tag Manager ID is shown only while the flag is on.
-  // notify is the caller's own switch; notify_email is the address it goes to; notify_also are the other owners who have it on.
+  // notify_owners: every owner's email and whether new-entry emails go to them: the same list for every owner. notify is the caller's own row.
   function settingsOut(app, user) {
     const s = appSettings(app), gtm = flagOnFor('gtm', app);
-    return { notify: !!user && store.notifyOn(app.slug, user.id), notify_email: user?.email || null, notify_also: notifyRecipients(app).map((u) => u.email).filter((e) => e !== user?.email), embed: s.embed, connect: s.connect, llms_txt: s.llms, gtm_available: gtm, ...(gtm ? { gtm_id: s.gtm } : {}) };
+    const on = new Set(notifyRecipients(app).map((u) => u.email));
+    return { notify: !!user && store.notifyOn(app.slug, user.id), notify_email: user?.email || null, notify_owners: ownerEmails(app).map((email) => ({ email, on: on.has(email) })), embed: s.embed, connect: s.connect, llms_txt: s.llms, gtm_available: gtm, ...(gtm ? { gtm_id: s.gtm } : {}) };
   }
 
   // ------------------------------------------------- visits: who opened an app, for its owners
@@ -836,6 +841,15 @@ export function createShed(opts = {}) {
   // ------------------------------------------------- "Email me new entries"
   // Entries from the app's own page, gathered for a couple of minutes into one email to each owner who turned this on for themselves.
   // Anyone who is no longer an owner is skipped, so removing an owner stops their emails.
+  // Every owner's email: the creator, owners added in Sharing, and the admins of the app's team. Sorted, so everyone sees the same list.
+  function ownerEmails(app) {
+    const out = new Set();
+    const creator = store.userById(app.owner_id);
+    if (creator && store.roleFor(app, creator, cfg.orgDomain) === 'owner') out.add(creator.email);
+    for (const m of store.members(app.slug)) if (m.role === 'owner') out.add(m.email);
+    if (app.team_slug) for (const m of store.teamMembers(app.team_slug)) if (m.role === 'admin') out.add(m.email);
+    return [...out].sort();
+  }
   function notifyRecipients(app) {
     return store.notifyUserIds(app.slug).map((id) => store.userById(id)).filter((u) => u && store.roleFor(app, u, cfg.orgDomain) === 'owner');
   }
