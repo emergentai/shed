@@ -131,9 +131,13 @@ test('"Email me new entries" is each owner\'s own: every subscribed owner gets o
   let mine = (await api('GET', '/api/apps/forms', 'co@acme.com')).json.settings;
   assert.equal(mine.notify, false, 'a co-owner does not inherit the creator\'s switch');
   assert.equal(mine.notify_email, 'co@acme.com');
-  assert.deepEqual(mine.notify_also, ['owner@acme.com']);
-  assert.equal((await api('POST', '/api/apps/forms/settings', 'co@acme.com', { notify: true })).status, 200);
-  assert.equal((await api('POST', '/api/apps/forms/settings', 'co2@acme.com', { notify: true })).status, 200);
+  assert.deepEqual(mine.notify_owners, [{ email: 'co2@acme.com', on: false }, { email: 'co@acme.com', on: false }, { email: 'owner@acme.com', on: true }], 'every owner sees the same list');
+  assert.deepEqual((await api('GET', '/api/apps/forms', 'owner@acme.com')).json.settings.notify_owners, mine.notify_owners);
+  // Any owner can tick another owner's row; a non-owner or a non-owner's row is refused.
+  assert.equal((await api('POST', '/api/apps/forms/settings', 'owner@acme.com', { notify: true, notify_for: 'co@acme.com' })).status, 200);
+  assert.equal((await api('POST', '/api/apps/forms/settings', 'co@acme.com', { notify: true, notify_for: 'co2@acme.com' })).status, 200);
+  assert.equal((await api('POST', '/api/apps/forms/settings', 'owner@acme.com', { notify: true, notify_for: 'ed@acme.com' })).status, 400);
+  assert.equal((await api('POST', '/api/apps/forms/settings', 'ed@acme.com', { notify: true, notify_for: 'ed@acme.com' })).status, 403);
   assert.equal((await api('GET', '/api/apps/forms', 'owner@acme.com')).json.settings.notify, true);
   await inApp('POST', '/_shed/db/requests', 'ed@acme.com', { body: { name: 'Sam', need: 'A desk' } });
   await inApp('POST', '/_shed/db/requests', 'ed2@acme.com', { body: { name: 'Lee', need: 'A chair' } });
@@ -143,10 +147,12 @@ test('"Email me new entries" is each owner\'s own: every subscribed owner gets o
   assert.equal(emails[0].subject, '3 new entries in forms');
   assert.match(emails[0].text, /from ed@acme\.com[\s\S]*name: Sam[\s\S]*need: A desk/);
   assert.match(emails[0].text, /Testing/, 'an owner\'s own entry is emailed too');
-  // The connector names the caller and changes only their row.
+  // The connector changes the caller's row, or another owner's with for_owner.
   const r = await tool('co@acme.com', 'change_app_settings', { app: 'forms', email_me_new_entries: false });
-  assert.match(r.text, /co@acme\.com gets no emails/);
-  assert.match(r.text, /owner@acme\.com/);
+  assert.match(r.text, /co@acme\.com off/);
+  assert.match(r.text, /owner@acme\.com on/);
+  await tool('co@acme.com', 'change_app_settings', { app: 'forms', email_me_new_entries: true, for_owner: 'co@acme.com' });
+  await tool('co@acme.com', 'change_app_settings', { app: 'forms', email_me_new_entries: false, for_owner: 'co@acme.com' });
   emails.length = 0;
   // Removing an owner stops their emails; entries from chats don't email.
   await api('POST', '/api/apps/forms/share', 'owner@acme.com', { members: [{ email: 'ed@acme.com', role: 'editor' }, { email: 'vi@acme.com', role: 'viewer' }, { email: 'ed2@acme.com', role: 'editor' }, { email: 'co@acme.com', role: 'owner' }, { email: 'co2@acme.com', role: 'none' }] });

@@ -162,8 +162,7 @@ async function load() {
     a.versions.map((x, i) => '<li' + (x.version === a.version ? ' class="is-live"' : i >= 12 ? ' data-old' + (allVersions ? '' : ' hidden') : '') + '><div class="cut"><b>v' + x.version + '</b><small class="cut" title="' + esc(x.created_by) + '">' + ago(x.created_at) + ' · ' + esc(x.created_by) + '</small></div>' +
       (x.version === a.version ? '<span class="sh-tape is-signal">Live</span>' : '<button class="is-quiet is-small" data-restore="' + x.version + '" aria-label="Restore version ' + x.version + '">Restore</button>') + '</li>').join('') + '</ul>' +
     (a.versions.length > 12 && !allVersions ? '<p style="margin-top:16px"><button class="is-quiet is-small" data-all-versions>Show all ' + a.versions.length + '</button></p>' : '');
-  const notify = '<label class="opt"><input type="checkbox" data-set="notify"' + (st.notify ? ' checked' : '') + '><span>Email ' + esc(st.notify_email || 'me') + ' new entries</span></label>' +
-    (st.notify_also && st.notify_also.length ? '<p class="sh-mute" style="font-size:14px;margin:10px 0 0">Also emailed: ' + esc(st.notify_also.join(', ')) + '</p>' : '');
+  const notify = '<ul class="owners" style="list-style:none;margin:0;padding:0;display:grid;gap:14px">' + (st.notify_owners || []).map((o) => '<li><label class="opt"><input type="checkbox" data-notify="' + esc(o.email) + '"' + (o.on ? ' checked' : '') + '><span class="cut">' + esc(o.email) + '</span></label></li>').join('') + '</ul>';
   const iframe = '<iframe src="' + a.url + '" style="width:100%;height:700px;border:0"></iframe>';
   const embed = '<form data-act="embed"><div class="add is-two"><input name="sites" value="' + esc(st.embed.join(', ')) + '" placeholder="acme.com, www.acme.com" aria-label="Websites that may show this app"><button>Save</button></div></form>' +
     (st.embed.length ? '<p class="sh-mute" style="font-size:14px;margin:14px 0 8px">Paste this into a page on ' + esc(st.embed.join(' or ')) + ':</p><div class="snippet">' + esc(iframe) + '</div><div><button class="is-quiet is-small" data-copy-link="' + esc(iframe) + '">Copy code</button></div>' +
@@ -186,7 +185,7 @@ async function load() {
   const gtmBox = !st.gtm_available ? '' : box('Google Tag Manager ID', '<form data-act="gtm"><div class="add is-two"><input name="gtm" value="' + esc(st.gtm_id || '') + '" placeholder="GTM-XXXXXXX" pattern="GTM-[A-Za-z0-9]{4,12}" autocomplete="off" spellcheck="false" aria-label="Google Tag Manager ID"><button>Save</button></div></form>' +
     '<p class="sh-mute" style="font-size:14px;margin:12px 0 0">You are responsible for asking visitors for consent. Google Tag Manager\\'s Consent Mode, in your own container, can do that. Leave it empty to turn this off.</p>',
     { blurb: 'Adds your Google Tag Manager container to this app\\'s pages, to measure visits and ads.' });
-  const settings = '<div class="cols">' + domains + box('Emails', notify, { blurb: 'Hear about it when someone fills in this app.' }) + box('On your website', embed, { blurb: 'Sites that may show this app inside a page.' }) + llmsBox + gtmBox +
+  const settings = '<div class="cols">' + domains + box('Emails', notify, { blurb: 'Tick the owners who hear about it when someone fills in this app.' }) + box('On your website', embed, { blurb: 'Sites that may show this app inside a page.' }) + llmsBox + gtmBox +
     (a.owner === ME ? '<section class="box is-12 is-danger"><div><h2>Delete app</h2><p>Deletes ' + entriesN(a.records) + ' too. No undo.</p></div><button class="is-quiet is-danger" data-delete>Delete ' + esc(a.name) + '…</button></section>' : '') + '</div>';
 
   // Changing something redraws the page: the box you were in keeps its focus and scroll.
@@ -356,7 +355,7 @@ document.addEventListener('submit', async (e) => {
 });
 document.addEventListener('change', (e) => {
   const s = e.target;
-  if (s.dataset.set === 'notify') return saveSettings({ notify: s.checked });
+  if (s.dataset.notify) return saveSettings({ notify: s.checked, notify_for: s.dataset.notify });
   if (s.dataset.k === 'public_role' && s.value === 'editor' && !confirm("Anyone with the link will be able to change this app's data, without signing in. Continue?")) return load();
   if (s.dataset.member && outsideOwner(s.dataset.member, s.value)) return load();
   if ('domain' in s.dataset) share({ signin_domain: s.value });
