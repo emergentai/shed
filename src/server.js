@@ -415,7 +415,7 @@ export function createShed(opts = {}) {
     settings: (user, app, body) => changeSettings(user, app, body),
     appUrl: (slug) => appAddress(slug),
     visits: (app) => visitsFor(app),
-    settingsOf: (app) => settingsOut(app),
+    settingsOf: (app, user) => settingsOut(app, user),
     problems: (app, opts) => onData(null, app, 'problems', opts),
     problemCounts: (app) => onData(null, app, 'problemCounts'),
     files: (app) => { const f = store.fileBytes(app.slug); return { count: f.c, bytes: f.n }; },
@@ -750,11 +750,11 @@ export function createShed(opts = {}) {
     catch (e) { tel.alert('email:global-cap', 'The hourly email cap was hit', { cap: cfg.maxEmailsPerHour }).catch(() => {}); throw e; }
   }
   // ------------------------------------------------- an app's own settings (owners set them)
-  // notify: email the creator when people add entries. embed: sites allowed to show the app in a frame.
+  // embed: sites allowed to show the app in a frame.
   function appSettings(app) {
     let s = {};
     try { s = app?.settings ? JSON.parse(app.settings) : {}; } catch { s = {}; }
-    return { notify: !!s.notify, embed: Array.isArray(s.embed) ? s.embed : [], connect: Array.isArray(s.connect) ? s.connect : [],
+    return { embed: Array.isArray(s.embed) ? s.embed : [], connect: Array.isArray(s.connect) ? s.connect : [],
       gtm: typeof s.gtm === 'string' ? s.gtm : '', llms: typeof s.llms === 'string' ? s.llms : '' };
   }
   // A site to embed on: a host name, like "acme.com" or "www.acme.com". Never a path, a port or a wildcard.
@@ -772,8 +772,9 @@ export function createShed(opts = {}) {
     // Owners only, here as well as in the routes that call this: the API, the app page and the AI connectors all come through it.
     if (store.roleFor(app, user, cfg.orgDomain) !== 'owner') throw new HttpError(403, 'Only an owner can change this app.');
     const cur = appSettings(app);
-    const next = { notify: cur.notify, embed: cur.embed, connect: cur.connect, gtm: cur.gtm, llms: cur.llms };
-    if (body.notify !== undefined) next.notify = !!body.notify;
+    const next = { embed: cur.embed, connect: cur.connect, gtm: cur.gtm, llms: cur.llms };
+    // "Email me new entries" is the caller's own setting, not the app's.
+    if (body.notify !== undefined) store.setNotify(app.slug, user.id, !!body.notify);
     if (body.embed !== undefined) {
       const list = Array.isArray(body.embed) ? body.embed : String(body.embed || '').split(/[\s,]+/);
       next.embed = [...new Set(list.filter((x) => String(x).trim()).map(embedHost))].slice(0, 10);
@@ -795,15 +796,16 @@ export function createShed(opts = {}) {
       if (Buffer.byteLength(text) > LLMS_MAX) throw new HttpError(400, `llms.txt can be up to ${LLMS_MAX / 1024} KB. This one is ${Math.ceil(Buffer.byteLength(text) / 1024)} KB.`);
       next.llms = text.trim() ? text : '';
     }
-    store.setSettings(app.slug, { ...(next.notify ? { notify: true } : {}), ...(next.embed.length ? { embed: next.embed } : {}), ...(next.connect.length ? { connect: next.connect } : {}),
+    store.setSettings(app.slug, { ...(next.embed.length ? { embed: next.embed } : {}), ...(next.connect.length ? { connect: next.connect } : {}),
       ...(next.gtm ? { gtm: next.gtm } : {}), ...(next.llms ? { llms: next.llms } : {}) });
-    tel.track('app_settings', { user, app: app.slug, meta: { notify: next.notify, embed: next.embed.length, gtm: !!next.gtm, llms: !!next.llms } });
-    return settingsOut(store.app(app.slug));
+    tel.track('app_settings', { user, app: app.slug, meta: { notify: store.notifyOn(app.slug, user.id), embed: next.embed.length, gtm: !!next.gtm, llms: !!next.llms } });
+    return settingsOut(store.app(app.slug), user);
   }
   // What an owner sees (only owners are ever shown this). The Google Tag Manager ID is shown only while the flag is on.
-  function settingsOut(app) {
+  // notify is the caller's own switch; notify_email is the address it goes to; notify_also are the other owners who have it on.
+  function settingsOut(app, user) {
     const s = appSettings(app), gtm = flagOnFor('gtm', app);
-    return { notify: s.notify, embed: s.embed, connect: s.connect, llms_txt: s.llms, gtm_available: gtm, ...(gtm ? { gtm_id: s.gtm } : {}) };
+    return { notify: !!user && store.notifyOn(app.slug, user.id), notify_email: user?.email || null, notify_also: notifyRecipients(app).map((u) => u.email).filter((e) => e !== user?.email), embed: s.embed, connect: s.connect, llms_txt: s.llms, gtm_available: gtm, ...(gtm ? { gtm_id: s.gtm } : {}) };
   }
 
   // ------------------------------------------------- visits: who opened an app, for its owners
@@ -832,10 +834,14 @@ export function createShed(opts = {}) {
   }
 
   // ------------------------------------------------- "Email me new entries"
-  // Entries from the app's own page, by anyone but its owners, gathered for a couple of minutes into one email to the creator.
+  // Entries from the app's own page, gathered for a couple of minutes into one email to each owner who turned this on for themselves.
+  // Anyone who is no longer an owner is skipped, so removing an owner stops their emails.
+  function notifyRecipients(app) {
+    return store.notifyUserIds(app.slug).map((id) => store.userById(id)).filter((u) => u && store.roleFor(app, u, cfg.orgDomain) === 'owner');
+  }
   const notes = new Map(); // slug -> { items: [], timer }
   function queueNotify(app, collection, rec, rule, by) {
-    if (!appSettings(app).notify) return;
+    if (!store.notifyUserIds(app.slug).length) return;
     const n = notes.get(app.slug) || { items: [], timer: null };
     n.items.push({ collection, rec, rule, by });
     if (n.items.length > 50) n.items.shift();
@@ -851,10 +857,9 @@ export function createShed(opts = {}) {
     const n = notes.get(slug);
     notes.delete(slug);
     const app = store.app(slug);
-    if (!n?.items.length || !app || !appSettings(app).notify) return;
-    const to = store.userById(app.owner_id)?.email;
-    if (!to) return;
-    try { limit('notify:' + slug, 24, DAY_MS, 'enough'); emailBudget(); } catch { return; }
+    if (!n?.items.length || !app) return;
+    const recipients = notifyRecipients(app);
+    if (!recipients.length) return;
     const count = n.items.length;
     const lines = n.items.slice(-10).map(({ collection, rec, rule, by }) => {
       const fields = Object.entries(rec).filter(([k]) => k !== 'id' && k !== '_meta').slice(0, 8).map(([k, v]) => `   ${k}: ${fieldText(v)}`).join('\n');
@@ -862,9 +867,17 @@ export function createShed(opts = {}) {
     }).join('\n\n');
     const name = String(app.name).replace(/[\r\n]+/g, ' ');
     const page = platformUrl(`/apps/${slug}`);
-    await cfg.sendEmail({ to, subject: `${count} new entr${count === 1 ? 'y' : 'ies'} in ${name}`, link: page, cfg, kind: 'notify',
-      text: `${count === 1 ? 'Someone added an entry' : `People added ${count} entries`} to "${name}" (${appAddress(slug)}).\n\n${lines}${count > 10 ? `\n\n…and ${count - 10} more.` : ''}\n\nSee them all, or turn off these emails: ${page}` });
-    tel.track('notify_sent', { app: slug, meta: { count } });
+    let sent = 0;
+    for (const u of recipients) {
+      // The daily limit is counted for each person, so one owner's emails never use up another's.
+      try { limit(`notify:${slug}:${u.id}`, 24, DAY_MS, 'enough'); emailBudget(); } catch { continue; }
+      try {
+        await cfg.sendEmail({ to: u.email, subject: `${count} new entr${count === 1 ? 'y' : 'ies'} in ${name}`, link: page, cfg, kind: 'notify',
+          text: `${count === 1 ? 'Someone added an entry' : `People added ${count} entries`} to "${name}" (${appAddress(slug)}).\n\n${lines}${count > 10 ? `\n\n…and ${count - 10} more.` : ''}\n\nSee them all, or turn off your emails about this app: ${page}` });
+        sent++;
+      } catch (e) { tel.log('warn', 'notify', { app: slug, error: e.message }); }
+    }
+    if (sent) tel.track('notify_sent', { app: slug, meta: { count, to: sent } });
   }
 
   // ------------------------------------------------- files people upload in an app (shed.files)
@@ -1717,7 +1730,7 @@ export function createShed(opts = {}) {
       const f = store.fileBytes(slug);
       return json(res, 200, { ...describe(app, user), members: store.members(slug), versions: store.versions(slug), records: store.countRecords(slug),
         ...(cfg.uploads ? { files: { count: f.c, bytes: f.n, ...(own ? { recent: store.files(slug, undefined, 50).map((x) => fileOut(app, x, true)) } : {}) } } : {}),
-        ...(own ? { settings: settingsOut(app), visits: visitsFor(app), custom_domains: domainsOut(app) } : {}) });
+        ...(own ? { settings: settingsOut(app, user), visits: visitsFor(app), custom_domains: domainsOut(app) } : {}) });
     }
     // Everything people entered, and what they uploaded, as one file to keep or to move elsewhere.
     if (action === '/export' && m === 'GET') {
@@ -2409,11 +2422,11 @@ export function createShed(opts = {}) {
     return json(res, m === 'POST' ? 201 : 200, user ? w.record : redact.record(w.record));
   }
 
-  // After a write: tell open pages, and, for a new entry from the page itself by someone other than an owner, the creator.
+  // After a write: tell open pages, and, for a new entry from the app's own page (by anyone, an owner too), the owners who asked for an email.
   function wrote(app, user, role, collection, rule, { record, created }, via = null) {
     const author = user?.email || null, by = rule === 'anonymous' ? null : author;
     broadcast(app.slug, { op: 'put', collection, id: record.id, record, by, author }, rule);
-    if (created && !via && role !== 'owner') queueNotify(app, collection, record, rule, by);
+    if (created && !via) queueNotify(app, collection, record, rule, by);
   }
 
   // Each open stream holds a connection, so a visitor gets a few and the server a fixed number.

@@ -313,3 +313,21 @@ test('your AI sees what visitors hit: pages carry the watcher, reports group per
   const js = await req('GET', `board.${base}`, '/_shed/watch.js');
   assert.match(js.text, /\/_shed\/problems/);
 });
+
+test('the app-wide "email new entries" switch moves to the creator\'s own row, once', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shed-notify-move-'));
+  try {
+    const file = path.join(dir, 'shed.db');
+    let s = openStore(file);
+    const u = s.ensureUser('maker@acme.com');
+    s.db.prepare("INSERT INTO apps (slug, name, owner_id, created_at, updated_at, settings) VALUES ('on', 'On', ?, 1, 1, '{\"notify\":true,\"embed\":[\"acme.com\"]}')").run(u.id);
+    s.db.prepare("INSERT INTO apps (slug, name, owner_id, created_at, updated_at, settings) VALUES ('off', 'Off', ?, 1, 1, '{\"embed\":[\"acme.com\"]}')").run(u.id);
+    s.db.close(); s.appDbs.closeAll();
+    s = openStore(file);
+    assert.deepEqual(s.notifyUserIds('on'), [u.id]);
+    assert.deepEqual(s.notifyUserIds('off'), []);
+    assert.equal(JSON.parse(s.app('on').settings).notify, undefined);
+    assert.deepEqual(JSON.parse(s.app('on').settings).embed, ['acme.com']);
+    s.db.close(); s.appDbs.closeAll();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

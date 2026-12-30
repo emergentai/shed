@@ -118,6 +118,17 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
   if (!hasCol('app_codes', 'actor_id')) db.exec('ALTER TABLE app_codes ADD COLUMN actor_id TEXT');
   // Added in 0.11: an app's own settings, set by its owners: { notify, embed }. See server.js appSettings.
   if (!hasCol('apps', 'settings')) db.exec('ALTER TABLE apps ADD COLUMN settings TEXT');
+  // Added in 0.12: "Email me new entries" is each owner's own: a row per (app, owner). The old app-wide switch (settings.notify) belonged to the creator, so it moves to their row.
+  db.exec(`CREATE TABLE IF NOT EXISTS app_notify (
+    app_slug TEXT NOT NULL REFERENCES apps(slug) ON DELETE CASCADE, user_id TEXT NOT NULL, email_new_entries INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (app_slug, user_id))`);
+  for (const a of db.prepare('SELECT slug, owner_id, settings FROM apps WHERE settings IS NOT NULL').all()) {
+    let s; try { s = JSON.parse(a.settings); } catch { continue; }
+    if (!s || typeof s !== 'object' || !('notify' in s)) continue;
+    if (s.notify) db.prepare('INSERT OR IGNORE INTO app_notify (app_slug, user_id, email_new_entries) VALUES (?, ?, 1)').run(a.slug, a.owner_id);
+    delete s.notify;
+    db.prepare('UPDATE apps SET settings = ? WHERE slug = ?').run(Object.keys(s).length ? JSON.stringify(s) : null, a.slug);
+  }
   // So a page, a sign-in or the ten-minute sweep costs the same with a hundred thousand people as with thirty.
   db.exec(`CREATE INDEX IF NOT EXISTS apps_owner ON apps(owner_id);
     CREATE INDEX IF NOT EXISTS apps_team ON apps(team_slug) WHERE team_slug IS NOT NULL;
@@ -409,6 +420,10 @@ export function openStore(file, { appsDir = path.join(path.dirname(file), 'apps'
     deleteApp(slug) { data.close(slug); settle(); q('DELETE FROM apps WHERE slug = ?').run(slug); },
     setAppTeam(slug, team) { q('UPDATE apps SET team_slug = ?, updated_at = ? WHERE slug = ?').run(team, now(), slug); },
     setTeamRole(slug, role) { q('UPDATE apps SET team_role = ? WHERE slug = ?').run(role, slug); },
+    // Who has asked for an email about new entries in this app (each owner decides for themselves). Whether they are still an owner is checked when the email goes out.
+    notifyOn(slug, userId) { return !!q('SELECT 1 FROM app_notify WHERE app_slug = ? AND user_id = ? AND email_new_entries = 1').get(slug, userId); },
+    notifyUserIds(slug) { return q('SELECT user_id FROM app_notify WHERE app_slug = ? AND email_new_entries = 1').all(slug).map((r) => r.user_id); },
+    setNotify(slug, userId, on) { q('INSERT INTO app_notify (app_slug, user_id, email_new_entries) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET email_new_entries = excluded.email_new_entries').run(slug, userId, on ? 1 : 0); },
     setSettings(slug, settings) { q('UPDATE apps SET settings = ? WHERE slug = ?').run(settings && Object.keys(settings).length ? JSON.stringify(settings) : null, slug); },
 
 
