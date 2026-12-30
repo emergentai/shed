@@ -867,6 +867,14 @@ export function createShed(opts = {}) {
     const t = typeof v === 'string' ? v : JSON.stringify(v);
     return t.length > 120 ? t.slice(0, 120) + '…' : t;
   };
+  // The fields worth an email: blanks and the auto "at" submit time are left out, and the ones that say who to reply to come first.
+  const LEAD = ['name', 'email', 'phone', 'details'];
+  const blank = (v) => v === '' || v == null || (Array.isArray(v) && !v.length) || (typeof v === 'string' && !v.trim());
+  function emailFields(rec) {
+    const all = Object.entries(rec).filter(([k, v]) => k !== 'id' && k !== '_meta' && k !== 'at' && !blank(v));
+    const rank = (k) => { const i = LEAD.indexOf(k.toLowerCase()); return i < 0 ? LEAD.length : i; };
+    return all.map((e, i) => [e, i]).sort((a, b) => rank(a[0][0]) - rank(b[0][0]) || a[1] - b[1]).map(([e]) => e);
+  }
   async function flushNotify(slug) {
     const n = notes.get(slug);
     notes.delete(slug);
@@ -876,7 +884,7 @@ export function createShed(opts = {}) {
     if (!recipients.length) return;
     const count = n.items.length;
     const lines = n.items.slice(-10).map(({ collection, rec, rule, by }) => {
-      const fields = Object.entries(rec).filter(([k]) => k !== 'id' && k !== '_meta').slice(0, 8).map(([k, v]) => `   ${k}: ${fieldText(v)}`).join('\n');
+      const fields = emailFields(rec).slice(0, 12).map(([k, v]) => `   ${k}: ${fieldText(v)}`).join('\n');
       return `• In "${collection}", from ${rule === 'anonymous' ? 'someone anonymous' : by || 'a visitor without an account'}\n${fields || '   (no fields)'}`;
     }).join('\n\n');
     const name = String(app.name).replace(/[\r\n]+/g, ' ');
