@@ -123,24 +123,43 @@ test('visitors: owners see counts and the signed-in people who opened it; owners
   assert.match(info.text, /ed@acme\.com \(today\)/);
 });
 
-test('"Email me new entries": entries from the page by others are gathered into one email to the creator', async () => {
+test('"Email me new entries" is each owner\'s own: every subscribed owner gets one email per batch', async () => {
   emails.length = 0;
+  // A second and third owner join; each switches it on for themselves only.
+  assert.equal((await api('POST', '/api/apps/forms/share', 'owner@acme.com', { members: [{ email: 'ed@acme.com', role: 'editor' }, { email: 'vi@acme.com', role: 'viewer' }, { email: 'ed2@acme.com', role: 'editor' }, { email: 'co@acme.com', role: 'owner' }, { email: 'co2@acme.com', role: 'owner' }] })).status, 200);
   assert.equal((await api('POST', '/api/apps/forms/settings', 'owner@acme.com', { notify: true })).status, 200);
+  let mine = (await api('GET', '/api/apps/forms', 'co@acme.com')).json.settings;
+  assert.equal(mine.notify, false, 'a co-owner does not inherit the creator\'s switch');
+  assert.equal(mine.notify_email, 'co@acme.com');
+  assert.deepEqual(mine.notify_also, ['owner@acme.com']);
+  assert.equal((await api('POST', '/api/apps/forms/settings', 'co@acme.com', { notify: true })).status, 200);
+  assert.equal((await api('POST', '/api/apps/forms/settings', 'co2@acme.com', { notify: true })).status, 200);
+  assert.equal((await api('GET', '/api/apps/forms', 'owner@acme.com')).json.settings.notify, true);
   await inApp('POST', '/_shed/db/requests', 'ed@acme.com', { body: { name: 'Sam', need: 'A desk' } });
   await inApp('POST', '/_shed/db/requests', 'ed2@acme.com', { body: { name: 'Lee', need: 'A chair' } });
   await inApp('POST', '/_shed/db/requests', 'owner@acme.com', { body: { name: 'Me', need: 'Testing' } });
-  await sleep(120);
-  assert.equal(emails.length, 1);
-  assert.equal(emails[0].to, 'owner@acme.com');
-  assert.equal(emails[0].subject, '2 new entries in forms');
+  await sleep(150);
+  assert.deepEqual(emails.map((e) => e.to).sort(), ['co2@acme.com', 'co@acme.com', 'owner@acme.com']);
+  assert.equal(emails[0].subject, '3 new entries in forms');
   assert.match(emails[0].text, /from ed@acme\.com[\s\S]*name: Sam[\s\S]*need: A desk/);
-  assert.doesNotMatch(emails[0].text, /Testing/);
-  // Entries added from a chat don't email; nor does anything once it's off.
+  assert.match(emails[0].text, /Testing/, 'an owner\'s own entry is emailed too');
+  // The connector names the caller and changes only their row.
+  const r = await tool('co@acme.com', 'change_app_settings', { app: 'forms', email_me_new_entries: false });
+  assert.match(r.text, /co@acme\.com gets no emails/);
+  assert.match(r.text, /owner@acme\.com/);
+  emails.length = 0;
+  // Removing an owner stops their emails; entries from chats don't email.
+  await api('POST', '/api/apps/forms/share', 'owner@acme.com', { members: [{ email: 'ed@acme.com', role: 'editor' }, { email: 'vi@acme.com', role: 'viewer' }, { email: 'ed2@acme.com', role: 'editor' }, { email: 'co@acme.com', role: 'owner' }, { email: 'co2@acme.com', role: 'none' }] });
   await tool('owner@acme.com', 'add_entries', { app: 'forms', collection: 'requests', records: [{ name: 'From chat' }] });
+  await inApp('POST', '/_shed/db/requests', 'ed@acme.com', { body: { name: 'Next' } });
+  await sleep(150);
+  assert.deepEqual(emails.map((e) => e.to), ['owner@acme.com']);
+  // Off for everyone: nothing.
+  emails.length = 0;
   await api('POST', '/api/apps/forms/settings', 'owner@acme.com', { notify: false });
   await inApp('POST', '/_shed/db/requests', 'ed@acme.com', { body: { name: 'Later' } });
-  await sleep(120);
-  assert.equal(emails.length, 1);
+  await sleep(150);
+  assert.equal(emails.length, 0);
 });
 
 test('embedding: only the sites the owner names may frame the app', async () => {
