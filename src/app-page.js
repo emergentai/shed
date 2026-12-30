@@ -246,9 +246,10 @@ function drawRows() {
 function openEntry(i) {
   const c = collection(), r = at.shown[i], d = $('entry'); if (!r) return d.close();
   at.i = i;
+  const when = (k, v) => typeof v === 'number' && /(^|_)at$/i.test(k) && v > 1e9 ? new Date(v < 1e11 ? v * 1000 : v).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : v;
   const value = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v, null, 2); return /^https?:[/][/][^ ]+$/.test(t) ? '<dd><a href="' + esc(t) + '" target="_blank" rel="noopener noreferrer">' + esc(t) + '</a></dd>' : '<dd' + (v && typeof v === 'object' ? ' class="is-data"' : '') + '>' + (esc(t) || '<span class="sh-mute">empty</span>') + '</dd>'; };
   d.innerHTML = '<div class="entry-h"><b class="cut">' + esc(c.name) + '</b><div class="row"><button class="is-quiet" data-go="-1" aria-label="Newer entry"' + (i ? '' : ' disabled') + '>↑</button><button class="is-quiet" data-go="1" aria-label="Older entry"' + (i < at.shown.length - 1 ? '' : ' disabled') + '>↓</button><button class="is-quiet" data-go="0">Close</button></div></div>' +
-    '<dl>' + Object.keys(r).filter((k) => k !== 'id' && k !== '_meta').map((k) => '<dt>' + esc(k) + '</dt>' + value(r[k])).join('') + '</dl>' +
+    '<dl>' + Object.keys(r).filter((k) => k !== 'id' && k !== '_meta' && r[k] !== '' && r[k] != null && !(typeof r[k] === 'string' && !r[k].trim())).map((k) => '<dt>' + esc(k) + '</dt>' + value(when(k, r[k]))).join('') + '</dl>' +
     '<div class="entry-f"><span>' + esc(by(r, c)) + ' · ' + ago(r._meta.created_at) + (VIA[r._meta.via] ? ' · ' + VIA[r._meta.via] : '') + '</span><button class="is-quiet is-danger is-small" data-entry="' + esc(r.id) + '" data-col="' + esc(c.name) + '">Remove</button></div>';
   if (!d.open) d.showModal();
 }

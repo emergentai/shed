@@ -139,14 +139,16 @@ test('"Email me new entries" is each owner\'s own: every subscribed owner gets o
   assert.equal((await api('POST', '/api/apps/forms/settings', 'owner@acme.com', { notify: true, notify_for: 'ed@acme.com' })).status, 400);
   assert.equal((await api('POST', '/api/apps/forms/settings', 'ed@acme.com', { notify: true, notify_for: 'ed@acme.com' })).status, 403);
   assert.equal((await api('GET', '/api/apps/forms', 'owner@acme.com')).json.settings.notify, true);
-  await inApp('POST', '/_shed/db/requests', 'ed@acme.com', { body: { name: 'Sam', need: 'A desk' } });
+  await inApp('POST', '/_shed/db/requests', 'ed@acme.com', { body: { location: '', guests: '', need: 'A desk', at: 1798603319272, phone: '555', email: 'sam@x.com', name: 'Sam' } });
   await inApp('POST', '/_shed/db/requests', 'ed2@acme.com', { body: { name: 'Lee', need: 'A chair' } });
   await inApp('POST', '/_shed/db/requests', 'owner@acme.com', { body: { name: 'Me', need: 'Testing' } });
   await sleep(150);
   assert.deepEqual(emails.map((e) => e.to).sort(), ['co2@acme.com', 'co@acme.com', 'owner@acme.com']);
   assert.equal(emails[0].subject, '3 new entries in forms');
   assert.match(emails[0].text, /from ed@acme\.com[\s\S]*name: Sam[\s\S]*need: A desk/);
-  assert.match(emails[0].text, /Testing/, 'an owner\'s own entry is emailed too');
+  assert.match(emails[0].text, /name: Sam\n\s+email: sam@x\.com\n\s+phone: 555\n\s+need: A desk/, 'name, email and phone lead');
+  assert.doesNotMatch(emails[0].text, /location:|guests:|\bat:|1798603319272/, 'blank fields and the submit time are left out');
+  assert.match(emails[0].text, /Testing/,'an owner\'s own entry is emailed too');
   // The connector changes the caller's row, or another owner's with for_owner.
   const r = await tool('co@acme.com', 'change_app_settings', { app: 'forms', email_me_new_entries: false });
   assert.match(r.text, /co@acme\.com off/);
